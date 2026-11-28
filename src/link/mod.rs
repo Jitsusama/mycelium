@@ -2028,7 +2028,13 @@ impl<S: Store> End<S> {
             Asked::Run(..) => unreachable!("a run is sent above"),
             Asked::Lend(..) => unreachable!("a lend is sent above"),
         };
-        send(writing, &frame).await
+        // A carried session's start, and a carry, must find the quest's
+        // files written, so they wait behind the share says owed before
+        // them, as the other end keeps them behind shares it has read.
+        match frame {
+            Frame::Start { .. } | Frame::Carry { .. } => self.send_in_turn(frame, writing).await,
+            frame => send(writing, &frame).await,
+        }
     }
 
     /// Hands what the run or lend asked of the other machine as `ask`
@@ -3244,9 +3250,13 @@ impl Hearing {
         self.holds = Some(self.holds.map_or(sent, |holds| holds.min(sent)));
     }
 
-    /// Takes all this end owed as gone, as of now.
+    /// Takes all this end owed as gone, as of now, unless it already had
+    /// gone and nothing has been owed since. Every keep finds nothing new
+    /// owed and drains again, so stamping each one would keep the link
+    /// from ever standing a keep past it, and the mark from ever moving
+    /// past the one the link began from.
     fn drained(&mut self) {
-        self.caught_up = Some(now());
+        self.caught_up.get_or_insert_with(now);
     }
 
     /// Whether the other end has been heard a keep after all this end owed
@@ -6218,6 +6228,33 @@ mod tests {
     // mark, so one a keep owed later, of messages its watch missed long
     // before, left them behind the next link's reach if the link dropped
     // while they waited.
+    // Round 2 of the pacing's review: every keep drained again and
+    // stamped the drain as now, so the link never stood a keep past it
+    // and each relink reached back to where the first link began.
+    #[test]
+    fn a_keep_owing_nothing_new_leaves_the_drain_where_it_was() {
+        let minute = millis(KEEP_EVERY);
+        let began = now() - 30 * minute;
+        let drained_at = now() - 2 * minute;
+        let mut hearing = Hearing {
+            watched: true,
+            heard: now(),
+            holds: Some(began),
+            caught_up: Some(drained_at),
+        };
+        hearing.drained();
+        assert_eq!(
+            hearing.caught_up,
+            Some(drained_at),
+            "a keep owing nothing new keeps when all last went"
+        );
+        assert_eq!(
+            hearing.linked_until(),
+            hearing.heard,
+            "so the link stands, and the mark moves past where it began"
+        );
+    }
+
     #[test]
     fn every_catch_up_holds_the_mark_until_it_has_stood() {
         let minute = millis(KEEP_EVERY);
