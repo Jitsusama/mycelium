@@ -2794,9 +2794,9 @@ impl<S: Store> End<S> {
         Ok(())
     }
 
-    /// Sends `frame` now, unless shares are owed in bulk, behind the last
-    /// of which it waits its turn, ahead of the messages and ends owed
-    /// after it ([`pace::Owed::behind_shares`]).
+    /// Sends `frame` now, unless shares are owed in bulk, behind which it
+    /// waits its turn, ahead of every message and end owed
+    /// ([`pace::Owed::behind_shares`]).
     async fn send_in_turn(
         &mut self,
         frame: Frame,

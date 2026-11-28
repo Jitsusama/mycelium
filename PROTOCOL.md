@@ -246,9 +246,11 @@ same code, each line a JSON value:
    as it hears it. What a person or a session waits on never waits on the
    pace: a new message as it lands, presence, asks and their answers,
    lends, runs' output and what the machine is. Only a `Start` or a
-   `Carry` asked while shares are owed waits, behind the last of them
-   and ahead of all owed after it, so it finds its quest's files; one
-   its asker has given up on by then is never sent. A pace lets a
+   `Carry` asked while shares are owed waits: the shares owed, and
+   the starts and carries owed among them, move ahead of every
+   message and `Ended` owed, each keeping its order, and it goes
+   next after them, so it finds its quest's files; one its asker
+   has given up on by then is never sent. A pace lets a
    quarter second's bytes go at once, and two links sending at the
    same moment may each send one frame past it. Links waiting on the
    pace take turns by bytes: the one that has sent the fewest goes

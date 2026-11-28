@@ -312,6 +312,16 @@ fn body_of(frame: &Frame) -> usize {
     }
 }
 
+/// Whether `owing` is a share, or a start or carry owed behind shares,
+/// which go ahead of a catch-up's messages ([`Owed::behind_shares`]).
+fn goes_first(owing: &Owing) -> bool {
+    matches!(
+        owing,
+        Owing::Frame(owed)
+            if matches!(**owed, Frame::Share(_) | Frame::Start { .. } | Frame::Carry { .. })
+    )
+}
+
 /// What a link owes the other end in bulk, in the order it was owed.
 #[derive(Debug, Default)]
 pub(super) struct Owed {
@@ -353,11 +363,6 @@ impl Owed {
             return None;
         }
         self.asked.pop_front()
-    }
-
-    /// Whether any frame is owed.
-    pub(super) fn owes_frames(&self) -> bool {
-        self.frames > 0
     }
 
     /// Marks a catch-up as having owed what it lacked, and says whether
@@ -405,19 +410,24 @@ impl Owed {
         self.owing.push_back(Owing::Frame(Box::new(frame)));
     }
 
-    /// Owes `frame` just behind the last share owed, ahead of the
-    /// messages and frames owed after that share, or hands it back to
-    /// go at once where no share is owed: a carried session's start
-    /// must find its quest's files said, and need wait on nothing else.
+    /// Owes `frame` behind the shares owed, and the starts and carries
+    /// owed behind them, all moved ahead of every message and other
+    /// frame owed, or hands it back to go at once where none is owed: a
+    /// carried session's start must find its quest's files said, and
+    /// need wait on nothing else, a whole catch-up's messages included,
+    /// while the starts keep the order they were asked in.
     pub(super) fn behind_shares(&mut self, frame: Frame) -> Option<Frame> {
-        let Some(last) = self.owing.iter().rposition(
-            |owing| matches!(owing, Owing::Frame(owed) if matches!(**owed, Frame::Share(_))),
-        ) else {
+        if !self.owing.iter().any(goes_first) {
             return Some(frame);
-        };
+        }
+        let (mut first, rest): (VecDeque<Owing>, VecDeque<Owing>) = std::mem::take(&mut self.owing)
+            .into_iter()
+            .partition(goes_first);
         self.frames += 1;
         self.bodies += body_of(&frame);
-        self.owing.insert(last + 1, Owing::Frame(Box::new(frame)));
+        first.push_back(Owing::Frame(Box::new(frame)));
+        first.extend(rest);
+        self.owing = first;
         None
     }
 
@@ -532,9 +542,7 @@ mod tests {
         assert!(matches!(owed.next(), Some(Owing::Message(_))));
         assert!(owed.drained(), "until it has gone");
         assert!(!owed.drained(), "which is said once");
-        assert!(owed.owes_frames());
         assert!(matches!(owed.next(), Some(Owing::Frame(_))));
-        assert!(!owed.owes_frames());
         assert!(owed.next().is_none(), "owed once");
         assert!(
             owed.message("1-WREN01-1-1".to_owned()),
@@ -559,7 +567,7 @@ mod tests {
     }
 
     #[test]
-    fn what_waits_behind_shares_goes_ahead_of_all_owed_after_the_last() {
+    fn what_waits_behind_shares_goes_with_them_ahead_of_all_else_owed() {
         let mut owed = Owed::default();
         assert!(
             owed.behind_shares(Frame::Update { ask: 1 }).is_some(),
@@ -581,10 +589,34 @@ mod tests {
             .collect();
         assert_eq!(
             order,
-            ["ended", "message", "share", "asked", "message"],
-            "it follows the share it waits on, ahead of what was owed after"
+            ["share", "asked", "ended", "message", "message"],
+            "it follows the share it waits on, ahead of every message owed"
         );
-        assert!(!owed.owes_frames(), "and was counted among the frames");
+    }
+
+    #[test]
+    fn starts_behind_shares_keep_the_order_they_were_asked_in() {
+        let mut owed = Owed::default();
+        owed.message("1-WREN01-1-1".to_owned());
+        owed.frame(piece(10));
+        assert!(owed.behind_shares(start(1)).is_none());
+        owed.message("1-WREN01-1-2".to_owned());
+        owed.frame(piece(10));
+        assert!(owed.behind_shares(start(2)).is_none());
+        let order: Vec<String> = std::iter::from_fn(|| owed.next())
+            .map(|owing| match &owing {
+                Owing::Frame(frame) => match **frame {
+                    Frame::Start { ask, .. } => format!("start {ask}"),
+                    _ => kind(&owing).to_owned(),
+                },
+                Owing::Message(_) => kind(&owing).to_owned(),
+            })
+            .collect();
+        assert_eq!(
+            order,
+            ["share", "start 1", "share", "start 2", "message", "message"],
+            "each start follows the shares asked before it, in turn"
+        );
     }
 
     /// What `owing` is, in a word.
@@ -595,6 +627,29 @@ mod tests {
                 Frame::Ended { .. } => "ended",
                 Frame::Share(_) => "share",
                 _ => "asked",
+            },
+        }
+    }
+
+    /// A start asked as `ask`, of a bare `pi`.
+    fn start(ask: u64) -> Frame {
+        Frame::Start {
+            ask,
+            start: crate::wire::Start {
+                work: crate::placement::Work {
+                    needs: Vec::new(),
+                    prefers: Vec::new(),
+                    tolerates: Vec::new(),
+                    may_wait: false,
+                    lasts: None,
+                    fence: None,
+                },
+                folder: None,
+                strict: false,
+                command: vec!["pi".to_owned()],
+                may_cost: false,
+                carries: false,
+                once: None,
             },
         }
     }
