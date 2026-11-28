@@ -2225,6 +2225,17 @@ impl EasesAsked {
     }
 }
 
+/// Where the node's starts run: apart from the node where it is a systemd
+/// unit, as on Linux, which would stop every session it started when the
+/// unit stops.
+fn starts_scope() -> Scope {
+    if cfg!(target_os = "linux") && std::env::var_os("INVOCATION_ID").is_some() {
+        Scope::Apart
+    } else {
+        Scope::None
+    }
+}
+
 /// Runs this machine's node on `socket`, as `node` says, until it is asked
 /// to stop.
 fn run_node(node: Node, realm: String, named: Option<&Path>) -> io::Result<()> {
@@ -2271,13 +2282,7 @@ fn run_node(node: Node, realm: String, named: Option<&Path>) -> io::Result<()> {
         waiting,
         starter: Some(Starter {
             program: std::env::current_exe()?,
-            // A node that is a systemd unit, as on Linux, would stop
-            // every session it started when the unit stops.
-            scope: if cfg!(target_os = "linux") && std::env::var_os("INVOCATION_ID").is_some() {
-                Scope::Apart
-            } else {
-                Scope::None
-            },
+            scope: starts_scope(),
             // Checked below, against the declarers its runs trust.
             kit: None,
             // Said by the node as it binds its worker socket, if it serves one.
