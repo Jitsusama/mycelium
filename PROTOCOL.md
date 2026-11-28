@@ -2737,8 +2737,12 @@ line, whatever its cell, goes behind every start waiting there, and a
 cell's oldest start waiting takes up its place, the two one turn.
 One past its own cell's 8
 waits for its cell's room, holding no one's turn meanwhile. A waiter
-looks again only when room may have freed: a start kept, one leaving
-the hour, a waiter leaving the line or a place lapsing. One whose
+looks again only when its turn may have come: room freed, or a start
+going or leaving the line, wakes only the first turn, and room freed
+from a cell's own 8 that cell's oldest waiter too; each also wakes at
+the room it was told of, as a start leaves the hour or a place
+lapses. A refusal wakes none, and each look judges the start as it
+was asked. One whose
 asker is gone leaves the line at once. A start refused for the node's
 room keeps its cell's place for three minutes from the room it was
 told of; one refused for its cell's own 8 keeps none, since that room

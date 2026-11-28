@@ -20,7 +20,7 @@
 
 mod line;
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -403,8 +403,9 @@ pub struct Starts {
     file: PathBuf,
     stopped: PathBuf,
     book: Mutex<Book>,
-    /// Told whenever room may have freed or the line moved, so the starts
-    /// waiting in it look again at once rather than polling.
+    /// Told whenever room may have freed or the line moved, so a start
+    /// asking that waits in no line yet looks again at once; one waiting
+    /// there is told by its own word, first turn alone.
     freed: tokio::sync::Notify,
 }
 
@@ -533,7 +534,7 @@ impl Starts {
     pub fn stop(&self) -> std::io::Result<()> {
         std::fs::write(&self.stopped, "")?;
         // Every start waiting in line is refused at once, not at its end.
-        self.freed.notify_waiters();
+        self.wake_all();
         Ok(())
     }
 
@@ -546,7 +547,7 @@ impl Starts {
         match std::fs::remove_file(&self.stopped) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
             _ => {
-                self.freed.notify_waiters();
+                self.wake_all();
                 Ok(())
             }
         }
@@ -757,17 +758,7 @@ impl Starts {
     /// pass, said, and when it would no longer. Every start the line lets
     /// take the node's room before it counts as taken already.
     fn past_limits(book: &Book, asked: &Kept, ticket: Option<u64>) -> Option<(String, Room)> {
-        let since = asked.at - HOUR;
-        let counted: Vec<&Kept> = book
-            .kept
-            .iter()
-            .chain(book.going.iter().map(|(_, going)| going))
-            // One dated up to an hour ahead of the ask, as a clock set
-            // back leaves it, still counts, so a step back hands no cell a
-            // fresh hour; one further ahead, as a clock run far ahead left
-            // it, counts no more than one long gone, so it blocks no hour.
-            .filter(|one| one.counts() && one.at > since && one.at <= asked.at + HOUR)
-            .collect();
+        let counted = Self::counted(book, asked.at);
         let begun: Vec<i64> = counted
             .iter()
             .filter(|one| one.started_by == asked.started_by)
@@ -775,13 +766,8 @@ impl Starts {
             .collect();
         let mut all: Vec<i64> = counted.iter().map(|one| one.at).collect();
         let started = all.len();
-        let mut cells: BTreeMap<Option<&str>, usize> = BTreeMap::new();
-        for one in &counted {
-            *cells.entry(one.started_by.as_deref()).or_default() += 1;
-        }
-        let ahead = book.line.ahead(asked, ticket, |cell| {
-            cells.get(&cell).is_some_and(|begun| *begun >= CELL_AN_HOUR)
-        });
+        let full = Self::full(&counted);
+        let ahead = book.line.ahead(asked, ticket, |cell| full.contains(&cell));
         // Those ahead take their room as the line says: a start waiting
         // takes it now, so it is its for the hour, and a place holds it
         // only till it lapses.
@@ -829,6 +815,34 @@ impl Starts {
         Some((why, Room { at, nodes }))
     }
 
+    /// The starts that count toward the hour before `at`.
+    fn counted(book: &Book, at: i64) -> Vec<&Kept> {
+        let since = at - HOUR;
+        book.kept
+            .iter()
+            .chain(book.going.iter().map(|(_, going)| going))
+            // One dated up to an hour ahead of the ask, as a clock set
+            // back leaves it, still counts, so a step back hands no cell a
+            // fresh hour; one further ahead, as a clock run far ahead left
+            // it, counts no more than one long gone, so it blocks no hour.
+            .filter(|one| one.counts() && one.at > since && one.at <= at + HOUR)
+            .collect()
+    }
+
+    /// The cells `counted` holds at their own number for the hour, whose
+    /// starts hold no turn in the line meanwhile.
+    fn full<'a>(counted: &[&'a Kept]) -> BTreeSet<Option<&'a str>> {
+        let mut cells: BTreeMap<Option<&str>, usize> = BTreeMap::new();
+        for one in counted {
+            *cells.entry(one.started_by.as_deref()).or_default() += 1;
+        }
+        cells
+            .into_iter()
+            .filter(|(_, begun)| *begun >= CELL_AN_HOUR)
+            .map(|(cell, _)| cell)
+            .collect()
+    }
+
     /// Keeps how `admitted` ended: where it started, or why it didn't, as
     /// [`failure`] tells it, and how many asks under its name `joined` it.
     pub fn keep(&self, admitted: Admitted, ended: Result<(String, String), String>, joined: u32) {
@@ -846,8 +860,7 @@ impl Starts {
         let mut book = self.lock();
         book.going.retain(|(going, _)| *going != id);
         self.keep_line(&mut book, asked);
-        drop(book);
-        self.freed.notify_waiters();
+        self.wake(&book);
     }
 
     /// Keeps `admitted`, joined `joined` times, as refused for `why`,
@@ -861,11 +874,13 @@ impl Starts {
         // may be as long as the asker's words make it.
         asked.refused = Some(failure(why));
         let mut book = self.lock();
+        let cell = asked.started_by.clone();
         book.going.retain(|(going, _)| *going != id);
         self.keep_line(&mut book, asked);
-        drop(book);
-        // It spent nothing, so its room is free again for the line.
-        self.freed.notify_waiters();
+        // It spent nothing, so its room is free again for the line, and
+        // its cell's for one of its cell waiting past its own number.
+        self.wake(&book);
+        self.wake_cell(&book, cell.as_deref());
     }
 
     /// Writes `start` in the book, in one write so two kept at once never

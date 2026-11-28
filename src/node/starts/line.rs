@@ -1,7 +1,7 @@
 //! The line agents' starts wait in for the node's room, so room freed goes
 //! to them in a fair order rather than to whichever asks first. Each start
-//! short of room joins it and waits to be told room may have freed; then
-//! only the one whose turn it is takes it. Turns go round the cells: the
+//! short of room joins it and waits to be told its turn may have come;
+//! only the first turn is told, and takes it. Turns go round the cells: the
 //! cell that took the node's room least lately goes first, and within a
 //! cell the oldest ask. A start not yet waiting in the line goes behind
 //! every turn there, whichever cell it is of. One past its own cell's
@@ -20,9 +20,14 @@
 //! the book as before.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
-use super::{Admitted, CELL_AN_HOUR, HOUR, Kept, NODE_AN_HOUR, PACED_FOR_AN_AGENT, Room, Starts};
+use tokio::sync::Notify;
+
+use super::{
+    Admitted, Book, CELL_AN_HOUR, HOUR, Kept, NODE_AN_HOUR, PACED_FOR_AN_AGENT, Room, Starts,
+};
 
 /// The most starts waiting in the line and places kept for refused ones,
 /// together: far more than the node's hour lets start, so only asks
@@ -74,6 +79,9 @@ struct Waiter {
     asked_at: i64,
     /// When it stops waiting and is refused, so it holds no turn after.
     until: i64,
+    /// Told when its turn may have come, keeping the word till it looks,
+    /// so none is lost.
+    wake: Arc<Notify>,
 }
 
 /// A place kept for a cell one of whose starts was refused for room.
@@ -145,13 +153,22 @@ pub(super) struct Line {
     took: BTreeMap<Option<String>, u64>,
     turns: u64,
     next: u64,
+    /// When the latest start judged was asked, as which cells are full is
+    /// judged when room frees.
+    seen: i64,
 }
 
 impl Line {
     /// Puts a start of `cell`, asked at `asked_at` and waiting till
-    /// `until`, at the end of the line, answering its ticket; or why it
-    /// is full.
-    fn join(&mut self, cell: Option<String>, asked_at: i64, until: i64) -> Result<u64, Full> {
+    /// `until`, at the end of the line, woken by `wake` when its turn may
+    /// have come, answering its ticket; or why it is full.
+    fn join(
+        &mut self,
+        cell: Option<String>,
+        asked_at: i64,
+        until: i64,
+        wake: Arc<Notify>,
+    ) -> Result<u64, Full> {
         if self.waiting.len() + self.places.len() >= LINE_MOST {
             return Err(Full::Line);
         }
@@ -165,6 +182,7 @@ impl Line {
             cell,
             asked_at,
             until,
+            wake,
         });
         Ok(ticket)
     }
@@ -172,6 +190,26 @@ impl Line {
     /// Takes the start waiting as `ticket` out of the line.
     fn leave(&mut self, ticket: u64) {
         self.waiting.retain(|one| one.ticket != ticket);
+    }
+
+    /// What wakes the start waiting whose turn is first, as the line stood
+    /// when last judged, past any place no start waits to take up.
+    fn first(&self, full: impl Fn(Option<&str>) -> bool) -> Option<&Notify> {
+        let turns = self.turns_at(self.seen, None, full);
+        let ticket = turns.iter().find_map(|turn| turn.ticket)?;
+        self.waiting
+            .iter()
+            .find(|one| one.ticket == ticket)
+            .map(|one| &*one.wake)
+    }
+
+    /// What wakes the oldest start of `cell` waiting, whatever its turn.
+    fn first_of(&self, cell: Option<&str>) -> Option<&Notify> {
+        self.waiting
+            .iter()
+            .filter(|one| one.cell.as_deref() == cell)
+            .min_by_key(|one| (one.asked_at, one.ticket))
+            .map(|one| &*one.wake)
     }
 
     /// Keeps a place for `cell`, one of whose starts was refused at `now`
@@ -320,16 +358,6 @@ impl Line {
         turns.sort_by_key(Turn::order);
         turns
     }
-
-    /// When the first place held from `cell` at `now` lapses, so a start
-    /// waiting behind it looks again then.
-    fn lapses(&self, cell: Option<&str>, now: i64) -> Option<i64> {
-        self.places
-            .iter()
-            .filter(|one| one.holds(now) && one.cell.as_deref() != cell)
-            .map(|one| one.to + 1)
-            .min()
-    }
 }
 
 /// A start's place in the line: it leaves the line however its wait ends,
@@ -342,8 +370,9 @@ struct Waiting<'a> {
 impl Drop for Waiting<'_> {
     fn drop(&mut self) {
         if let Some(ticket) = self.ticket.take() {
-            self.starts.lock().line.leave(ticket);
-            self.starts.freed.notify_waiters();
+            let mut book = self.starts.lock();
+            book.line.leave(ticket);
+            self.starts.wake(&book);
         }
     }
 }
@@ -353,11 +382,11 @@ impl Starts {
     /// refuse it with room again within `waits` milliseconds, waits in the
     /// node's line for its turn and goes then, so a start a little early
     /// goes through by itself; one refused later is told when. It looks
-    /// again only when told room may have freed or the line moved, or when
-    /// a start leaves the hour or a place lapses, asking the book again as
-    /// of `now`, the wall clock. The wait is kept by a clock that never
-    /// steps back, so the wall clock set back meanwhile holds no start past
-    /// `waits`.
+    /// again only when told its turn may have come, or at the room it was
+    /// told of, as a start leaves the hour or a place lapses, asking the
+    /// book again as of `now`, the wall clock. The wait is kept by a clock
+    /// that never steps back, so the wall clock set back meanwhile holds no
+    /// start past `waits`.
     ///
     /// # Errors
     ///
@@ -368,19 +397,28 @@ impl Starts {
         waits: i64,
         now: impl Fn() -> i64,
     ) -> Result<Admitted, String> {
-        let mut asked = super::bounded(asked);
-        let until = asked.at + waits;
+        // Each look judges the start as it was asked, so one counted at
+        // one look, as a session brought back again, is judged afresh at
+        // the next rather than staying counted.
+        let first = super::bounded(asked);
+        let until = first.at + waits;
+        let mut asked = first.clone();
         let began = tokio::time::Instant::now();
         let mut waiting = Waiting {
             starts: self,
             ticket: None,
         };
+        let wake = Arc::new(Notify::new());
         loop {
             // Told from before it looks, so nothing freed meanwhile is
-            // missed.
+            // missed: by the word to every start asking till it waits in
+            // the line, and by its own word once it does.
+            let outside = waiting.ticket.is_none();
             let freed = self.freed.notified();
             tokio::pin!(freed);
-            freed.as_mut().enable();
+            if outside {
+                freed.as_mut().enable();
+            }
             let (why, room) = match self.in_turn(&mut asked, waiting.ticket) {
                 Ok(admitted) => {
                     waiting.ticket = None;
@@ -394,34 +432,42 @@ impl Starts {
                 let ticket = waiting.ticket.take();
                 return Err(self.refused(asked, ticket, why, room.and_then(Room::kept)));
             };
-            let joined = {
-                let mut book = self.lock();
-                let joined = match waiting.ticket {
-                    Some(ticket) => Ok(ticket),
-                    None => book.line.join(asked.started_by.clone(), asked.at, until),
+            if outside {
+                let joined = {
+                    let cell = asked.started_by.clone();
+                    let wake = Arc::clone(&wake);
+                    self.lock().line.join(cell, asked.at, until, wake)
                 };
-                joined.map(|ticket| {
-                    waiting.ticket = Some(ticket);
-                    room.at.min(
-                        book.line
-                            .lapses(asked.started_by.as_deref(), asked.at)
-                            .unwrap_or(room.at),
-                    )
-                })
-            };
-            let wake = match joined {
-                Ok(wake) => wake,
-                Err(full) => {
-                    let why = full.why(asked.started_by.as_deref());
-                    return Err(self.refused(asked, None, why, None));
+                match joined {
+                    Ok(ticket) => waiting.ticket = Some(ticket),
+                    Err(full) => {
+                        let why = full.why(asked.started_by.as_deref());
+                        return Err(self.refused(asked, None, why, None));
+                    }
                 }
-            };
-            let sleep = u64::try_from((wake - asked.at).clamp(0, left)).unwrap_or(0) + 1;
-            tokio::select! {
-                () = &mut freed => {}
-                () = tokio::time::sleep(Duration::from_millis(sleep)) => {}
             }
-            asked.at = now();
+            // Room freed before it waited in the line is looked at once;
+            // from then on only its own word wakes it, never every word
+            // to the line.
+            let missed = tokio::select! {
+                biased;
+                () = &mut freed, if outside => true,
+                () = std::future::ready(()) => false,
+            };
+            if !missed {
+                // The room it was told of counts the turns ahead of it,
+                // places till they lapse, so it looks again then if not
+                // told before.
+                let sleep = u64::try_from((room.at - asked.at).clamp(0, left)).unwrap_or(0) + 1;
+                tokio::select! {
+                    () = wake.notified() => {}
+                    () = tokio::time::sleep(Duration::from_millis(sleep)) => {}
+                }
+            }
+            asked = Kept {
+                at: now(),
+                ..first.clone()
+            };
         }
     }
 
@@ -435,8 +481,9 @@ impl Starts {
         asked: &mut Kept,
         ticket: Option<u64>,
     ) -> Result<Admitted, (String, Option<Room>)> {
+        let mut book = self.lock();
+        book.line.seen = book.line.seen.max(asked.at);
         let admitted = {
-            let mut book = self.lock();
             let refused = Self::coming_back(&book, asked)
                 .map(|why| (why, None))
                 .or_else(|| {
@@ -461,8 +508,39 @@ impl Starts {
             }
         };
         // The line moved, so whoever is next looks again.
-        self.freed.notify_waiters();
+        self.wake(&book);
         Ok(admitted)
+    }
+
+    /// Wakes the start waiting whose turn is first, since only it can take
+    /// the room freed, and every start asking that waits in no line yet.
+    /// Each wakes the next as it goes or leaves, so freed room wakes one
+    /// start, never the whole line.
+    pub(super) fn wake(&self, book: &Book) {
+        let counted = Self::counted(book, book.line.seen);
+        let full = Self::full(&counted);
+        if let Some(first) = book.line.first(|cell| full.contains(&cell)) {
+            first.notify_one();
+        }
+        self.freed.notify_waiters();
+    }
+
+    /// Wakes the oldest start of `cell` waiting, whose cell's own room
+    /// freed, so one past its cell's number goes though it holds no turn.
+    pub(super) fn wake_cell(&self, book: &Book, cell: Option<&str>) {
+        if let Some(first) = book.line.first_of(cell) {
+            first.notify_one();
+        }
+    }
+
+    /// Wakes every start waiting or asking, as a stop or resume does, since
+    /// each is judged afresh by it.
+    pub(super) fn wake_all(&self) {
+        let book = self.lock();
+        for one in &book.line.waiting {
+            one.wake.notify_one();
+        }
+        self.freed.notify_waiters();
     }
 
     /// Keeps `asked` as refused for `why`, taking it out of the line as
@@ -476,19 +554,19 @@ impl Starts {
         why: String,
         place: Option<i64>,
     ) -> String {
-        {
-            let mut book = self.lock();
-            if let Some(ticket) = ticket {
-                book.line.leave(ticket);
-            }
-            if let Some(room) = place.filter(|_| asked.counts()) {
-                book.line
-                    .keep_place(asked.started_by.clone(), room, asked.at);
-            }
-            asked.refused = Some(why.clone());
-            self.keep_line(&mut book, asked);
+        let mut book = self.lock();
+        let left = ticket.map(|ticket| book.line.leave(ticket)).is_some();
+        if let Some(room) = place.filter(|_| asked.counts()) {
+            book.line
+                .keep_place(asked.started_by.clone(), room, asked.at);
         }
-        self.freed.notify_waiters();
+        asked.refused = Some(why.clone());
+        self.keep_line(&mut book, asked);
+        // Only a start leaving the line moves it, so only then is the next
+        // woken; a refusal at a full line wakes none.
+        if left {
+            self.wake(&book);
+        }
         why
     }
 }
@@ -650,7 +728,7 @@ mod tests {
         let mut line = Line::default();
         for cell in ["OSPREY", "SKIFFS"] {
             line.took(Some(cell), NOW - 1_000);
-            line.join(Some(cell.to_owned()), NOW, NOW + WAITS)
+            line.join(Some(cell.to_owned()), NOW, NOW + WAITS, Arc::default())
                 .expect("room in the line");
         }
         let ahead = line.ahead(&agent("TERNSS", NOW), None, |_| false);
@@ -665,7 +743,12 @@ mod tests {
         let room = NOW + 30_000;
         line.keep_place(Some("OSPREY".to_owned()), room, NOW);
         let ticket = line
-            .join(Some("OSPREY".to_owned()), NOW + 1, NOW + WAITS)
+            .join(
+                Some("OSPREY".to_owned()),
+                NOW + 1,
+                NOW + WAITS,
+                Arc::default(),
+            )
             .expect("room in the line");
         let ahead = line.ahead(&agent("SKIFFS", room), None, |_| false);
         assert_eq!(ahead, [room], "one turn ahead");
@@ -875,14 +958,115 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn the_persons_start_is_never_held() {
         let (_dir, starts) = book();
-        let _going = filled(&starts, NOW + 30_000 - HOUR, NOW + 30_000 - HOUR);
-        let _osprey = waits(&starts, agent("OSPREY", NOW)).await;
-        let person = || asked(By::Person, None, NOW);
+        let _going = filled(&starts, NOW + 1_000 - HOUR, NOW);
+        starts
+            .admit(agent("OSPREY", NOW))
+            .expect_err("the node's hour is full");
+        // Review round 1 (F15): this passed with no place held at all.
+        let held = NOW + 2_000;
+        let person = || asked(By::Person, None, held);
         let _admitted = starts.admit(person()).expect("the person's own start");
         let _waited = starts
-            .admitted_in_turn(person(), WAITS, || NOW)
+            .admitted_in_turn(person(), WAITS, || held)
             .await
             .expect("and it waits for no one");
-        assert_eq!(waiting(&starts), 1, "and never joined the line");
+        assert_eq!(waiting(&starts), 0, "and never joined the line");
+        starts
+            .admit(agent("SKIFFS", held))
+            .expect_err("the place holds the room still");
+        let _osprey = starts
+            .admit(agent("OSPREY", held))
+            .expect("and the person's took none of it");
+    }
+
+    // Review round 1 (F7): a start bringing a session back, counted at one
+    // look as brought back again, stayed counted at every look after.
+    #[tokio::test(start_paused = true)]
+    async fn a_session_brought_back_is_judged_afresh_at_each_look() {
+        let (_dir, starts) = book();
+        let _going = filled(&starts, NOW + 30_000 - HOUR, NOW + 30_000 - HOUR);
+        let back = |at| Kept {
+            resumes: Some("WREN001".to_owned()),
+            ..agent("OSPREY", at)
+        };
+        let first = starts
+            .admit(back(NOW - 1_000))
+            .expect("brought back uncounted");
+        let mut asking = vec![waits(&starts, back(NOW)).await];
+        // The first brought nothing back, so the second is uncounted after
+        // all.
+        starts.keep(first, Err("it failed".to_owned()), 0);
+        assert_eq!(let_go(&mut asking).await, "OSPREY");
+    }
+
+    // Review round 1 (F12): no test let a wait run out.
+    #[tokio::test(start_paused = true)]
+    async fn a_start_whose_room_never_comes_is_refused_at_its_wait_and_leaves() {
+        let (_dir, starts) = book();
+        let _going = filled(&starts, NOW + 30_000 - HOUR, NOW + 30_000 - HOUR);
+        // Its wall clock stands still, so the room it is told of never
+        // comes.
+        let asking = Arc::clone(&starts);
+        let task = tokio::spawn(async move {
+            asking
+                .admitted_in_turn(agent("OSPREY", NOW), WAITS, || NOW)
+                .await
+        });
+        settled().await;
+        assert_eq!(waiting(&starts), 1, "it waits in the line");
+        tokio::time::advance(Duration::from_millis(59_000)).await;
+        settled().await;
+        assert!(!task.is_finished(), "it waits out its minute");
+        tokio::time::advance(Duration::from_millis(2_000)).await;
+        settled().await;
+        let refused = task.await.expect("it ran").expect_err("its wait ran out");
+        assert!(refused.contains("room again"), "{refused}");
+        assert_eq!(waiting(&starts), 0, "and it left the line");
+    }
+
+    // Review round 1 (F19, F26): each refusal woke every start waiting, to
+    // judge itself again under the book's lock.
+    #[tokio::test(start_paused = true)]
+    async fn a_start_refused_at_once_wakes_none_waiting() {
+        let (_dir, starts) = book();
+        let _going = filled(&starts, NOW + 30_000 - HOUR, NOW + 30_000 - HOUR);
+        let _osprey = waits(&starts, agent("OSPREY", NOW)).await;
+        let _skiffs = waits(&starts, agent("SKIFFS", NOW)).await;
+        tokio::time::advance(Duration::from_millis(1_000)).await;
+        settled().await;
+        starts
+            .admit(agent("TERNSS", NOW))
+            .expect_err("those waiting go first");
+        settled().await;
+        // One woken would have judged itself again a second on.
+        assert_eq!(starts.lock().line.seen, NOW, "none woke");
+    }
+
+    // Review round 1 (F13): no test showed a start past its cell's own
+    // number holding no turn; now only the first is woken, it must be one
+    // that can take the room.
+    #[tokio::test(start_paused = true)]
+    async fn a_start_past_its_cells_number_holds_no_turn_from_another() {
+        let (_dir, starts) = book();
+        let mut going: Vec<Admitted> = (0..NODE_AN_HOUR)
+            .map(|one| {
+                // SKIFFS took the node's room last, so but for OSPREY's
+                // cell being full, OSPREY's turn would come first.
+                let cell = if one < CELL_AN_HOUR {
+                    "OSPREY".to_owned()
+                } else if one == NODE_AN_HOUR - 1 {
+                    "SKIFFS".to_owned()
+                } else {
+                    format!("CELL{:02}", one / CELL_AN_HOUR)
+                };
+                let at = NOW + 30_000 - HOUR;
+                starts.admit(agent(&cell, at)).expect("within the hour")
+            })
+            .collect();
+        let mut asking = vec![waits(&starts, agent("OSPREY", NOW)).await];
+        asking.push(waits(&starts, agent("SKIFFS", NOW)).await);
+        let freed = going.remove(CELL_AN_HOUR);
+        starts.keep_unbegun(freed, "it didn't begin", 0);
+        assert_eq!(let_go(&mut asking).await, "SKIFFS");
     }
 }
