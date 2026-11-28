@@ -1227,9 +1227,11 @@ pub struct Given {
     /// The gates this machine answers for the workers it names, the one
     /// start a worker may ask of it, if it answers any (`gate`).
     pub gates: Option<Arc<crate::gate::Gates>>,
-    /// Whether it brings back, as it starts, what its machine held when
-    /// its holders died ([`brought`]); `--brings-back-nothing` says not.
-    pub brings_back: bool,
+    /// Where it keeps a copy of the records of what its machine holds, so
+    /// they outlive a reboot, if it brings back, as it starts, what its
+    /// machine held when its holders died ([`brought`]): none where
+    /// `--brings-back-nothing` says not.
+    pub keeps_held: Option<PathBuf>,
 }
 
 /// How long a machine made has to link: a provider's machine is ready in
@@ -1443,7 +1445,10 @@ where
     // dial until it had opened every one: some 97,000 on the busiest
     // machine, read for minutes while its links stood down. Clients are
     // taken once they are read, so none lists a part of them, or misses
-    // one the read held without telling.
+    // one the read held without telling. What a reboot took from the
+    // folder of held sessions is put back first, before a read keeps
+    // the folder as it stands.
+    shared.restore_held();
     shared.read_sessions();
     // What its machine held when its holders died comes back apart from
     // the loop, once its links have had time to say what stands elsewhere.
@@ -2480,8 +2485,9 @@ struct Shared<S> {
     /// Whether it starts an agent's held session through its fence's
     /// launcher, as it says it does.
     fences_held: bool,
-    /// Whether it brings back what its machine held as it starts.
-    brings_back: bool,
+    /// Where it keeps a copy of what its machine holds, if it brings back
+    /// what its machine held as it starts.
+    keeps_held: Option<PathBuf>,
     /// The links this node asks other machines' starts through.
     asks: Asks,
     inner: Arc<Mutex<Inner>>,
@@ -2676,7 +2682,7 @@ impl<S: Clone> Clone for Shared<S> {
             updater: self.updater.clone(),
             starter: self.starter.clone(),
             fences_held: self.fences_held,
-            brings_back: self.brings_back,
+            keeps_held: self.keeps_held.clone(),
             asks: self.asks.clone(),
             inner: self.inner.clone(),
             said: self.said.clone(),
@@ -4086,7 +4092,7 @@ impl<S: Store> Shared<S> {
             // Bound and served by `run` alone.
             worker: _,
             gates,
-            brings_back,
+            keeps_held,
         } = given;
         let lender = lend.map(|file| {
             Arc::new(crate::lend::lender::Lender::from_file(
@@ -4154,7 +4160,7 @@ impl<S: Store> Shared<S> {
             realm: hello.realm,
             starter: starter.map(Arc::new),
             fences_held,
-            brings_back,
+            keeps_held,
             asks: Asks::default(),
             said,
             flows: Arc::new(flows),
@@ -4260,6 +4266,7 @@ impl<S: Store> Shared<S> {
     /// held on this machine, which the node also watches.
     fn read_sessions(&self) {
         let held = hold::held(&self.held);
+        self.keep_held();
         let mut sessions: Vec<_> = self
             .store
             .presences()
@@ -11701,7 +11708,7 @@ mod tests {
             worker: None,
             gates: None,
             // Nothing held here comes back unless a test says it.
-            brings_back: false,
+            keeps_held: None,
         }
     }
 
@@ -12055,7 +12062,7 @@ mod tests {
             lend: None,
             worker: None,
             gates: None,
-            brings_back: false,
+            keeps_held: None,
         }
     }
 
@@ -31092,7 +31099,7 @@ esac
         let processes = Processes::Folder("/nowhere/proc".into());
         let mut shared = holding_skiff(dir, store.clone(), None, processes);
         runs_commands(&mut shared, dir);
-        shared.brings_back = true;
+        shared.keeps_held = Some(dir.join("kept.json"));
         shared.held = dir.join("held");
         fs::create_dir_all(&shared.held).expect("its folder is made");
         let fences = dir.join("fences.json");
@@ -31147,7 +31154,9 @@ esac
         let words = fs::read_to_string(&given).expect("the holder was given its words");
         let lines: Vec<&str> = words.lines().collect();
         assert!(
-            lines.windows(3).any(|three| three == ["pi", "--session", "s-skiff"]),
+            lines
+                .windows(3)
+                .any(|three| three == ["pi", "--session", "s-skiff"]),
             "pi resumes its session: {words}"
         );
         assert!(
@@ -31180,7 +31189,10 @@ esac
             .expect("its holder lives");
         shared.bring_back_held(began_at_half_past()).await;
         let given = dir.path().join("given");
-        assert!(!given.exists(), "a live holder's session isn't brought back");
+        assert!(
+            !given.exists(),
+            "a live holder's session isn't brought back"
+        );
         fs::remove_file(&record).expect("it ends of itself");
         shared.bring_back_held(began_at_half_past()).await;
         assert!(!given.exists(), "nor one that ended of itself");
@@ -31211,10 +31223,10 @@ esac
             !given.exists(),
             "one whose presence was written since the node began came back on its own"
         );
-        shared.brings_back = false;
+        let keeps = shared.keeps_held.take();
         shared.bring_back_held(began_at_half_past()).await;
         assert!(!given.exists(), "--brings-back-nothing brings nothing back");
-        shared.brings_back = true;
+        shared.keeps_held = keeps;
         let mut said = crate::declared::read(&shared.declared).expect("it declares");
         said.sessions_at_most = Some(0);
         fs::write(
@@ -31227,6 +31239,26 @@ esac
         assert!(
             shared.held.join("skiff1.json").exists(),
             "for a later start to bring back"
+        );
+    }
+
+    // KP0L6A, Sat 28 Nov: a reboot empties the folder of held sessions, so
+    // the node keeps a copy where a reboot leaves it, and brings back from
+    // it what a holder that died held.
+    #[tokio::test]
+    async fn a_dead_holders_session_is_brought_back_held_after_a_reboot() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let shared = left_by_a_dead_holder(dir.path(), &Memory::default());
+        shared.read_sessions();
+        fs::remove_dir_all(&shared.held).expect("the machine reboots");
+        shared.restore_held();
+        shared.read_sessions();
+        shared.bring_back_held(began_at_half_past()).await;
+        let words = fs::read_to_string(dir.path().join("given")).expect("it is brought back");
+        assert!(words.contains("s-skiff"), "{words}");
+        assert!(
+            !shared.held.join("skiff1.json").exists(),
+            "its record is taken away once it is brought back"
         );
     }
 }

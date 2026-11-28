@@ -88,7 +88,7 @@ fn node(dir: &Path, realm: &str, to: &[&str], from: &[&str], heard: &[&str]) -> 
         lend: None,
         worker: None,
         gates: None,
-        brings_back: false,
+        keeps_held: None,
     };
     let membership = Realm {
         name: realm.to_owned(),

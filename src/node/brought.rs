@@ -96,8 +96,7 @@ fn judge(
         return Err("it was parked, so it stays parked".to_owned());
     }
     let session = held_session(record, sessions, machine).ok_or_else(|| {
-        "the book of sessions can't say which session it held, so nothing can resume it"
-            .to_owned()
+        "the book of sessions can't say which session it held, so nothing can resume it".to_owned()
     })?;
     if let Some(standing) = sessions
         .iter()
@@ -159,15 +158,45 @@ impl<S: Store> Shared<S> {
         self.bring_back_held(began).await;
     }
 
+    /// Puts back the records a reboot took from this machine's folder of
+    /// held sessions, from the copy this node keeps, so they come back as
+    /// any a dead holder left.
+    pub(super) fn restore_held(&self) {
+        let Some(kept) = &self.keeps_held else {
+            return;
+        };
+        match hold::kept::restore(&self.held, kept) {
+            Ok(0) => {}
+            Ok(put) => eprintln!("{put} held put back from {}", kept.display()),
+            Err(error) => eprintln!("held isn't put back from {}: {error}", kept.display()),
+        }
+    }
+
+    /// Keeps a copy of the records of what this machine holds, as they
+    /// stand now, where a reboot leaves it.
+    pub(super) fn keep_held(&self) {
+        let Some(kept) = &self.keeps_held else {
+            return;
+        };
+        if let Err(error) = hold::kept::keep(&self.held, kept) {
+            eprintln!("held isn't kept in {}: {error}", kept.display());
+        }
+    }
+
     /// Brings back what this node's machine held when its holders died,
     /// judged now, unless the node was told to bring back nothing.
     pub(super) async fn bring_back_held(&self, began: i64) {
-        if !self.brings_back {
+        if self.keeps_held.is_none() {
             return;
         }
         self.read_sessions();
         let sessions = self.lock().state.sessions();
-        let (bringing, left) = judged(hold::left(&self.held), &sessions, &self.machine, began);
+        let (bringing, left) = judged(
+            hold::kept::left(&self.held),
+            &sessions,
+            &self.machine,
+            began,
+        );
         for one in left {
             eprintln!("held {} isn't brought back: {}", one.held, one.why);
         }
@@ -196,7 +225,9 @@ impl<S: Store> Shared<S> {
                 fence: None,
             },
             folder: Some(one.record.folder.clone()),
-            command: ["pi", "--session", &one.session].map(str::to_owned).to_vec(),
+            command: ["pi", "--session", &one.session]
+                .map(str::to_owned)
+                .to_vec(),
             may_cost: false,
             carries: false,
             once: None,
@@ -216,7 +247,7 @@ impl<S: Store> Shared<S> {
         {
             Ok(_) => {
                 eprintln!("held {held} is brought back as {session}");
-                if let Err(error) = hold::forget(&self.held, held) {
+                if let Err(error) = hold::kept::forget(&self.held, held) {
                     eprintln!("held {held}'s record wasn't taken away: {error}");
                 }
             }
@@ -315,7 +346,10 @@ mod tests {
         };
         assert!(why("osprey1").contains("stays parked"), "{left:?}");
         assert!(why("kestrel1").contains("stands on tern"), "{left:?}");
-        assert!(why("harbour1").contains("doesn't know s-harbour"), "{left:?}");
+        assert!(
+            why("harbour1").contains("doesn't know s-harbour"),
+            "{left:?}"
+        );
         assert!(why("wren1").contains("came back on its own"), "{left:?}");
         assert!(why("tern1").contains("can't say which session"), "{left:?}");
     }

@@ -2255,6 +2255,8 @@ fn run_node(node: Node, realm: String, named: Option<&Path>) -> io::Result<()> {
         log: state.join("crossings.jsonl"),
     };
     let held = place::held(&realm);
+    // A copy of what is held here, kept where a reboot leaves it.
+    let keeps_held = state.join(format!("{realm}.held.json"));
     let (store, membership, shares) = open(here, realm)?;
     place::record_machine(&state, &membership.machine)?;
     let scratch = Some(shares.scratch.clone());
@@ -2306,7 +2308,7 @@ fn run_node(node: Node, realm: String, named: Option<&Path>) -> io::Result<()> {
         lend: node.lend,
         worker: worker_given(node.worker_socket, node.worker_uid),
         gates: gates_given(node.answers_with, node.answers_for)?,
-        brings_back: !node.brings_back_nothing,
+        keeps_held: (!node.brings_back_nothing).then_some(keeps_held),
     };
     tell!(
         "mycelium: {}",

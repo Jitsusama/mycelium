@@ -4637,7 +4637,15 @@ its starter, and within the machine's ceiling and the book's resumes
 in an hour. Each refused is said on the log with why, and its record
 kept for a later start. One brought back has its old record and socket
 taken away, so a second start of the node brings nothing back twice.
-`mycelium node --brings-back-nothing` brings back none.
+A reboot empties the folder of held sessions, so the node keeps a copy
+of its records, as they change, in `<realm>.held.json` in its state
+folder, and marks the folder `.kept`. As it starts, a folder without
+that mark has each record the copy kept and the folder lacks put back
+as one whose holder no longer runs, so it comes back as above. A marked
+folder, as after the node alone restarts, is left as it is, since a
+record gone from it went with a holder that ended.
+`mycelium node --brings-back-nothing` brings back none, and keeps no
+copy.
 
 A program that exits with 75 (sysexits' `EX_TEMPFAIL`) is parked, not
 ended, so a session waiting idle can give its memory back. Its holder
