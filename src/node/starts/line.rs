@@ -18,6 +18,9 @@
 //! alone, never in the book's file, so a node started again begins with an
 //! empty line. That costs only fairness, never a start: each still asks
 //! the book as before.
+//!
+//! Long because its tests, nearly half of it, walk each way the line
+//! orders its turns, keeps its places and wakes the start whose turn it is.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -527,7 +530,7 @@ impl Starts {
 
     /// Wakes the oldest start of `cell` waiting, whose cell's own room
     /// freed, so one past its cell's number goes though it holds no turn.
-    pub(super) fn wake_cell(&self, book: &Book, cell: Option<&str>) {
+    pub(super) fn wake_cell(book: &Book, cell: Option<&str>) {
         if let Some(first) = book.line.first_of(cell) {
             first.notify_one();
         }
@@ -1014,10 +1017,10 @@ mod tests {
         });
         settled().await;
         assert_eq!(waiting(&starts), 1, "it waits in the line");
-        tokio::time::advance(Duration::from_millis(59_000)).await;
+        tokio::time::advance(Duration::from_secs(59)).await;
         settled().await;
         assert!(!task.is_finished(), "it waits out its minute");
-        tokio::time::advance(Duration::from_millis(2_000)).await;
+        tokio::time::advance(Duration::from_secs(2)).await;
         settled().await;
         let refused = task.await.expect("it ran").expect_err("its wait ran out");
         assert!(refused.contains("room again"), "{refused}");
@@ -1032,7 +1035,7 @@ mod tests {
         let _going = filled(&starts, NOW + 30_000 - HOUR, NOW + 30_000 - HOUR);
         let _osprey = waits(&starts, agent("OSPREY", NOW)).await;
         let _skiffs = waits(&starts, agent("SKIFFS", NOW)).await;
-        tokio::time::advance(Duration::from_millis(1_000)).await;
+        tokio::time::advance(Duration::from_secs(1)).await;
         settled().await;
         starts
             .admit(agent("TERNSS", NOW))

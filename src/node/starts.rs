@@ -880,7 +880,7 @@ impl Starts {
         // It spent nothing, so its room is free again for the line, and
         // its cell's for one of its cell waiting past its own number.
         self.wake(&book);
-        self.wake_cell(&book, cell.as_deref());
+        Self::wake_cell(&book, cell.as_deref());
     }
 
     /// Writes `start` in the book, in one write so two kept at once never
