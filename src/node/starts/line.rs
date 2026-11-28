@@ -221,11 +221,13 @@ impl Line {
                 (*round, placed, took, asked_at, ticket)
             })
             .collect();
-        let me = keyed
-            .iter()
-            .find(|key| key.4 == mine)
-            .copied()
-            .unwrap_or((0, u64::MAX, None, asked_at, mine));
+        let me = keyed.iter().find(|key| key.4 == mine).copied().unwrap_or((
+            0,
+            u64::MAX,
+            None,
+            asked_at,
+            mine,
+        ));
         let waiting = keyed.iter().filter(|key| **key < me).count();
         ahead.resize(ahead.len() + waiting, now);
         ahead
@@ -628,7 +630,10 @@ mod tests {
         let mut asking = vec![waits(&starts, agent("SKIFFS", asked)).await];
         tokio::time::advance(Duration::from_millis(29_990)).await;
         settled().await;
-        assert!(!asking[0].is_finished(), "the place holds the room till it lapses");
+        assert!(
+            !asking[0].is_finished(),
+            "the place holds the room till it lapses"
+        );
         tokio::time::advance(Duration::from_millis(20)).await;
         assert_eq!(let_go(&mut asking).await, "SKIFFS");
     }
