@@ -24,6 +24,12 @@ use super::pieces::PIECE;
 /// this, as an older end's 1 MiB, is asked one at a time, as it always was.
 pub const AHEAD: u64 = 8 * PIECE;
 
+/// The most pieces one crossing keeps asked at once, whatever its sender's
+/// piece length. The sender sets that length by its first piece, so one
+/// whose first piece is a byte would otherwise have this end ask the whole
+/// budget a byte at a time, half a million asks in one turn.
+const MOST_ASKED: u64 = 8;
+
 /// How far one file's crossing has been asked and staged.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Crossing {
@@ -56,7 +62,9 @@ impl Crossing {
         let most = AHEAD.max(self.piece);
         let mut asks = Vec::new();
         while self.asked_to < self.len
-            && (self.in_flight() == 0 || others + self.in_flight() < most)
+            && (self.in_flight() == 0
+                || (others + self.in_flight() < most
+                    && self.in_flight() < self.piece.saturating_mul(MOST_ASKED)))
         {
             asks.push(self.asked_to);
             self.asked_to = self.asked_to.saturating_add(self.piece);
@@ -146,6 +154,22 @@ mod tests {
     /// The piece at `at`, of `piece` bytes, of a file `len` long.
     fn landed(at: u64, piece: u64, len: u64) -> Landed {
         Landed { at, piece, len }
+    }
+
+    // Round 1 of the read-ahead's review: a sender whose first piece was a
+    // byte had this end ask the whole budget a byte at a time.
+    #[test]
+    fn a_sender_of_tiny_pieces_is_asked_no_more_than_eight_at_once() {
+        let mut ahead = Ahead::default();
+        let len = 4 * PIECE;
+        let first = ahead.asks(QUEST, KEY, "abc", landed(0, 1, len), 1);
+        assert_eq!(
+            first,
+            (1..=8).collect::<Vec<_>>(),
+            "eight, not the budget's worth"
+        );
+        let second = ahead.asks(QUEST, KEY, "abc", landed(1, 1, len), 2);
+        assert_eq!(second, [9], "each piece after asks one more");
     }
 
     #[test]
