@@ -2737,13 +2737,17 @@ asked while others wait, goes behind them. One past its own cell's 8
 waits for its cell's room, holding no one's turn meanwhile. A waiter
 looks again only when room may have freed: a start kept, one leaving
 the hour, a waiter leaving the line or a place lapsing. One whose
-asker is gone leaves the line at once. A start refused for room keeps
-its cell's place for three minutes from the room it was told of: an
-ask from that cell then takes the room ahead of every other, and the
-room is held from the rest till it does or the place lapses. A cell
-keeps at most 8 places, and the line holds at most 256 waiters and
-places together; a start past that is refused at once, and a refusal
-past it keeps no place. The line and its places are held in memory
+asker is gone leaves the line at once. A start refused for the node's
+room keeps its cell's place for three minutes from the room it was
+told of; one refused for its cell's own 8 keeps none, since that room
+is its cell's whoever asks. An ask from that cell then takes the room
+ahead of every other, and the room is held from the rest till it does
+or the place lapses, so the rest are told of room at its lapse. Of two
+cells holding places, the one given its place first goes first. A
+cell keeps one place at a time and waits in the line with at most 8
+starts, and the line holds at most 256 waiters and places together; a
+start past either is refused at once, and a refusal past the line's
+most keeps no place. The line and its places are held in memory
 alone, so a node started again begins with an empty line, which
 costs only fairness, never a start. The person's starts never wait
 in it. No wait passes the minute.
