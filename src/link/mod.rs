@@ -56,6 +56,7 @@ mod started;
 pub mod starts;
 pub mod steers;
 mod takeover;
+pub mod tally;
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -94,6 +95,7 @@ use dial::Connection;
 use membership::{Hello, Membership};
 use starts::{Ask, Asked, Asking, RunSaid, RunningHere, Starting};
 use steers::{Following, Replies};
+use tally::Counted;
 
 /// How far back a link reaches for messages at most: the mesh's own week,
 /// so a link never hands back a message the other end has already let go.
@@ -359,7 +361,7 @@ pub async fn run(
 ) -> io::Result<Ending> {
     let Connection {
         reading,
-        mut writing,
+        writing,
         keep: _keep,
         releases,
         worker,
@@ -368,6 +370,7 @@ pub async fn run(
         ..
     } = connection;
     let mut changes = store.changes()?;
+    let mut writing = Counted::new(writing, now());
     let arrived = Arc::new(AtomicI64::new(now()));
     let skipped_shares = Arc::new(AtomicBool::new(false));
     let (mut frames, _reader) =
@@ -461,6 +464,7 @@ pub async fn run(
 
     // A link that fails as it opens leaves as one failing later does.
     if let Err(error) = end.open(&mut writing).await {
+        end.keep_tally(&writing.tally);
         return end.leave(Err(error));
     }
 
@@ -513,6 +517,7 @@ pub async fn run(
             format!("a newer link with {other_machine} took over"),
         )),
     };
+    end.keep_tally(&writing.tally);
     end.leave(result)
 }
 
@@ -1094,7 +1099,7 @@ fn admitted(store: &impl Store, machine: &str, worker: bool) -> io::Result<Optio
 /// longer than `within`, if that says how long. Why one is refused is kept
 /// in `store`, for health to say while no link reaches its machine.
 async fn greet(
-    writing: &mut (impl AsyncWrite + Unpin),
+    writing: &mut Counted<impl AsyncWrite + Unpin>,
     frames: &mut mpsc::UnboundedReceiver<io::Result<Frame>>,
     (store, membership): (&impl Store, &impl Membership),
     releases: bool,
@@ -1522,7 +1527,7 @@ impl<S: Store> End<S> {
     /// Says what opens a link, once the hellos are said: the Have, then
     /// this end's machine, the carries its node ordered, its sessions and
     /// the talks it follows.
-    async fn open(&mut self, writing: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+    async fn open(&mut self, writing: &mut Counted<impl AsyncWrite + Unpin>) -> io::Result<()> {
         let messages = self.store.message_ids(self.reach);
         let living = Some(self.living().into_keys().collect());
         let since = Some(self.reach);
@@ -1546,7 +1551,7 @@ impl<S: Store> End<S> {
     async fn changed_all(
         &mut self,
         gathered: Vec<Change>,
-        writing: &mut (impl AsyncWrite + Unpin),
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
     ) -> io::Result<()> {
         for change in gathered {
             self.changed(change, writing).await?;
@@ -1559,7 +1564,7 @@ impl<S: Store> End<S> {
     async fn changed(
         &mut self,
         change: Change,
-        writing: &mut (impl AsyncWrite + Unpin),
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
     ) -> io::Result<()> {
         match change {
             Change::Message(id) => self.send_messages(vec![id], writing).await,
@@ -1577,7 +1582,10 @@ impl<S: Store> End<S> {
 
     /// Tells the other end of the carries this end's machine's node
     /// ordered, if the two ends tell each other so.
-    async fn send_carries(&mut self, writing: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+    async fn send_carries(
+        &mut self,
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
+    ) -> io::Result<()> {
         if !self.shows {
             return Ok(());
         }
@@ -1687,7 +1695,7 @@ impl<S: Store> End<S> {
         messages: Vec<String>,
         since: Option<i64>,
         living: Option<Vec<String>>,
-        writing: &mut (impl AsyncWrite + Unpin),
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
     ) -> io::Result<()> {
         // What an earlier link to that machine left out of reach is
         // settled now: those still living come again as presences, and
@@ -1707,7 +1715,7 @@ impl<S: Store> End<S> {
     async fn take(
         &mut self,
         frame: Frame,
-        writing: &mut (impl AsyncWrite + Unpin),
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
     ) -> io::Result<()> {
         self.hearing.heard = now();
         if self.worker
@@ -1987,7 +1995,11 @@ impl<S: Store> End<S> {
 
     /// Asks the other machine to start what this machine's node placed
     /// there, or answers why it can't be asked ([`cannot_carry`]).
-    async fn ask(&mut self, ask: Ask, writing: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+    async fn ask(
+        &mut self,
+        ask: Ask,
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
+    ) -> io::Result<()> {
         if let Some(cannot) = cannot_carry(&ask.asked, &self.said) {
             // The asker may have given up; then nobody hears it.
             let _ = ask.answer.send(Err(format!(
@@ -2171,7 +2183,7 @@ impl<S: Store> End<S> {
         &mut self,
         ask: u64,
         reply: Reply,
-        writing: &mut (impl AsyncWrite + Unpin),
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
     ) -> io::Result<()> {
         // Work started here has reached this machine, however soon it
         // ends: a minute's keep may never see it running.
@@ -2183,7 +2195,7 @@ impl<S: Store> End<S> {
     async fn run_said(
         &mut self,
         said: RunSaid,
-        writing: &mut (impl AsyncWrite + Unpin),
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
     ) -> io::Result<()> {
         let mut wrote = None;
         let frame = match said {
@@ -2310,7 +2322,10 @@ impl<S: Store> End<S> {
 
     /// Tells an end that carries steers which talks this end follows, so
     /// it carries on with those whose sessions run on its machine.
-    async fn send_follow(&mut self, writing: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+    async fn send_follow(
+        &mut self,
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
+    ) -> io::Result<()> {
         let Some(inboxes) = self.inboxes.clone().filter(|_| self.said.steers) else {
             return Ok(());
         };
@@ -2330,7 +2345,7 @@ impl<S: Store> End<S> {
 
     /// Looks for changes in the quests shared and the talks followed,
     /// away from the link's own work, and sends what it finds.
-    async fn look(&mut self, writing: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+    async fn look(&mut self, writing: &mut Counted<impl AsyncWrite + Unpin>) -> io::Result<()> {
         self.share(Exchange::look, writing).await?;
         let Some(mut following) = self.following.take() else {
             return Ok(());
@@ -2699,7 +2714,10 @@ impl<S: Store> End<S> {
     /// Says what this end's machine is, measured now, to an end that hears
     /// it. Measuring reads a few files, or runs `sysctl` on a Mac, so it
     /// runs away from the link's own work.
-    async fn send_machine(&mut self, writing: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+    async fn send_machine(
+        &mut self,
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
+    ) -> io::Result<()> {
         if !self.said.facts {
             return Ok(());
         }
@@ -2746,7 +2764,7 @@ impl<S: Store> End<S> {
     async fn say_machine(
         &mut self,
         mut machine: Machine,
-        writing: &mut (impl AsyncWrite + Unpin),
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
     ) -> io::Result<()> {
         machine.health = self
             .health
@@ -2766,7 +2784,7 @@ impl<S: Store> End<S> {
     /// Offers the other end whatever it still lacks, then says again that
     /// what this link carried here stands, and what this end's machine is
     /// now, and whether it has handed over.
-    async fn keep(&mut self, writing: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+    async fn keep(&mut self, writing: &mut Counted<impl AsyncWrite + Unpin>) -> io::Result<()> {
         // Told each minute, so a link-up's bout is one line, and a link
         // that stands says of those heard since in a line of their own.
         self.tell_held_again();
@@ -2799,7 +2817,9 @@ impl<S: Store> End<S> {
         // so one booked late still crosses while no presence changes.
         self.ask_starters(&self.living());
         self.send_machine(writing).await?;
-        self.hand_over(writing).await
+        self.hand_over(writing).await?;
+        self.keep_tally(&writing.tally);
+        Ok(())
     }
 
     /// Asks this machine's node, away from the link's loop, who started
@@ -2820,7 +2840,7 @@ impl<S: Store> End<S> {
     async fn learned(
         &mut self,
         found: started::Learned,
-        writing: &mut (impl AsyncWrite + Unpin),
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
     ) -> io::Result<()> {
         match self.starters.learned(found, tokio::time::Instant::now()) {
             Some(started::Told::Unasked(why)) => eprintln!(
@@ -2839,7 +2859,10 @@ impl<S: Store> End<S> {
     /// Tells an end that can release this machine that it has handed over
     /// (`handover::handed_over`), once it has, saying first all it holds
     /// of the quests it shares.
-    async fn hand_over(&mut self, writing: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+    async fn hand_over(
+        &mut self,
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
+    ) -> io::Result<()> {
         if !self.handover.releases {
             return Ok(());
         }
@@ -2860,7 +2883,10 @@ impl<S: Store> End<S> {
     /// end lets this machine go as it hears it, so a message or a file
     /// still owed, or not yet offered while this end waits on a list,
     /// would never cross.
-    async fn say_handed_over(&mut self, writing: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+    async fn say_handed_over(
+        &mut self,
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
+    ) -> io::Result<()> {
         if self.unlisted.is_none() && self.owed.handover_due() {
             send(writing, &Frame::HandedOver).await?;
         }
@@ -2873,7 +2899,7 @@ impl<S: Store> End<S> {
     async fn send_in_turn(
         &mut self,
         frame: Frame,
-        writing: &mut (impl AsyncWrite + Unpin),
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
     ) -> io::Result<()> {
         match self.owed.behind_shares(frame) {
             Some(frame) => send(writing, &frame).await,
@@ -2903,7 +2929,10 @@ impl<S: Store> End<S> {
     /// since, as a parked session's is as it wakes, which the end would
     /// otherwise take from the other end. Once a catch-up's messages have
     /// all gone, the link is caught up.
-    async fn send_owed(&mut self, writing: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+    async fn send_owed(
+        &mut self,
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
+    ) -> io::Result<()> {
         while let Some(owing) = self.owed.next() {
             let frame = match owing {
                 pace::Owing::Frame(frame) => match *frame {
@@ -2927,7 +2956,7 @@ impl<S: Store> End<S> {
             };
             let line = line_of(&frame)?;
             self.pace.spend(line.len());
-            write_line(writing, &line).await?;
+            write_line(writing, &frame, &line).await?;
             break;
         }
         self.answer_asked(writing).await?;
@@ -2940,7 +2969,10 @@ impl<S: Store> End<S> {
     /// Answers the other end's asks for files waiting, while the bodies
     /// owed leave room ([`pace::QUEUED_AT_MOST`]), so an end asked for
     /// many files never holds all their bodies at once.
-    async fn answer_asked(&mut self, writing: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+    async fn answer_asked(
+        &mut self,
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
+    ) -> io::Result<()> {
         while let Some(say) = self.owed.answerable() {
             self.share(move |exchange| exchange.hear(say), writing)
                 .await?;
@@ -2976,7 +3008,7 @@ impl<S: Store> End<S> {
     async fn share(
         &mut self,
         act: impl FnOnce(&mut Exchange) -> io::Result<Vec<Say>> + Send + 'static,
-        writing: &mut (impl AsyncWrite + Unpin),
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
     ) -> io::Result<()> {
         let Some(mut exchange) = self.exchange.take() else {
             return Ok(());
@@ -3022,6 +3054,14 @@ impl<S: Store> End<S> {
         Ok(())
     }
 
+    /// Keeps what this link has sent so far in the store, for health to
+    /// say ([`tally`]).
+    fn keep_tally(&self, tally: &tally::Tally) {
+        if let Err(error) = self.store.put_tally(&self.other, tally) {
+            eprintln!("what was sent to {} isn't kept: {error}", self.other);
+        }
+    }
+
     /// Tells of a record the store refused. One bad record is the other
     /// end's to fix, so the link carries on with the rest rather than
     /// ending, which would only meet the same record at every redial.
@@ -3039,7 +3079,7 @@ impl<S: Store> End<S> {
     /// The messages go as the pace lets them, a frame at a time between
     /// the link's other work ([`pace`]), and the link is caught up once
     /// they have.
-    async fn catch_up(&mut self, writing: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+    async fn catch_up(&mut self, writing: &mut Counted<impl AsyncWrite + Unpin>) -> io::Result<()> {
         self.send_presence(writing).await?;
         self.send_lacked();
         Ok(())
@@ -3075,7 +3115,7 @@ impl<S: Store> End<S> {
     async fn list_earlier(
         &mut self,
         since: i64,
-        writing: &mut (impl AsyncWrite + Unpin),
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
     ) -> io::Result<()> {
         let messages = have::before(self.store.message_ids(since), self.reach);
         send(writing, &Frame::HaveEarlier { messages }).await
@@ -3086,7 +3126,7 @@ impl<S: Store> End<S> {
     async fn send_messages(
         &mut self,
         ids: Vec<String>,
-        writing: &mut (impl AsyncWrite + Unpin),
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
     ) -> io::Result<()> {
         for id in ids {
             if self.has.contains(&id) {
@@ -3111,7 +3151,10 @@ impl<S: Store> End<S> {
     /// ahead of its words, and a worker's link refuses a message from a
     /// session it holds no presence for, as it refused a room's session's
     /// last words on 27 November.
-    async fn send_presence(&mut self, writing: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+    async fn send_presence(
+        &mut self,
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
+    ) -> io::Result<()> {
         let living = self.living();
         self.handover.ran |= !living.is_empty();
         let ended: Vec<String> = self
@@ -3233,8 +3276,9 @@ fn parked_in(body: &Value, boot: Option<&str>) -> bool {
 /// the link past every keep that judges silence: a cloud machine's end of
 /// a link went on holding its claim on a node restarted at 18:48 on 25
 /// November, so the node's new link was refused there for minutes.
-async fn send(writing: &mut (impl AsyncWrite + Unpin), frame: &Frame) -> io::Result<()> {
-    write_line(writing, &line_of(frame)?).await
+/// Each line written is counted by its frame's kind ([`tally`]).
+async fn send(writing: &mut Counted<impl AsyncWrite + Unpin>, frame: &Frame) -> io::Result<()> {
+    write_line(writing, frame, &line_of(frame)?).await
 }
 
 /// `frame` as the line that says it.
@@ -3244,11 +3288,16 @@ fn line_of(frame: &Frame) -> io::Result<Vec<u8>> {
     Ok(line)
 }
 
-/// Writes `line` to the other end, as [`send`] does.
-async fn write_line(writing: &mut (impl AsyncWrite + Unpin), line: &[u8]) -> io::Result<()> {
+/// Writes `line`, which says `frame`, to the other end, as [`send`] does,
+/// counting it under the frame's kind once it has gone.
+async fn write_line(
+    writing: &mut Counted<impl AsyncWrite + Unpin>,
+    frame: &Frame,
+    line: &[u8],
+) -> io::Result<()> {
     let written = async {
-        writing.write_all(line).await?;
-        writing.flush().await
+        writing.writing.write_all(line).await?;
+        writing.writing.flush().await
     };
     tokio::time::timeout(SILENT_AFTER, written)
         .await
@@ -3257,7 +3306,9 @@ async fn write_line(writing: &mut (impl AsyncWrite + Unpin), line: &[u8]) -> io:
                 io::ErrorKind::TimedOut,
                 format!("the other end took nothing for {SILENT_AFTER:?}"),
             ))
-        })
+        })?;
+    writing.tally.count(tally::kind(frame), line.len());
+    Ok(())
 }
 
 /// How far back a link to `machine` reaches for messages, in milliseconds
@@ -4049,7 +4100,7 @@ mod tests {
         let greeted = |said: Option<Hello>| {
             let membership = membership.clone();
             async move {
-                let (mut near, far) = tokio::io::duplex(64);
+                let (near, far) = tokio::io::duplex(64);
                 drop(far);
                 let (saying, mut frames) = mpsc::unbounded_channel();
                 if let Some(said) = said {
@@ -4057,6 +4108,7 @@ mod tests {
                 }
                 drop(saying);
                 let store = Memory::default();
+                let mut near = Counted::new(near, 0);
                 greet(&mut near, &mut frames, (&store, &membership), false, None)
                     .await
                     .expect_err("the other end closed")
@@ -4224,6 +4276,71 @@ mod tests {
             None,
             "a message past reach stays behind"
         );
+    }
+
+    #[tokio::test]
+    async fn a_link_keeps_the_frames_and_bytes_it_sent_by_kind() {
+        // Proves the link counts each kind's frames and bytes as it sends
+        // them, every line it writes included, and keeps them as it ends.
+        let skiff = Memory::default();
+        skiff.start_here("16V6F4", json!({"session": "16V6F4"}), true);
+        said(&skiff, &recent(10, "16V6F4", 0), "@20KSI7");
+        skiff
+            .mark_linked("kestrel", now() - 60_000)
+            .expect("a memory store marks");
+        let (skiff_end, far_reading, mut far_writing) = skiff_over(skiff.clone(), |c| c, None);
+        says(
+            &mut far_writing,
+            &[
+                Frame::Hello(realm("kestrel").hello()),
+                Frame::Have {
+                    messages: Vec::new(),
+                    living: Some(Vec::new()),
+                },
+            ],
+        )
+        .await;
+        let mut heard: BTreeMap<String, tally::Count> = BTreeMap::new();
+        let mut hear = |line: &str| {
+            let frame = serde_json::from_str::<Frame>(line).expect("a frame");
+            let count = heard.entry(tally::kind(&frame).to_owned()).or_default();
+            *count = count.and(tally::Count {
+                frames: 1,
+                bytes: line.len() as u64 + 1,
+            });
+            matches!(frame, Frame::Message { .. })
+        };
+        let mut lines = BufReader::new(far_reading).lines();
+        let waited = tokio::time::timeout(PATIENCE, async {
+            while let Some(line) = lines.next_line().await.expect("the pipe reads") {
+                if hear(&line) {
+                    return;
+                }
+            }
+        })
+        .await;
+        assert!(waited.is_ok(), "skiff never sent its message");
+        far_writing.shutdown().await.expect("shut");
+        drop(far_writing);
+        let _ended = tokio::time::timeout(PATIENCE, skiff_end)
+            .await
+            .expect("skiff's end ends")
+            .expect("skiff's end runs");
+        while let Some(line) = lines.next_line().await.expect("the pipe reads") {
+            hear(&line);
+        }
+
+        let tally = skiff.tally("kestrel").expect("the link kept a tally");
+        assert_eq!(
+            tally.kinds, heard,
+            "each kind's frames and bytes are counted"
+        );
+        for kind in ["Hello", "Have", "Presence", "Message"] {
+            assert!(
+                tally.kinds.contains_key(kind),
+                "a {kind} was sent and counted: {tally:?}"
+            );
+        }
     }
 
     #[tokio::test(start_paused = true)]
@@ -5402,7 +5519,7 @@ mod tests {
             steers: false,
             ..realm("kestrel").hello()
         };
-        send(&mut far_writing, &Frame::Hello(older))
+        send(&mut Counted::new(&mut far_writing, 0), &Frame::Hello(older))
             .await
             .expect("the far end says hello");
         let mut lines = BufReader::new(far_reading).lines();
@@ -5614,7 +5731,7 @@ mod tests {
                 releases: far_releases,
                 ..realm("kestrel").hello()
             };
-            send(&mut far_writing, &Frame::Hello(hello))
+            send(&mut Counted::new(&mut far_writing, 0), &Frame::Hello(hello))
                 .await
                 .expect("the far end says hello");
             let mut lines = BufReader::new(far_reading).lines();
@@ -5807,7 +5924,11 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_write_the_other_end_never_takes_ends_the_link() {
         let (mut near, _far) = tokio::io::duplex(8);
-        let sent = send(&mut near, &Frame::Hello(realm("kestrel").hello())).await;
+        let sent = send(
+            &mut Counted::new(&mut near, 0),
+            &Frame::Hello(realm("kestrel").hello()),
+        )
+        .await;
         assert!(
             sent.as_ref()
                 .is_err_and(|why| why.kind() == io::ErrorKind::TimedOut),
@@ -5842,9 +5963,12 @@ mod tests {
             lends: true,
             parks: true,
         };
-        send(&mut far_writing, &Frame::Hello(personal))
-            .await
-            .expect("the far end says hello");
+        send(
+            &mut Counted::new(&mut far_writing, 0),
+            &Frame::Hello(personal),
+        )
+        .await
+        .expect("the far end says hello");
         let refused = skiff_end.await.expect("skiff's end runs to its end");
         assert!(refused.is_err(), "skiff refuses the personal realm");
 
@@ -5872,9 +5996,12 @@ mod tests {
             run(skiff, &proven, connection(reading, writing), None, None).await
         });
         let (far_reading, mut far_writing) = tokio::io::split(far);
-        send(&mut far_writing, &Frame::Hello(realm("kestrel").hello()))
-            .await
-            .expect("the far end says hello");
+        send(
+            &mut Counted::new(&mut far_writing, 0),
+            &Frame::Hello(realm("kestrel").hello()),
+        )
+        .await
+        .expect("the far end says hello");
         let mut lines = BufReader::new(far_reading).lines();
         let mut answer = async |ask: u64, checked: bool| {
             let carry = Frame::Carry {
@@ -5883,7 +6010,9 @@ mod tests {
                 to: "kestrel".to_owned(),
                 checked,
             };
-            send(&mut far_writing, &carry).await.expect("it asks");
+            send(&mut Counted::new(&mut far_writing, 0), &carry)
+                .await
+                .expect("it asks");
             loop {
                 let line = lines.next_line().await.expect("the pipe reads");
                 let line = line.expect("skiff answers before it ends");
@@ -6146,7 +6275,7 @@ mod tests {
             version: VERSION + 1,
             ..realm("kestrel").hello()
         };
-        send(&mut far_writing, &Frame::Hello(newer))
+        send(&mut Counted::new(&mut far_writing, 0), &Frame::Hello(newer))
             .await
             .expect("the far end says hello");
         let refused = skiff_end.await.expect("skiff's end runs to its end");
@@ -7975,7 +8104,9 @@ mod tests {
     /// Says each of `frames` over `writing`, as the far end of a link.
     async fn says(writing: &mut WriteHalf<DuplexStream>, frames: &[Frame]) {
         for frame in frames {
-            send(writing, frame).await.expect("the far end speaks");
+            send(&mut Counted::new(&mut *writing, 0), frame)
+                .await
+                .expect("the far end speaks");
         }
     }
 
