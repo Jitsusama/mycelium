@@ -2944,10 +2944,13 @@ impl<S: Store> End<S> {
                     if self.has.contains(&id) {
                         continue;
                     }
+                    // Taken as held once tried, read or not: one the store
+                    // lists but can't read would else be owed again at
+                    // every keep, and hold the reach's mark where it is.
+                    self.has.insert(id.clone());
                     let Some(body) = self.store.message(&id) else {
                         continue;
                     };
-                    self.has.insert(id.clone());
                     if mesh::stays_here(&body, |earlier| self.store.message(earlier)) {
                         continue;
                     }
@@ -3117,6 +3120,9 @@ impl<S: Store> End<S> {
         since: i64,
         writing: &mut Counted<impl AsyncWrite + Unpin>,
     ) -> io::Result<()> {
+        // Never past the mesh's week, whatever the other end said, so one
+        // Have can't ask for every id this end holds in a single frame.
+        let since = since.max(now().saturating_sub(millis(REACH)));
         let messages = have::before(self.store.message_ids(since), self.reach);
         send(writing, &Frame::HaveEarlier { messages }).await
     }
@@ -4295,6 +4301,7 @@ mod tests {
                 Frame::Hello(realm("kestrel").hello()),
                 Frame::Have {
                     messages: Vec::new(),
+                    since: None,
                     living: Some(Vec::new()),
                 },
             ],
