@@ -1749,11 +1749,7 @@ impl<S: Store> End<S> {
                 held,
                 started_by,
             } => self.hear_presence(&session, body, leases, held, started_by),
-            Frame::Ended { session } => {
-                self.carried.remove(&session);
-                self.unkept.remove(&session);
-                self.store.remove_presence(&session, &self.other)?;
-            }
+            Frame::Ended { session } => self.hear_ended(&session)?,
             // An ask for a file is answered with its body, which waits in
             // bulk, so asks wait their turn while bodies fill their room.
             Frame::Share(say @ Say::Want { .. }) => {
@@ -1813,6 +1809,14 @@ impl<S: Store> End<S> {
             }
         }
         Ok(())
+    }
+
+    /// Forgets a session the other end says has ended, with whether it
+    /// was carried here and what was kept of it unsent.
+    fn hear_ended(&mut self, session: &str) -> io::Result<()> {
+        self.carried.remove(session);
+        self.unkept.remove(session);
+        self.store.remove_presence(session, &self.other)
     }
 
     /// Why a worker may not say `frame`, if it may not: it is asked and
@@ -7076,6 +7080,7 @@ mod tests {
                 Frame::Hello(realm("tern").hello()),
                 Frame::Have {
                     messages: Vec::new(),
+                    since: None,
                     living: Some(Vec::new()),
                 },
                 said("moved", "MOVED1"),
