@@ -26,6 +26,7 @@ use mycelium::group::{Group, Pattern};
 use mycelium::hold::environment::ServiceManager;
 use mycelium::hold::journal::SystemJournal;
 use mycelium::hold::start::{Scope, Starter, login_shell};
+use mycelium::lend::lender::{LENDS_DRAIN_WITHIN, Lender};
 use mycelium::link::dial::{Connection, Dial as _, Program, Ssh, Way};
 use mycelium::link::discovery::Listed;
 use mycelium::link::membership::{Membership, Proven, Realm};
@@ -884,6 +885,12 @@ struct Node {
     /// hands on none.
     #[arg(long)]
     lends_from: Option<String>,
+    /// What all this node's links send in bulk at most together, in bits
+    /// a second: the messages a catch-up offers and the files of shared
+    /// quests, never what a person or a session waits on. 0 holds nothing
+    /// back. PROTOCOL.md says more.
+    #[arg(long, default_value_t = link::pace::BULK_BITS_A_SECOND)]
+    links_bulk_at_most: u64,
     /// The sealed file saying what this machine lends the machines it
     /// made: each by the start of its name, with its budget and how many
     /// requests it may make a day, and each budget's relay, host, paths
@@ -891,6 +898,10 @@ struct Node {
     /// this machine is refused.
     #[arg(long)]
     lend: Option<PathBuf>,
+    /// How many seconds the node's stop waits for the lends in flight
+    /// before it cuts them, below its service manager's stop timeout.
+    #[arg(long, value_name = "SECS", default_value_t = LENDS_DRAIN_WITHIN.as_secs())]
+    lends_drain_within: u64,
     /// Where this machine's sessions, running as the account
     /// `--worker-uid` names, are present and speak on the mesh through
     /// the node, which judges what each says, as a worker machine's do.
@@ -2214,6 +2225,17 @@ impl EasesAsked {
     }
 }
 
+/// Where the node's starts run: apart from the node where it is a systemd
+/// unit, as on Linux, which would stop every session it started when the
+/// unit stops.
+fn starts_scope() -> Scope {
+    if cfg!(target_os = "linux") && std::env::var_os("INVOCATION_ID").is_some() {
+        Scope::Apart
+    } else {
+        Scope::None
+    }
+}
+
 /// Runs this machine's node on `socket`, as `node` says, until it is asked
 /// to stop.
 fn run_node(node: Node, realm: String, named: Option<&Path>) -> io::Result<()> {
@@ -2260,13 +2282,7 @@ fn run_node(node: Node, realm: String, named: Option<&Path>) -> io::Result<()> {
         waiting,
         starter: Some(Starter {
             program: std::env::current_exe()?,
-            // A node that is a systemd unit, as on Linux, would stop
-            // every session it started when the unit stops.
-            scope: if cfg!(target_os = "linux") && std::env::var_os("INVOCATION_ID").is_some() {
-                Scope::Apart
-            } else {
-                Scope::None
-            },
+            scope: starts_scope(),
             // Checked below, against the declarers its runs trust.
             kit: None,
             // Said by the node as it binds its worker socket, if it serves one.
@@ -2298,14 +2314,17 @@ fn run_node(node: Node, realm: String, named: Option<&Path>) -> io::Result<()> {
         eases: node.easing.given(&state),
         settles: Some(settles_kept(&state, &membership.name)),
         lends_from: node.lends_from,
-        lend: node.lend,
+        // Read below, sealed by the declarers its runs trust.
+        lend: None,
         worker: worker_given(node.worker_socket, node.worker_uid),
         gates: gates_given(node.answers_with, node.answers_for)?,
+        bulk_bits_a_second: node.links_bulk_at_most,
     };
     tell!(
         "mycelium: {}",
         mycelium::declared::said_at_start(&declared, &given.runs.declarers)
     );
+    given.lend = Lender::named(node.lend, &given.runs.declarers);
     if let (Some(kit), Some(starter)) = (node.kit, given.starter.as_mut()) {
         let checked = mycelium::declared::kit_checked(&kit, &given.runs.declarers);
         tell!(
@@ -2319,12 +2338,13 @@ fn run_node(node: Node, realm: String, named: Option<&Path>) -> io::Result<()> {
         let bound = bound_where_it_serves(&socket, former.as_deref())?;
         // Probing ends with the process, when the node does.
         tokio::spawn(mycelium::reach::keep(declared, place::reached()));
-        node::run(store, membership, Listed(dials), given, bound, stopped()).await
+        let stop = mycelium::stop::lends_drained(given.lend.clone(), node.lends_drain_within);
+        node::run(store, membership, Listed(dials), given, bound, stop).await
     });
     // Once the node has stopped, its links ended and their sessions let go,
     // what its tasks still hold is left for the process's end to free.
     // Freed piece by piece, it is paged back in from swap first: the work
-    // node, with 93 watchers and 93 MB swapped, took 2 s of the 5 its
+    // node, with 93 watchers and 93 MB swapped, took 2 s of the 90 its
     // service manager allows. A helper still running is ended with the
     // service.
     std::mem::forget(runtime);
@@ -2362,6 +2382,10 @@ fn bound_where_it_serves(socket: &Path, former: Option<&Path>) -> io::Result<nod
     Ok(bound)
 }
 
+/// How long a link SSH started waits for its node to say the pace it
+/// keeps to before it keeps to the default.
+const PACE_ASKED_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Runs this machine's end of a link over this process's own input and
 /// output, as SSH carries it, handing the starts the other end asks of
 /// this machine to its node at `socket`, which runs in its person's login
@@ -2373,6 +2397,8 @@ fn run_link(here: Here, realm: String, socket: PathBuf, far: Option<String>) -> 
     let held = place::held(&realm);
     let steers = here.steer.clone().unwrap_or_else(place::steer);
     let (store, membership, shares) = open(here, realm)?;
+    // SSH lets no flag through, so the pace is the node's to say.
+    let pace = link::pace::Pace::of_node(&socket, PACE_ASKED_WITHIN);
     let starting = link::starts::Starting {
         node: socket,
         held,
@@ -2389,6 +2415,9 @@ fn run_link(here: Here, realm: String, socket: PathBuf, far: Option<String>) -> 
         lender: None,
         // Nor answers any gate, which only the node's own links answer.
         gates: None,
+        // Each link dialled here is a process of its own, so each keeps
+        // to its node's pace alone.
+        pace,
     };
     match far {
         Some(far) => {
@@ -3262,7 +3291,7 @@ fn forge(act: ForgeAct, node: &Path) -> io::Result<ExitCode> {
                 tell!("mycelium: serving the forge at {}", listen.display());
                 tokio::select! {
                     served = forge::serve(bound, served) => served,
-                    () = stopped() => Ok(()),
+                    () = mycelium::stop::stopped() => Ok(()),
                 }
             })?;
             Ok(ExitCode::SUCCESS)
@@ -3328,7 +3357,7 @@ fn lend_serve(listen: &Path, node: PathBuf, budget: Option<String>) -> io::Resul
         tell!("mycelium: lending pi's model calls at {}", listen.display());
         tokio::select! {
             served = mycelium::lend::serve::serve(bound, node, budget) => served,
-            () = stopped() => Ok(()),
+            () = mycelium::stop::stopped() => Ok(()),
         }
     })
 }
@@ -3664,22 +3693,6 @@ fn runtime() -> io::Result<tokio::runtime::Runtime> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-}
-
-/// Resolves when the node is asked to stop, by Ctrl-C or by its service
-/// manager's terminate signal.
-async fn stopped() {
-    let Ok(mut terminate) =
-        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-    else {
-        // With no terminate signal to hear, Ctrl-C alone stops the node.
-        let _ = tokio::signal::ctrl_c().await;
-        return;
-    };
-    tokio::select! {
-        _ = tokio::signal::ctrl_c() => {}
-        _ = terminate.recv() => {}
-    }
 }
 
 fn print_reply(socket: &Path, request: &Request) -> io::Result<()> {

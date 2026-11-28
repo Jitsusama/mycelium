@@ -196,11 +196,12 @@ same code, each line a JSON value:
    no `--machine` goes by the node's name. A name that isn't a mesh name
    (letters, digits, `-`, `_` and `@`), as a guest's `(none)` isn't, is
    refused, saying to pass `--machine`.
-2. `{"Have": {"messages": [ids], "living": [sessions]}}`: every message
-   the end holds within the link's reach, and its machine's living
-   sessions, with, to an end saying `parks`, those parked this boot: a
-   park whose presence names an earlier boot has no holder left to wake
-   it, and one naming no boot is taken as this one's. An end older
+2. `{"Have": {"messages": [ids], "since": ms, "living": [sessions]}}`:
+   every message the end holds within the link's reach, where that
+   reach begins, and its machine's living sessions, with, to an end
+   saying `parks`, those parked this boot: a park whose presence names
+   an earlier boot has no holder left to wake it, and one naming no
+   boot is taken as this one's. An end older
    than `living` names none, and every session of its machine out of
    reach is let go, to come again as it sends each.
    The reach goes back to a minute before the end last heard the
@@ -215,11 +216,58 @@ same code, each line a JSON value:
    first link reaches back to nothing, since a
    session takes every message that arrives as new, and a week of talk
    from before the machines were linked was never its to hear.
+   `since` is where the reach begins, in milliseconds since the epoch:
+   `messages` lists every message the end holds sent then or since.
+   Each end reads its reach on its own, so the two may begin apart.
+   The end whose reach begins later than the other's `since` answers
+   `{"HaveEarlier": {"messages": [ids]}}`, every message it holds
+   sent from that `since` up to its own reach. The other end offers
+   what lies before its own `since` only once it hears that list, and
+   skips only what one of the two lists names: a message reaching an
+   end late, from a third machine or a slow writer, carries an id from
+   when it was sent, so cutting at `since` would lose it. An end that
+   says `since` and never sends the list is offered all within the
+   other end's reach after a minute, which its log says. An end older
+   than `since` names none, is sent no list, and is offered all that
+   lies within the other end's reach.
 3. `{"Message": {"id", "body"}}`: a message the other end lacks, first
    for each the Have didn't list, then each new one as it lands, and
    each minute any since the link began that it hasn't yet sent or
    heard, which a watch that missed a write would otherwise leave
    behind for good.
+   What a catch-up offers goes in bulk: a message at a time between
+   the link's other work, at a pace every link of the node shares,
+   `--links-bulk-at-most` bits a second, 2,000,000 unless told, 0
+   for none. A file's `Piece` or `File` goes in bulk too, and what an
+   end says of its shares after one waits behind it, as does an
+   `Ended`, so each still crosses in the order it was said. A
+   `HandedOver` goes only once nothing is owed in bulk and no
+   `HaveEarlier` is awaited, since the other end lets the machine go
+   as it hears it. What a person or a session waits on never waits on the
+   pace: a new message as it lands, presence, asks and their answers,
+   lends, runs' output and what the machine is. A pace lets a
+   quarter second's bytes go at once, and two links sending at the
+   same moment may each send one frame past it. Links waiting on the
+   pace take turns by bytes: the one that has sent the fewest goes
+   next, so a link owing a few messages finishes before one owing a
+   week of them, and a link not waiting, say stuck in a write, holds
+   none back. The bodies an end owes in bulk fill at most 4 MiB: an
+   ask for a file the other end makes while they fill it waits, and
+   is answered once they have gone below it, so one answer may pass
+   the room by its own size. Messages are owed as ids alone and never
+   wait on the room. The reach a link leaves for the next holds at
+   the earliest message any catch-up owes, the first or a later one,
+   until all have gone and the link has stood a minute past them, so
+   a link that drops while it still owes them loses none. A link SSH
+   starts on this machine, for another that dialled it, is a process
+   of its own, so it keeps to its node's pace on its own: it asks the
+   node `"BulkPace"` as it starts, and keeps to 2,000,000 bits a
+   second where the node refuses it, as one too old to know it does,
+   or none answers within 5 seconds, saying so in its log. On 27
+   November a node's links to about ten machines caught up all at
+   once, filling a 10.8 Mbit/s uplink for about 15 minutes, and the
+   model relay sharing it reset about 40 connections a minute where
+   it reset 1 to 3.
 4. `{"Presence": {"session", "body", "leases", "held", "started_by"}}`:
    a living session of the sending end's machine, or one parked as the
    Have counts it, again whenever it, its
@@ -254,6 +302,14 @@ same code, each line a JSON value:
    while one whose process still lives there never does.
 5. `{"Ended": {"session"}}`: a session of the sending end's machine has
    ended.
+   An end says a session's presence before any message it sent, and
+   says it ended only after every message within reach the other end
+   lacks: it reads its sessions as they stand when it comes to a
+   change, which may be after a session's last message landed and the
+   session parked or ended. Its minute's catch-up says the presences
+   first and the messages after. So the other end judges each message
+   against the presence its sender had as it said it, as a worker's
+   messages are, below.
 6. `{"Share": say}`: talk about shared quests, as below. An end that
    shares nothing sends none, so it still links with an end older than
    sharing.
@@ -524,6 +580,9 @@ Three seams shape a link:
   `"worker"`, the
   machine's name, both from the link's own name for it, never from
   what the worker says, so each session reads it as the worker's word.
+  One this machine holds already is never written over. One said just
+  as held, or as kept from that worker, is counted, and the log says
+  the count once a minute; one said otherwise has a line of its own.
   Its sessions' presence crosses as any machine's does. The name it
   first says hello as is the one it
   is held to: a redial of the same place saying another is refused.
@@ -608,10 +667,28 @@ hearing the other end is said at the next look:
   as quests above others, which the other end shares so too and doesn't
   take up once none is under them. The other end starts sharing
   any quest or folder it didn't, moving its own copy aside to
-  `~/.local/state/mycelium/before-share/<when>/<QUEST>/`. A quest's
-  own record moves only once the first of the sharing end's files
-  comes to be written in its place; until then it stays where it was,
-  neither read nor said, so a link that drops first leaves it there.
+  `~/.local/state/mycelium/before-share/<when>/<QUEST>/`. Where that
+  folder is on another filesystem, as a scratch kept as a subvolume of
+  its own is, the copy moves beside itself instead, under a name
+  starting with a dot that no end shares. A scratch folder's copy is
+  kept when the node takes the rest of an ended quest's scratch away,
+  though a session concluding the quest on that machine takes the whole
+  scratch, the copy with it; a record's copy lies beside the record in
+  the mesh's quests folder, which no sweep goes through, so it stays,
+  as copies in `before-share` do. A quest whose scratch folder's copy
+  can't move aside is refused, logged with its id, and the rest are
+  still taken up; what of it crossed before stays. The quests refused,
+  a scratch refused as a Holds brings an ended quest back included, are
+  taken up again a minute on, with what the other end last said it
+  holds of them, and while any is refused again the next try waits
+  twice as long as the last, to half an hour; each Shares the other
+  end says tries them all again, and the wait starts over at a minute.
+  What is asked of one taken up again is said with the next look that
+  stands, so a look that fails loses none of it.
+  A quest's own record moves only once the first of the sharing end's
+  files comes to be written in its place; until then it stays where it
+  was, neither read nor said, so a link that drops first leaves it
+  there.
   A scratch folder named moves aside as it is named. It is said
   before the files, so a folder's files are carried once heard of.
   An ended quest's record still crosses, so the README saying it ended
@@ -621,9 +698,11 @@ hearing the other end is said at the next look:
   where the quest ended, then stops sharing it and isn't taken up
   again, its record left as it is. A scratch where a process has its
   working folder or an open file is let be, with the quest still
-  shared, and tried again a minute on; one that can't be removed is
-  left and said. Linux's `/proc` says what works where, and `lsof`
-  does on a Mac; where neither answers, the scratch counts as in use.
+  shared, and tried again a minute on; one that can't be removed, or
+  read through to find its copies aside, is left and said, and one
+  that is a link is only unlinked. Linux's `/proc` says what works
+  where, and `lsof` does on a Mac; where neither answers, the scratch
+  counts as in use.
   An end older than `ended` names none, so a quest stays shared with
   it.
 - `{"Holds": {"quest", "files"}}`: each changed file's state.
@@ -1666,6 +1745,7 @@ reads one reply, `{"Ok": ...}` or `{"Err": "why"}`.
 | --- | --- |
 | `"Sessions"` | `{"Sessions": [session]}`, this machine's and others' |
 | `"Machine"` | `{"Machine": machine}`, this machine as measured now |
+| `"BulkPace"` | `{"BulkPace": bits}`, the bits a second its links send in bulk at most together, 0 for no limit |
 | `"Machines"` | `{"Machines": [machine]}`, this machine first, then each other |
 | `"Builders"` | `{"Builders": [builder]}`, the builders it sends Nix builds to |
 | `{"StartedBy": [held]}` | `{"StartedBy": {held: address}}`, the starter its book names for each held id here, the rest left out |
@@ -1988,11 +2068,20 @@ at once waited on memory, machine-wide, in percent (`full avg60` of
 `io_full_from`, control groups as paths below `/sys/fs/cgroup`, it is
 the worst of their `io.pressure` instead, left out where none says
 one, since machine-wide a task held back by its own cap, as a capped
-survey of the disks, counts as waiting on them. The room is
-`null` where
-no harness keeps a queue, or where the queue's record is of another
-shape or unwritten for two minutes. A machine keeps no reserve of
-mycelium's: its own slices keep its person's share.
+survey of the disks, counts as waiting on them. Where no queue's record
+is written at all, as on a room made in the cloud, which runs no
+harness, the room is the one its own kernel feels: `memory_available`
+from `MemAvailable` in `/proc/meminfo`, `pressure` from
+`/proc/pressure`, `takes` of none, and `over` judged by the node's own
+lines, `memory` from memory pressure 10 and `cpu` from processor
+pressure 70. These are the readings of the kernel the node runs on, so a
+node in a container says its host's. The room is `null` where the
+queue's record is of another shape or unwritten for two minutes, since
+a harness that stopped is a fault no reading should hide; where the
+machine runs within another and its host's word has lapsed, since its
+kernel doesn't see its host's work; and where its kernel can't say all
+of its pressure and memory free, as a Mac's. A machine keeps no reserve
+of mycelium's: its own slices keep its person's share.
 
 Its `declared` is what its configuration says of it, which can't be
 measured: `reach`, the networks work there always reaches, such as
@@ -3439,6 +3528,35 @@ before it was sent there, so a line naming one is one that was. A
 model's line says `charged_usd` and `spent_usd_today` besides, once
 it is settled.
 
+A lending node asked to stop, by its service manager's terminate or
+Ctrl-C, lets the lends it is answering end first. From the stop it
+takes no new lend: each is refused 503 at once, before anything of it
+goes upstream, its `why` exactly
+`this machine's node is stopping, so it takes no new lend; ask again soon`.
+A borrowing node that hears that as the first word of a lend asks it
+again every 5 s, for as long as it waits on a lender no link reaches,
+and then tells pi 503 that its lender's node was stopping; pi asks
+again on the 503 itself where an older node hands it on. Those in
+flight run on, for at most `--lends-drain-within SECS`, 60 unless said,
+which leaves the rest of the stop time within systemd's default stop
+timeout of 90 s. A lend counts as in flight until its link has written
+and flushed the last piece of its answer into its own connection, not
+only until that piece is queued; that is not proof the other end read
+it, which a connection ended at once after may still lose. A whole
+answer still queued at the bound is cut as any other, its borrower
+hearing its link end partway through. The
+node runs on as ever meanwhile, and its links, holds and watches end
+after, so its unit must send the terminate to the node alone, as
+systemd's `KillMode=mixed` does: one sent to its links' own processes
+too ends them at once. At the bound each lend still going is cut, its
+borrower is told 503 where it still takes what it is sent, and its
+line's `outcome` says `cut by the node's stop`, never
+`let go: its borrower stopped reading`, its `response_bytes` what it
+had sent; it is charged as any answer cut short is. A second stop
+meanwhile cuts them at once. Either way the stop waits as long as 5 s
+more for each cut lend to write its line. A node with no lend in
+flight stops at once.
+
 #### What a Model's Lend May Spend
 
 A model's lend spends money, so the lender, which alone sees the
@@ -4058,10 +4176,16 @@ hubs for a while, and nodes of two versions may keep different
 subjects for one cell and name different hubs for one subject. The
 kind is told as the sessions change, so a busy hour of talk moves the
 hubs with the next change, not a message at a time. Ten thousand cells
-as the networks are measured make their hub records within 11.75 MB,
+as the networks are measured make their hub records within 18.56 MB,
 each made as the bytes it is sent as, but ten thousand each saying 24
-subjects of 120 characters outside ASCII spend about 525 MB, about
-2.2 KB a subject, since a record holds its subject in several copies.
+subjects of 120 characters outside ASCII, by addresses of 32
+characters, spend about 556 MB, about 2.3 KB a subject, since a record
+holds its subject in several copies. These figures are the making
+alone, from the sessions the node holds and the clone of them it reads:
+the fold of the ties that tells how much each cell was heard comes
+before, outside them. A rebuild holds the previous build's records
+while the next is made, beside these. The cost grows with the number
+of sessions a node holds, which nothing caps.
 
 The `ended` kind holds each session of this machine's whose work
 stopped while its quest goes on, keyed `ended:<session>`, so whoever
@@ -4192,7 +4316,10 @@ before.
 A watch sends what
 changed by key, with only the fields that differ, a dropped one as null; nothing
 while nothing changes; and no sooner than 250 ms after its last send, so
-a reader too slow for it is sent the latest rather than a backlog. A
+a reader too slow for it is sent the latest rather than a backlog.
+Every watch of a kind shares one reading of its records each 250 ms,
+so while they change steadily a change may reach a watch up to 500 ms
+after it was made; a lone change still goes within 250 ms. A
 watch asked `when` some fields move, as a shut launcher asks for a
 session's `told`, sends only the records whose change moves one of
 them, and those brought or taken, each with all that moved in it since

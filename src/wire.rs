@@ -29,6 +29,11 @@ pub enum Request {
     Sessions,
     /// What this machine is, as its node measures it now.
     Machine,
+    /// The bits a second this node's links send in bulk at most together,
+    /// for a link SSH started, which runs apart from the node and keeps
+    /// to the node's pace on its own. A variant of its own, so a node too
+    /// old to know it refuses it, and the link keeps to the default.
+    BulkPace,
     /// What every machine of the realm is: this one measured now, then
     /// each other one as its links last carried it.
     Machines,
@@ -503,6 +508,9 @@ pub enum Response {
     Sessions(Vec<Session>),
     /// This machine, boxed since it is far larger than any other answer.
     Machine(Box<Machine>),
+    /// The bits a second the node's links send in bulk at most, 0 for no
+    /// limit.
+    BulkPace(u64),
     /// Every machine, this one first.
     Machines(Vec<Machine>),
     /// The builders this machine sends Nix builds to.
