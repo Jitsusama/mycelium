@@ -3,14 +3,16 @@
 //! short of room joins it and waits to be told room may have freed; then
 //! only the one whose turn it is takes it. Turns go round the cells: the
 //! cell that took the node's room least lately goes first, and within a
-//! cell the oldest ask. A start that waits for nothing, or comes after
-//! others wait, goes behind them too. One past its own cell's number waits
-//! for its cell's room as before, holding no one's turn meanwhile, since
-//! that room is its cell's alone.
+//! cell the oldest ask. A start not yet waiting in the line goes behind
+//! every turn there, whichever cell it is of. One past its own cell's
+//! number waits for its cell's room as before, holding no one's turn
+//! meanwhile, since that room is its cell's alone.
 //!
-//! A start refused for room keeps its cell's place: for [`KEPT_FOR`] from
-//! the room it was told of, an ask from its cell takes the node's room
-//! ahead of every other, and the room is held from the rest until then.
+//! A start refused for the node's room keeps its cell's place, one a cell:
+//! for [`KEPT_FOR`] from the room it was told of, an ask from its cell takes
+//! the node's room ahead of every other, and the room is held from the rest
+//! until then. Of two places the one given first goes first, and a cell's
+//! oldest start waiting takes up its place, so the two hold one turn.
 //!
 //! The line, its places and which cell took a turn when are held in memory
 //! alone, never in the book's file, so a node started again begins with an
@@ -96,6 +98,40 @@ impl Place {
     fn taken_at(&self) -> i64 {
         self.to + 1 - HOUR
     }
+}
+
+/// A turn the line holds: a start waiting, a place, or a place a start
+/// waiting takes up.
+#[derive(Debug, Clone, Copy)]
+struct Turn<'a> {
+    /// Which of its cell's turns it is, from 1.
+    round: usize,
+    stand: Stand,
+    cell: Option<&'a str>,
+    /// The start waiting that holds it, none for a place alone.
+    ticket: Option<u64>,
+    /// When it counts as taking the node's room.
+    taken_at: i64,
+}
+
+impl Turn<'_> {
+    /// Where it goes in the line, no two turns alike.
+    fn order(&self) -> (usize, Stand) {
+        (self.round, self.stand)
+    }
+}
+
+/// How a turn stands within its round: places first, in the order given,
+/// then starts waiting, the cell that took the node's room least lately
+/// first, then the oldest ask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Stand {
+    Placed(u64),
+    Waiting {
+        took: Option<u64>,
+        asked_at: i64,
+        ticket: u64,
+    },
 }
 
 /// The node's line of starts waiting for its room, and the places kept.
@@ -190,11 +226,12 @@ impl Line {
 
     /// When each start the line lets take the node's room before `asked`
     /// counts as taking it, waiting as `ticket` if it does, as of when it
-    /// was asked: every place another cell holds then that was given
-    /// before any its own cell holds, till it lapses, and each start
-    /// waiting whose turn comes first, from then on. One whose cell is
-    /// `full`, past its own number, holds no turn, nor one whose wait is
-    /// over.
+    /// was asked: each turn before its own, a place no start waits to take
+    /// up till it lapses and any other from then on. One not waiting in
+    /// the line, and holding no place, has every turn before it, so a
+    /// start asked afresh never takes room ahead of those waiting. One
+    /// whose cell is `full`, past its own number, holds no turn, nor one
+    /// whose wait is over.
     pub(super) fn ahead(
         &self,
         asked: &Kept,
@@ -203,67 +240,85 @@ impl Line {
     ) -> Vec<i64> {
         let now = asked.at;
         let cell = asked.started_by.as_deref();
-        // Places go in the order they were given, so of two cells each
-        // holding one, only the later counts the other's.
-        let own = self
-            .places
+        let turns = self.turns_at(now, ticket, full);
+        // Its own turn, or else the place its cell holds that no start
+        // waits to take up, which it takes up itself.
+        let own = turns
             .iter()
-            .filter(|one| one.holds(now) && one.cell.as_deref() == cell)
-            .map(|one| one.given)
-            .min();
-        let mut ahead: Vec<i64> = self
-            .places
-            .iter()
-            .filter(|one| one.holds(now) && one.cell.as_deref() != cell)
-            .filter(|one| own.is_none_or(|own| one.given < own))
-            .map(Place::taken_at)
-            .collect();
-        // One waiting keeps the place it first asked in; one that waits
-        // for nothing comes after all.
-        let (asked_at, mine) = self
-            .waiting
-            .iter()
-            .find(|one| Some(one.ticket) == ticket)
-            .map_or((now, u64::MAX), |one| (one.asked_at, one.ticket));
-        let mut turns: Vec<(Option<&str>, i64, u64)> = self
-            .waiting
-            .iter()
-            .filter(|one| one.ticket != mine && one.until >= now && !full(one.cell.as_deref()))
-            .map(|one| (one.cell.as_deref(), one.asked_at, one.ticket))
-            .collect();
-        turns.push((cell, asked_at, mine));
-        turns.sort_by_key(|&(_, asked_at, ticket)| (asked_at, ticket));
-        // Round by round: each cell's oldest first, a cell holding its
-        // place before the rest, then the cell that took a turn least
-        // lately, then the oldest ask.
-        let mut rounds: BTreeMap<Option<&str>, usize> = BTreeMap::new();
-        let keyed: Vec<_> = turns
-            .into_iter()
-            .map(|(its, asked_at, ticket)| {
-                let round = rounds.entry(its).or_default();
-                *round += 1;
-                // Of cells holding places, the one given first goes first.
-                let placed = self
-                    .places
+            .find(|turn| ticket.is_some() && turn.ticket == ticket)
+            .or_else(|| {
+                turns
                     .iter()
-                    .filter(|one| one.cell.as_deref() == its && one.holds(now))
-                    .map(|one| one.given)
-                    .min()
-                    .unwrap_or(u64::MAX);
-                let took = self.took.get(&its.map(str::to_owned)).copied();
-                (*round, placed, took, asked_at, ticket)
+                    .find(|turn| turn.ticket.is_none() && turn.cell == cell)
+            })
+            .map(Turn::order);
+        turns
+            .iter()
+            .filter(|turn| own.is_none_or(|own| turn.order() < own))
+            .map(|turn| turn.taken_at)
+            .collect()
+    }
+
+    /// The turns the line holds at `now`, in order: round by round, each
+    /// cell's oldest start first, and in each round the cells holding
+    /// places first, in the order given, then the cell that took the
+    /// node's room least lately, then the oldest ask. A cell's oldest
+    /// start waiting takes up its place, so the two are one turn. The
+    /// start waiting as `ticket` is in it whatever its cell or wait.
+    fn turns_at(
+        &self,
+        now: i64,
+        ticket: Option<u64>,
+        full: impl Fn(Option<&str>) -> bool,
+    ) -> Vec<Turn<'_>> {
+        let mut places: BTreeMap<Option<&str>, &Place> = BTreeMap::new();
+        for one in self.places.iter().filter(|one| one.holds(now)) {
+            if !full(one.cell.as_deref()) {
+                places.entry(one.cell.as_deref()).or_insert(one);
+            }
+        }
+        let mut waiting: Vec<&Waiter> = self
+            .waiting
+            .iter()
+            .filter(|one| {
+                Some(one.ticket) == ticket || (one.until >= now && !full(one.cell.as_deref()))
             })
             .collect();
-        let me = keyed.iter().find(|key| key.4 == mine).copied().unwrap_or((
-            0,
-            u64::MAX,
-            None,
-            asked_at,
-            mine,
-        ));
-        let waiting = keyed.iter().filter(|key| **key < me).count();
-        ahead.resize(ahead.len() + waiting, now);
-        ahead
+        waiting.sort_by_key(|one| (one.asked_at, one.ticket));
+        let mut rounds: BTreeMap<Option<&str>, usize> = BTreeMap::new();
+        let mut turns: Vec<Turn<'_>> = waiting
+            .into_iter()
+            .map(|one| {
+                let cell = one.cell.as_deref();
+                let round = rounds.entry(cell).or_default();
+                *round += 1;
+                let stand = match places.remove(&cell) {
+                    Some(place) => Stand::Placed(place.given),
+                    None => Stand::Waiting {
+                        took: self.took.get(&one.cell).copied(),
+                        asked_at: one.asked_at,
+                        ticket: one.ticket,
+                    },
+                };
+                Turn {
+                    round: *round,
+                    stand,
+                    cell,
+                    ticket: Some(one.ticket),
+                    taken_at: now,
+                }
+            })
+            .collect();
+        // A place no start waits to take up holds the room till it lapses.
+        turns.extend(places.into_values().map(|place| Turn {
+            round: 1,
+            stand: Stand::Placed(place.given),
+            cell: place.cell.as_deref(),
+            ticket: None,
+            taken_at: place.taken_at(),
+        }));
+        turns.sort_by_key(Turn::order);
+        turns
     }
 
     /// When the first place held from `cell` at `now` lapses, so a start
@@ -585,6 +640,40 @@ mod tests {
         );
         assert_eq!(let_go(&mut asking).await, "OSPREY");
         assert!(!asking[0].is_finished(), "the one that came later waits on");
+    }
+
+    // Review round 1 (F3): a start not yet in the line took the first
+    // round's turn of its cell, so one of a cell that never took room went
+    // ahead of every start waiting whose cell had.
+    #[test]
+    fn a_start_asked_afresh_goes_behind_those_waiting_whatever_its_cell() {
+        let mut line = Line::default();
+        for cell in ["OSPREY", "SKIFFS"] {
+            line.took(Some(cell), NOW - 1_000);
+            line.join(Some(cell.to_owned()), NOW, NOW + WAITS)
+                .expect("room in the line");
+        }
+        let ahead = line.ahead(&agent("TERNSS", NOW), None, |_| false);
+        assert_eq!(ahead, [NOW, NOW], "both waiting go first");
+    }
+
+    // Review round 1 (F4): a cell's place and its start waiting to take it
+    // up each counted as a turn ahead, though they take one room.
+    #[test]
+    fn a_place_and_the_start_taking_it_up_are_one_turn_ahead() {
+        let mut line = Line::default();
+        let room = NOW + 30_000;
+        line.keep_place(Some("OSPREY".to_owned()), room, NOW);
+        let ticket = line
+            .join(Some("OSPREY".to_owned()), NOW + 1, NOW + WAITS)
+            .expect("room in the line");
+        let ahead = line.ahead(&agent("SKIFFS", room), None, |_| false);
+        assert_eq!(ahead, [room], "one turn ahead");
+        assert!(
+            line.ahead(&agent("OSPREY", room), Some(ticket), |_| false)
+                .is_empty(),
+            "the turn is its own"
+        );
     }
 
     #[tokio::test(start_paused = true)]

@@ -2732,8 +2732,10 @@ to lift.
 Starts waiting for room wait in the node's line, so room goes to
 them in a fair order rather than to whichever asks first. As room
 frees, the cell that took the node's room least lately goes first,
-and within a cell the oldest ask; a start waiting for nothing, or
-asked while others wait, goes behind them. One past its own cell's 8
+and within a cell the oldest ask; a start not yet waiting in the
+line, whatever its cell, goes behind every start waiting there, and a
+cell's oldest start waiting takes up its place, the two one turn.
+One past its own cell's 8
 waits for its cell's room, holding no one's turn meanwhile. A waiter
 looks again only when room may have freed: a start kept, one leaving
 the hour, a waiter leaving the line or a place lapsing. One whose
