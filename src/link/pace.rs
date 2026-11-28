@@ -405,6 +405,22 @@ impl Owed {
         self.owing.push_back(Owing::Frame(Box::new(frame)));
     }
 
+    /// Owes `frame` just behind the last share owed, ahead of the
+    /// messages and frames owed after that share, or hands it back to
+    /// go at once where no share is owed: a carried session's start
+    /// must find its quest's files said, and need wait on nothing else.
+    pub(super) fn behind_shares(&mut self, frame: Frame) -> Option<Frame> {
+        let Some(last) = self.owing.iter().rposition(
+            |owing| matches!(owing, Owing::Frame(owed) if matches!(**owed, Frame::Share(_))),
+        ) else {
+            return Some(frame);
+        };
+        self.frames += 1;
+        self.bodies += body_of(&frame);
+        self.owing.insert(last + 1, Owing::Frame(Box::new(frame)));
+        None
+    }
+
     /// The first thing owed, taken off.
     pub(super) fn next(&mut self) -> Option<Owing> {
         let next = self.owing.pop_front()?;
@@ -540,6 +556,47 @@ mod tests {
         owed.next();
         assert!(owed.handover_due(), "once all have gone");
         assert!(!owed.handover_due(), "said once");
+    }
+
+    #[test]
+    fn what_waits_behind_shares_goes_ahead_of_all_owed_after_the_last() {
+        let mut owed = Owed::default();
+        assert!(
+            owed.behind_shares(Frame::Update { ask: 1 }).is_some(),
+            "with no share owed it goes at once"
+        );
+        owed.frame(Frame::Ended {
+            session: "WREN01".to_owned(),
+        });
+        assert!(
+            owed.behind_shares(Frame::Update { ask: 2 }).is_some(),
+            "nor does an owed end hold it back"
+        );
+        owed.message("1-WREN01-1-1".to_owned());
+        owed.frame(piece(10));
+        owed.message("1-WREN01-1-2".to_owned());
+        assert!(owed.behind_shares(Frame::Update { ask: 3 }).is_none());
+        let order: Vec<&str> = std::iter::from_fn(|| owed.next())
+            .map(|owing| kind(&owing))
+            .collect();
+        assert_eq!(
+            order,
+            ["ended", "message", "share", "asked", "message"],
+            "it follows the share it waits on, ahead of what was owed after"
+        );
+        assert!(!owed.owes_frames(), "and was counted among the frames");
+    }
+
+    /// What `owing` is, in a word.
+    fn kind(owing: &Owing) -> &'static str {
+        match owing {
+            Owing::Message(_) => "message",
+            Owing::Frame(frame) => match **frame {
+                Frame::Ended { .. } => "ended",
+                Frame::Share(_) => "share",
+                _ => "asked",
+            },
+        }
     }
 
     /// A file's piece holding `bytes` of body.

@@ -2794,19 +2794,33 @@ impl<S: Store> End<S> {
         Ok(())
     }
 
-    /// Sends `frame` now, unless frames are owed in bulk, behind which it
-    /// waits its turn, since frames cross in the order they are said.
+    /// Sends `frame` now, unless shares are owed in bulk, behind the last
+    /// of which it waits its turn, ahead of the messages and ends owed
+    /// after it ([`pace::Owed::behind_shares`]).
     async fn send_in_turn(
         &mut self,
         frame: Frame,
         writing: &mut (impl AsyncWrite + Unpin),
     ) -> io::Result<()> {
-        if self.owed.owes_frames() {
-            self.owed.frame(frame);
-            Ok(())
-        } else {
-            send(writing, &frame).await
+        match self.owed.behind_shares(frame) {
+            Some(frame) => send(writing, &frame).await,
+            None => Ok(()),
         }
+    }
+
+    /// Whether the asker of the owed ask `frame` has given up on it, as
+    /// it does once its answer is past due: a start or a carry it no
+    /// longer waits on is never sent, so nothing starts there that here
+    /// was reported unanswered.
+    fn given_up(&mut self, frame: &Frame) -> bool {
+        let (Frame::Start { ask, .. } | Frame::Carry { ask, .. }) = frame else {
+            return false;
+        };
+        let given_up = self.asks.get(ask).is_some_and(oneshot::Sender::is_closed);
+        if given_up {
+            self.asks.remove(ask);
+        }
+        given_up
     }
 
     /// Sends the first of what this end owes in bulk, taking its bytes
@@ -2821,6 +2835,7 @@ impl<S: Store> End<S> {
             let frame = match owing {
                 pace::Owing::Frame(frame) => match *frame {
                     Frame::Ended { session } if self.sent.contains_key(&session) => continue,
+                    frame if self.given_up(&frame) => continue,
                     frame => frame,
                 },
                 pace::Owing::Message(id) => {
