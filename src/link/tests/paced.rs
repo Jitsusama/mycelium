@@ -155,6 +155,58 @@ async fn a_lend_is_answered_while_a_catch_up_still_owes_messages() {
     );
 }
 
+// Round 1 of the pacing's review: a handover waited only on the frames
+// owed, never the messages, so a machine leaving mid-catch-up said it had
+// handed over with messages still queued, and was let go without them.
+#[tokio::test(start_paused = true)]
+async fn a_handover_waits_behind_every_message_owed() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let (skiff, _) = skiff_with_messages();
+    let starting = steering(&dir.path().join("tern"));
+    let declared = starting.declared.clone().expect("a declared file");
+    std::fs::create_dir_all(declared.parent().expect("a folder")).expect("its folder");
+    std::fs::write(
+        &declared,
+        r#"{"reach": [], "outlives": [], "costs_money": false, "taints": [],
+            "leaves_at": "2026-10-30T02:18:25Z"}"#,
+    )
+    .expect("skiff's leaving is declared");
+    // So slow that the catch-up still owes most of its messages when
+    // the first keep finds the machine handed over.
+    let starting = Starting {
+        pace: pace::Pace::at_most(800),
+        ..starting
+    };
+    let (near, far) = tokio::io::duplex(1 << 16);
+    let (reading, writing) = tokio::io::split(near);
+    let store = skiff.clone();
+    tokio::spawn(async move {
+        let connection = connection(reading, writing);
+        run(store, &realm("skiff"), connection, None, Some(starting)).await
+    });
+    let (far_reading, mut far_writing) = tokio::io::split(far);
+    let releasing = Hello {
+        releases: true,
+        ..realm("tern").hello()
+    };
+    let have = Frame::Have {
+        messages: Vec::new(),
+        since: None,
+        living: Some(Vec::new()),
+    };
+    says(&mut far_writing, &[Frame::Hello(releasing), have]).await;
+    let mut lines = BufReader::new(far_reading).lines();
+    let heard = heard_within(&mut lines, 10 * KEEP_EVERY, |frame| {
+        matches!(frame, Frame::HandedOver)
+    })
+    .await;
+    let messages = heard
+        .iter()
+        .filter(|frame| matches!(frame, Frame::Message { .. }))
+        .count();
+    assert_eq!(messages, MESSAGES, "every message goes before the handover");
+}
+
 // Measured, to say what a link sends as it opens and what it costs, frame
 // by frame: what a catch-up sends is most of it, and goes in bulk.
 #[tokio::test]

@@ -218,11 +218,18 @@ same code, each line a JSON value:
    from before the machines were linked was never its to hear.
    `since` is where the reach begins, in milliseconds since the epoch:
    `messages` lists every message the end holds sent then or since.
-   Each end reads its reach on its own, so the other end's may begin
-   earlier; it offers nothing sent before `since`, which this end holds
-   or has let go, so it never hands back what this end left out as
-   older than its list. An end older than `since` names none, and is
-   offered all that lies within the other end's reach.
+   Each end reads its reach on its own, so the two may begin apart.
+   The end whose reach begins later than the other's `since` answers
+   `{"HaveEarlier": {"messages": [ids]}}`, every message it holds
+   sent from that `since` up to its own reach. The other end offers
+   what lies before its own `since` only once it hears that list, and
+   skips only what one of the two lists names: a message reaching an
+   end late, from a third machine or a slow writer, carries an id from
+   when it was sent, so cutting at `since` would lose it. An end that
+   says `since` and never sends the list is offered all within the
+   other end's reach after a minute, which its log says. An end older
+   than `since` names none, is sent no list, and is offered all that
+   lies within the other end's reach.
 3. `{"Message": {"id", "body"}}`: a message the other end lacks, first
    for each the Have didn't list, then each new one as it lands, and
    each minute any since the link began that it hasn't yet sent or
@@ -232,16 +239,19 @@ same code, each line a JSON value:
    the link's other work, at a pace every link of the node shares,
    `--links-bulk-at-most` bits a second, 2,000,000 unless told, 0
    for none. A file's `Piece` or `File` goes in bulk too, and what an
-   end says of its shares after one waits behind it, as does a
-   `HandedOver` and an `Ended`, so each still crosses in the order it
-   was said. What a person or a session waits on never waits on the
+   end says of its shares after one waits behind it, as does an
+   `Ended`, so each still crosses in the order it was said. A
+   `HandedOver` goes only once nothing is owed in bulk and no
+   `HaveEarlier` is awaited, since the other end lets the machine go
+   as it hears it. What a person or a session waits on never waits on the
    pace: a new message as it lands, presence, asks and their answers,
    lends, runs' output and what the machine is. A pace lets a
    quarter second's bytes go at once, and two links sending at the
    same moment may each send one frame past it. The reach a link
-   leaves for the next moves on only once the catch-up's messages
-   have all gone, so a link that drops while it still owes them
-   loses none. A link a node dials keeps to the pace on its own, since
+   leaves for the next holds at the earliest message any catch-up
+   owes, the first or a later one, until all have gone and the link
+   has stood a minute past them, so a link that drops while it still
+   owes them loses none. A link a node dials keeps to the pace on its own, since
    it is a process of its own. On 27 November a node's links to about
    ten machines caught up all at once, filling a 10.8 Mbit/s uplink
    for about 15 minutes, and the model relay sharing it reset about

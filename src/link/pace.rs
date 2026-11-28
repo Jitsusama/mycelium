@@ -139,6 +139,9 @@ pub(super) struct Owed {
     /// Whether a catch-up owes messages still owed, so the link counts
     /// itself caught up only once they have gone.
     catching: bool,
+    /// Whether this end's machine has handed over, said only once nothing
+    /// is owed: the other end lets the machine go as it hears it.
+    handing_over: bool,
 }
 
 impl Owed {
@@ -167,11 +170,27 @@ impl Owed {
         drained
     }
 
-    /// Owes the message `id`, unless it is owed already.
-    pub(super) fn message(&mut self, id: String) {
-        if self.messages.insert(id.clone()) {
+    /// Owes the message `id`, unless it is owed already, and says whether
+    /// it is owed now and wasn't before.
+    pub(super) fn message(&mut self, id: String) -> bool {
+        let owed = self.messages.insert(id.clone());
+        if owed {
             self.owing.push_back(Owing::Message(id));
         }
+        owed
+    }
+
+    /// Owes the handover, said once all owed before and since has gone.
+    pub(super) fn hand_over(&mut self) {
+        self.handing_over = true;
+    }
+
+    /// Whether the handover is owed and nothing else is, which it says
+    /// once.
+    pub(super) fn handover_due(&mut self) -> bool {
+        let due = self.handing_over && self.owing.is_empty();
+        self.handing_over &= !due;
+        due
     }
 
     /// Owes `frame`, behind everything owed before it.
@@ -242,10 +261,25 @@ mod tests {
         assert!(matches!(owed.next(), Some(Owing::Frame(_))));
         assert!(!owed.owes_frames());
         assert!(owed.next().is_none(), "owed once");
-        owed.message("1-WREN01-1-1".to_owned());
         assert!(
-            matches!(owed.next(), Some(Owing::Message(_))),
-            "and owed again once sent"
+            owed.message("1-WREN01-1-1".to_owned()),
+            "owed again once sent"
         );
+        assert!(matches!(owed.next(), Some(Owing::Message(_))));
+    }
+
+    #[test]
+    fn a_handover_is_due_only_once_nothing_is_owed() {
+        let mut owed = Owed::default();
+        assert!(!owed.handover_due(), "none is owed");
+        owed.message("1-WREN01-1-1".to_owned());
+        owed.hand_over();
+        assert!(!owed.handover_due(), "a message is owed before it");
+        owed.next();
+        owed.message("1-WREN01-1-2".to_owned());
+        assert!(!owed.handover_due(), "and one owed since");
+        owed.next();
+        assert!(owed.handover_due(), "once all have gone");
+        assert!(!owed.handover_due(), "said once");
     }
 }
