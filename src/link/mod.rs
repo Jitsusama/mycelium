@@ -56,6 +56,7 @@ mod started;
 pub mod starts;
 pub mod steers;
 mod takeover;
+pub mod tally;
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -94,6 +95,7 @@ use dial::Connection;
 use membership::{Hello, Membership};
 use starts::{Ask, Asked, Asking, RunSaid, RunningHere, Starting};
 use steers::{Following, Replies};
+use tally::Counted;
 
 /// How far back a link reaches for messages at most: the mesh's own week,
 /// so a link never hands back a message the other end has already let go.
@@ -360,7 +362,7 @@ pub async fn run(
 ) -> io::Result<Ending> {
     let Connection {
         reading,
-        mut writing,
+        writing,
         keep: _keep,
         releases,
         worker,
@@ -369,6 +371,7 @@ pub async fn run(
         ..
     } = connection;
     let mut changes = store.changes()?;
+    let mut writing = Counted::new(writing, now());
     let arrived = Arc::new(AtomicI64::new(now()));
     let skipped_shares = Arc::new(AtomicBool::new(false));
     let (mut frames, _reader) =
@@ -456,11 +459,13 @@ pub async fn run(
         pace,
         sent: BTreeMap::new(),
         carried: HashSet::new(),
+        unkept: BTreeMap::new(),
         _claim: claim,
     };
 
     // A link that fails as it opens leaves as one failing later does.
     if let Err(error) = end.open(&mut writing).await {
+        end.keep_tally(&writing.tally);
         return end.leave(Err(error));
     }
 
@@ -517,6 +522,7 @@ pub async fn run(
             format!("a newer link with {other_machine} took over"),
         )),
     };
+    end.keep_tally(&writing.tally);
     end.leave(result)
 }
 
@@ -1107,7 +1113,7 @@ fn admitted(store: &impl Store, machine: &str, worker: bool) -> io::Result<Optio
 /// longer than `within`, if that says how long. Why one is refused is kept
 /// in `store`, for health to say while no link reaches its machine.
 async fn greet(
-    writing: &mut (impl AsyncWrite + Unpin),
+    writing: &mut Counted<impl AsyncWrite + Unpin>,
     frames: &mut mpsc::UnboundedReceiver<io::Result<Frame>>,
     (store, membership): (&impl Store, &impl Membership),
     releases: bool,
@@ -1327,6 +1333,12 @@ struct End<S> {
     /// says which hold its sessions.
     held: Option<PathBuf>,
     carried: HashSet<String>,
+    /// The presences the other end sent that the store refused, each
+    /// with its leases, by session: one that still lives here, carried
+    /// there before it ended here. The other end says a presence only
+    /// as it changes, so each is put again as this machine's sessions
+    /// move, and stands once the one here has ended.
+    unkept: BTreeMap<String, (Value, Option<Vec<Value>>)>,
     exchange: Option<Exchange>,
     /// This machine's own health, as its node keeps it, which a word
     /// moving has said again at once rather than with the next minute's
@@ -1529,7 +1541,7 @@ impl<S: Store> End<S> {
     /// Says what opens a link, once the hellos are said: the Have, then
     /// this end's machine, the carries its node ordered, its sessions and
     /// the talks it follows.
-    async fn open(&mut self, writing: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+    async fn open(&mut self, writing: &mut Counted<impl AsyncWrite + Unpin>) -> io::Result<()> {
         let messages = self.store.message_ids(self.reach);
         let living = Some(self.living().into_keys().collect());
         let since = Some(self.reach);
@@ -1553,7 +1565,7 @@ impl<S: Store> End<S> {
     async fn changed_all(
         &mut self,
         gathered: Vec<Change>,
-        writing: &mut (impl AsyncWrite + Unpin),
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
     ) -> io::Result<()> {
         for change in gathered {
             self.changed(change, writing).await?;
@@ -1566,11 +1578,14 @@ impl<S: Store> End<S> {
     async fn changed(
         &mut self,
         change: Change,
-        writing: &mut (impl AsyncWrite + Unpin),
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
     ) -> io::Result<()> {
         match change {
             Change::Message(id) => self.send_messages(vec![id], writing).await,
-            Change::Presence => self.send_presence(writing).await,
+            Change::Presence => {
+                self.put_unkept();
+                self.send_presence(writing).await
+            }
             Change::Rescan => self.catch_up(writing).await,
             // A machine's facts and carries cross only from that machine
             // itself, and this end measures its own facts as it sends them.
@@ -1581,7 +1596,10 @@ impl<S: Store> End<S> {
 
     /// Tells the other end of the carries this end's machine's node
     /// ordered, if the two ends tell each other so.
-    async fn send_carries(&mut self, writing: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+    async fn send_carries(
+        &mut self,
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
+    ) -> io::Result<()> {
         if !self.shows {
             return Ok(());
         }
@@ -1691,7 +1709,7 @@ impl<S: Store> End<S> {
         messages: Vec<String>,
         since: Option<i64>,
         living: Option<Vec<String>>,
-        writing: &mut (impl AsyncWrite + Unpin),
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
     ) -> io::Result<()> {
         // What an earlier link to that machine left out of reach is
         // settled now: those still living come again as presences, and
@@ -1711,7 +1729,7 @@ impl<S: Store> End<S> {
     async fn take(
         &mut self,
         frame: Frame,
-        writing: &mut (impl AsyncWrite + Unpin),
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
     ) -> io::Result<()> {
         self.hearing.heard = now();
         if self.worker
@@ -1753,10 +1771,7 @@ impl<S: Store> End<S> {
                 held,
                 started_by,
             } => self.hear_presence(&session, body, leases, held, started_by),
-            Frame::Ended { session } => {
-                self.carried.remove(&session);
-                self.store.remove_presence(&session, &self.other)?;
-            }
+            Frame::Ended { session } => self.hear_ended(&session)?,
             // An ask for a file is answered with its body, which waits in
             // bulk, so asks wait their turn while bodies fill their room.
             Frame::Share(say @ Say::Want { .. }) => {
@@ -1816,6 +1831,14 @@ impl<S: Store> End<S> {
             }
         }
         Ok(())
+    }
+
+    /// Forgets a session the other end says has ended, with whether it
+    /// was carried here and what was kept of it unsent.
+    fn hear_ended(&mut self, session: &str) -> io::Result<()> {
+        self.carried.remove(session);
+        self.unkept.remove(session);
+        self.store.remove_presence(session, &self.other)
     }
 
     /// Why a worker may not say `frame`, if it may not: it is asked and
@@ -1955,13 +1978,22 @@ impl<S: Store> End<S> {
     /// let it send as that session, and only the label on its words would
     /// tell them apart; a parked one is woken by what is sent it, so its
     /// name is as taken.
+    ///
+    /// A session still living here under the same id is one carried onto
+    /// the worker, come up there before it ends here, so it isn't taken:
+    /// the store holds the worker's presence back until it ends here, and
+    /// an idle one says it only once, so dropping it would lose it.
     fn taken_name(&self, session: &str, body: &Value) -> Option<String> {
         let its = names(session, body);
         self.store
             .presences()
             .into_iter()
             .filter(|presence| {
-                stands(presence) && presence.elsewhere.as_deref() != Some(self.other.as_str())
+                stands(presence)
+                    && presence.elsewhere.as_deref() != Some(self.other.as_str())
+                    && !(presence.session == session
+                        && presence.lives
+                        && presence.elsewhere.is_none())
             })
             .flat_map(|presence| names(&presence.session, &presence.body))
             .find(|name| its.iter().any(|said| said.eq_ignore_ascii_case(name)))
@@ -1977,7 +2009,11 @@ impl<S: Store> End<S> {
 
     /// Asks the other machine to start what this machine's node placed
     /// there, or answers why it can't be asked ([`cannot_carry`]).
-    async fn ask(&mut self, ask: Ask, writing: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+    async fn ask(
+        &mut self,
+        ask: Ask,
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
+    ) -> io::Result<()> {
         if let Some(cannot) = cannot_carry(&ask.asked, &self.said) {
             // The asker may have given up; then nobody hears it.
             let _ = ask.answer.send(Err(format!(
@@ -2161,7 +2197,7 @@ impl<S: Store> End<S> {
         &mut self,
         ask: u64,
         reply: Reply,
-        writing: &mut (impl AsyncWrite + Unpin),
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
     ) -> io::Result<()> {
         // Work started here has reached this machine, however soon it
         // ends: a minute's keep may never see it running.
@@ -2173,7 +2209,7 @@ impl<S: Store> End<S> {
     async fn run_said(
         &mut self,
         said: RunSaid,
-        writing: &mut (impl AsyncWrite + Unpin),
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
     ) -> io::Result<()> {
         let mut wrote = None;
         let frame = match said {
@@ -2236,22 +2272,74 @@ impl<S: Store> End<S> {
                 fields.insert(mesh::STARTED_BY_AS.to_owned(), Value::String(started_by));
             }
         }
+        let put = self.keep_presence(session, body, leases);
+        self.kept(session, put);
+    }
+
+    /// Keeps `body`, the presence the other end sent of `session`, with
+    /// `leases`, or holds it among the unkept to put again when the store
+    /// refuses it for a session that is another machine's.
+    fn keep_presence(
+        &mut self,
+        session: &str,
+        body: Value,
+        leases: Option<Vec<Value>>,
+    ) -> io::Result<()> {
         let put = self.store.put_presence(session, &self.other, &body);
-        if put.is_ok() {
-            self.carried.insert(session.to_owned());
-            if let Some(leases) = leases {
-                self.kept(
-                    session,
-                    self.store.put_leases(session, &self.other, &leases),
-                );
+        match &put {
+            Ok(()) => {
+                self.unkept.remove(session);
+                self.carried.insert(session.to_owned());
+                if let Some(leases) = leases {
+                    self.kept(
+                        session,
+                        self.store.put_leases(session, &self.other, &leases),
+                    );
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                self.unkept.insert(session.to_owned(), (body, leases));
+            }
+            Err(_) => {
+                self.unkept.remove(session);
             }
         }
-        self.kept(session, put);
+        put
+    }
+
+    /// Puts each unkept presence again, since this machine's sessions
+    /// moved and one of them may have ended here. One still refused was
+    /// said in the log when it first came, so it isn't said again.
+    ///
+    /// A worker's is judged again first, as one it said while its session
+    /// lived here may since have parked here rather than ended, whose name
+    /// stays taken.
+    fn put_unkept(&mut self) {
+        for (session, (body, leases)) in std::mem::take(&mut self.unkept) {
+            if self.worker
+                && let Some(name) = self.taken_name(&session, &body)
+            {
+                eprintln!(
+                    "{} spoke for {session} as {name}, which a session parked here or \
+                     living elsewhere answers to, so a worker can't, and it isn't taken",
+                    self.other
+                );
+                continue;
+            }
+            if let Err(error) = self.keep_presence(&session, body, leases)
+                && error.kind() != io::ErrorKind::PermissionDenied
+            {
+                self.kept(&session, Err(error));
+            }
+        }
     }
 
     /// Tells an end that carries steers which talks this end follows, so
     /// it carries on with those whose sessions run on its machine.
-    async fn send_follow(&mut self, writing: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+    async fn send_follow(
+        &mut self,
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
+    ) -> io::Result<()> {
         let Some(inboxes) = self.inboxes.clone().filter(|_| self.said.steers) else {
             return Ok(());
         };
@@ -2271,7 +2359,7 @@ impl<S: Store> End<S> {
 
     /// Looks for changes in the quests shared and the talks followed,
     /// away from the link's own work, and sends what it finds.
-    async fn look(&mut self, writing: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+    async fn look(&mut self, writing: &mut Counted<impl AsyncWrite + Unpin>) -> io::Result<()> {
         self.share(Exchange::look, writing).await?;
         let Some(mut following) = self.following.take() else {
             return Ok(());
@@ -2640,7 +2728,10 @@ impl<S: Store> End<S> {
     /// Says what this end's machine is, measured now, to an end that hears
     /// it. Measuring reads a few files, or runs `sysctl` on a Mac, so it
     /// runs away from the link's own work.
-    async fn send_machine(&mut self, writing: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+    async fn send_machine(
+        &mut self,
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
+    ) -> io::Result<()> {
         if !self.said.facts {
             return Ok(());
         }
@@ -2687,7 +2778,7 @@ impl<S: Store> End<S> {
     async fn say_machine(
         &mut self,
         mut machine: Machine,
-        writing: &mut (impl AsyncWrite + Unpin),
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
     ) -> io::Result<()> {
         machine.health = self
             .health
@@ -2707,7 +2798,7 @@ impl<S: Store> End<S> {
     /// Offers the other end whatever it still lacks, then says again that
     /// what this link carried here stands, and what this end's machine is
     /// now, and whether it has handed over.
-    async fn keep(&mut self, writing: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+    async fn keep(&mut self, writing: &mut Counted<impl AsyncWrite + Unpin>) -> io::Result<()> {
         // Told each minute, so a link-up's bout is one line, and a link
         // that stands says of those heard since in a line of their own.
         self.tell_held_again();
@@ -2740,7 +2831,9 @@ impl<S: Store> End<S> {
         // so one booked late still crosses while no presence changes.
         self.ask_starters(&self.living());
         self.send_machine(writing).await?;
-        self.hand_over(writing).await
+        self.hand_over(writing).await?;
+        self.keep_tally(&writing.tally);
+        Ok(())
     }
 
     /// Asks this machine's node, away from the link's loop, who started
@@ -2761,7 +2854,7 @@ impl<S: Store> End<S> {
     async fn learned(
         &mut self,
         found: started::Learned,
-        writing: &mut (impl AsyncWrite + Unpin),
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
     ) -> io::Result<()> {
         match self.starters.learned(found, tokio::time::Instant::now()) {
             Some(started::Told::Unasked(why)) => eprintln!(
@@ -2780,7 +2873,10 @@ impl<S: Store> End<S> {
     /// Tells an end that can release this machine that it has handed over
     /// (`handover::handed_over`), once it has, saying first all it holds
     /// of the quests it shares.
-    async fn hand_over(&mut self, writing: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+    async fn hand_over(
+        &mut self,
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
+    ) -> io::Result<()> {
         if !self.handover.releases {
             return Ok(());
         }
@@ -2801,26 +2897,43 @@ impl<S: Store> End<S> {
     /// end lets this machine go as it hears it, so a message or a file
     /// still owed, or not yet offered while this end waits on a list,
     /// would never cross.
-    async fn say_handed_over(&mut self, writing: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+    async fn say_handed_over(
+        &mut self,
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
+    ) -> io::Result<()> {
         if self.unlisted.is_none() && self.owed.handover_due() {
             send(writing, &Frame::HandedOver).await?;
         }
         Ok(())
     }
 
-    /// Sends `frame` now, unless frames are owed in bulk, behind which it
-    /// waits its turn, since frames cross in the order they are said.
+    /// Sends `frame` now, unless shares are owed in bulk, behind which it
+    /// waits its turn, ahead of every message and end owed
+    /// ([`pace::Owed::behind_shares`]).
     async fn send_in_turn(
         &mut self,
         frame: Frame,
-        writing: &mut (impl AsyncWrite + Unpin),
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
     ) -> io::Result<()> {
-        if self.owed.owes_frames() {
-            self.owed.frame(frame);
-            Ok(())
-        } else {
-            send(writing, &frame).await
+        match self.owed.behind_shares(frame) {
+            Some(frame) => send(writing, &frame).await,
+            None => Ok(()),
         }
+    }
+
+    /// Whether the asker of the owed ask `frame` has given up on it, as
+    /// it does once its answer is past due: a start or a carry it no
+    /// longer waits on is never sent, so nothing starts there that here
+    /// was reported unanswered.
+    fn given_up(&mut self, frame: &Frame) -> bool {
+        let (Frame::Start { ask, .. } | Frame::Carry { ask, .. }) = frame else {
+            return false;
+        };
+        let given_up = self.asks.get(ask).is_some_and(oneshot::Sender::is_closed);
+        if given_up {
+            self.asks.remove(ask);
+        }
+        given_up
     }
 
     /// Sends the first of what this end owes in bulk, taking its bytes
@@ -2830,11 +2943,15 @@ impl<S: Store> End<S> {
     /// since, as a parked session's is as it wakes, which the end would
     /// otherwise take from the other end. Once a catch-up's messages have
     /// all gone, the link is caught up.
-    async fn send_owed(&mut self, writing: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+    async fn send_owed(
+        &mut self,
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
+    ) -> io::Result<()> {
         while let Some(owing) = self.owed.next() {
             let frame = match owing {
                 pace::Owing::Frame(frame) => match *frame {
                     Frame::Ended { session } if self.sent.contains_key(&session) => continue,
+                    frame if self.given_up(&frame) => continue,
                     frame => frame,
                 },
                 pace::Owing::Message(id) => {
@@ -2853,7 +2970,7 @@ impl<S: Store> End<S> {
             };
             let line = line_of(&frame)?;
             self.pace.spend(line.len());
-            write_line(writing, &line).await?;
+            write_line(writing, &frame, &line).await?;
             break;
         }
         self.answer_asked(writing).await?;
@@ -2866,7 +2983,10 @@ impl<S: Store> End<S> {
     /// Answers the other end's asks for files waiting, while the bodies
     /// owed leave room ([`pace::QUEUED_AT_MOST`]), so an end asked for
     /// many files never holds all their bodies at once.
-    async fn answer_asked(&mut self, writing: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+    async fn answer_asked(
+        &mut self,
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
+    ) -> io::Result<()> {
         while let Some(say) = self.owed.answerable() {
             self.share(move |exchange| exchange.hear(say), writing)
                 .await?;
@@ -2902,7 +3022,7 @@ impl<S: Store> End<S> {
     async fn share(
         &mut self,
         act: impl FnOnce(&mut Exchange) -> io::Result<Vec<Say>> + Send + 'static,
-        writing: &mut (impl AsyncWrite + Unpin),
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
     ) -> io::Result<()> {
         let Some(mut exchange) = self.exchange.take() else {
             return Ok(());
@@ -2948,6 +3068,14 @@ impl<S: Store> End<S> {
         Ok(())
     }
 
+    /// Keeps what this link has sent so far in the store, for health to
+    /// say ([`tally`]).
+    fn keep_tally(&self, tally: &tally::Tally) {
+        if let Err(error) = self.store.put_tally(&self.other, tally) {
+            eprintln!("what was sent to {} isn't kept: {error}", self.other);
+        }
+    }
+
     /// Tells of a record the store refused. One bad record is the other
     /// end's to fix, so the link carries on with the rest rather than
     /// ending, which would only meet the same record at every redial.
@@ -2965,7 +3093,7 @@ impl<S: Store> End<S> {
     /// The messages go as the pace lets them, a frame at a time between
     /// the link's other work ([`pace`]), and the link is caught up once
     /// they have.
-    async fn catch_up(&mut self, writing: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+    async fn catch_up(&mut self, writing: &mut Counted<impl AsyncWrite + Unpin>) -> io::Result<()> {
         self.send_presence(writing).await?;
         self.send_lacked();
         Ok(())
@@ -3001,7 +3129,7 @@ impl<S: Store> End<S> {
     async fn list_earlier(
         &mut self,
         since: i64,
-        writing: &mut (impl AsyncWrite + Unpin),
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
     ) -> io::Result<()> {
         let messages = have::before(self.store.message_ids(since), self.reach);
         send(writing, &Frame::HaveEarlier { messages }).await
@@ -3012,7 +3140,7 @@ impl<S: Store> End<S> {
     async fn send_messages(
         &mut self,
         ids: Vec<String>,
-        writing: &mut (impl AsyncWrite + Unpin),
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
     ) -> io::Result<()> {
         for id in ids {
             if self.has.contains(&id) {
@@ -3037,7 +3165,10 @@ impl<S: Store> End<S> {
     /// ahead of its words, and a worker's link refuses a message from a
     /// session it holds no presence for, as it refused a room's session's
     /// last words on 27 November.
-    async fn send_presence(&mut self, writing: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+    async fn send_presence(
+        &mut self,
+        writing: &mut Counted<impl AsyncWrite + Unpin>,
+    ) -> io::Result<()> {
         let living = self.living();
         self.handover.ran |= !living.is_empty();
         let ended: Vec<String> = self
@@ -3159,8 +3290,9 @@ fn parked_in(body: &Value, boot: Option<&str>) -> bool {
 /// the link past every keep that judges silence: a cloud machine's end of
 /// a link went on holding its claim on a node restarted at 18:48 on 25
 /// November, so the node's new link was refused there for minutes.
-async fn send(writing: &mut (impl AsyncWrite + Unpin), frame: &Frame) -> io::Result<()> {
-    write_line(writing, &line_of(frame)?).await
+/// Each line written is counted by its frame's kind ([`tally`]).
+async fn send(writing: &mut Counted<impl AsyncWrite + Unpin>, frame: &Frame) -> io::Result<()> {
+    write_line(writing, frame, &line_of(frame)?).await
 }
 
 /// `frame` as the line that says it.
@@ -3170,11 +3302,16 @@ fn line_of(frame: &Frame) -> io::Result<Vec<u8>> {
     Ok(line)
 }
 
-/// Writes `line` to the other end, as [`send`] does.
-async fn write_line(writing: &mut (impl AsyncWrite + Unpin), line: &[u8]) -> io::Result<()> {
+/// Writes `line`, which says `frame`, to the other end, as [`send`] does,
+/// counting it under the frame's kind once it has gone.
+async fn write_line(
+    writing: &mut Counted<impl AsyncWrite + Unpin>,
+    frame: &Frame,
+    line: &[u8],
+) -> io::Result<()> {
     let written = async {
-        writing.write_all(line).await?;
-        writing.flush().await
+        writing.writing.write_all(line).await?;
+        writing.writing.flush().await
     };
     tokio::time::timeout(SILENT_AFTER, written)
         .await
@@ -3183,7 +3320,9 @@ async fn write_line(writing: &mut (impl AsyncWrite + Unpin), line: &[u8]) -> io:
                 io::ErrorKind::TimedOut,
                 format!("the other end took nothing for {SILENT_AFTER:?}"),
             ))
-        })
+        })?;
+    writing.tally.count(tally::kind(frame), line.len());
+    Ok(())
 }
 
 /// How far back a link to `machine` reaches for messages, in milliseconds
@@ -3975,7 +4114,7 @@ mod tests {
         let greeted = |said: Option<Hello>| {
             let membership = membership.clone();
             async move {
-                let (mut near, far) = tokio::io::duplex(64);
+                let (near, far) = tokio::io::duplex(64);
                 drop(far);
                 let (saying, mut frames) = mpsc::unbounded_channel();
                 if let Some(said) = said {
@@ -3983,6 +4122,7 @@ mod tests {
                 }
                 drop(saying);
                 let store = Memory::default();
+                let mut near = Counted::new(near, 0);
                 greet(&mut near, &mut frames, (&store, &membership), false, None)
                     .await
                     .expect_err("the other end closed")
@@ -4152,6 +4292,71 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn a_link_keeps_the_frames_and_bytes_it_sent_by_kind() {
+        // Proves the link counts each kind's frames and bytes as it sends
+        // them, every line it writes included, and keeps them as it ends.
+        let skiff = Memory::default();
+        skiff.start_here("16V6F4", json!({"session": "16V6F4"}), true);
+        said(&skiff, &recent(10, "16V6F4", 0), "@20KSI7");
+        skiff
+            .mark_linked("kestrel", now() - 60_000)
+            .expect("a memory store marks");
+        let (skiff_end, far_reading, mut far_writing) = skiff_over(skiff.clone(), |c| c, None);
+        says(
+            &mut far_writing,
+            &[
+                Frame::Hello(realm("kestrel").hello()),
+                Frame::Have {
+                    messages: Vec::new(),
+                    living: Some(Vec::new()),
+                },
+            ],
+        )
+        .await;
+        let mut heard: BTreeMap<String, tally::Count> = BTreeMap::new();
+        let mut hear = |line: &str| {
+            let frame = serde_json::from_str::<Frame>(line).expect("a frame");
+            let count = heard.entry(tally::kind(&frame).to_owned()).or_default();
+            *count = count.and(tally::Count {
+                frames: 1,
+                bytes: line.len() as u64 + 1,
+            });
+            matches!(frame, Frame::Message { .. })
+        };
+        let mut lines = BufReader::new(far_reading).lines();
+        let waited = tokio::time::timeout(PATIENCE, async {
+            while let Some(line) = lines.next_line().await.expect("the pipe reads") {
+                if hear(&line) {
+                    return;
+                }
+            }
+        })
+        .await;
+        assert!(waited.is_ok(), "skiff never sent its message");
+        far_writing.shutdown().await.expect("shut");
+        drop(far_writing);
+        let _ended = tokio::time::timeout(PATIENCE, skiff_end)
+            .await
+            .expect("skiff's end ends")
+            .expect("skiff's end runs");
+        while let Some(line) = lines.next_line().await.expect("the pipe reads") {
+            hear(&line);
+        }
+
+        let tally = skiff.tally("kestrel").expect("the link kept a tally");
+        assert_eq!(
+            tally.kinds, heard,
+            "each kind's frames and bytes are counted"
+        );
+        for kind in ["Hello", "Have", "Presence", "Message"] {
+            assert!(
+                tally.kinds.contains_key(kind),
+                "a {kind} was sent and counted: {tally:?}"
+            );
+        }
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_message_no_watch_told_of_crosses_at_the_next_keep() {
         let skiff = Memory::default();
@@ -4310,6 +4515,32 @@ mod tests {
             matches!(mac.as_slice(), [one] if one.elsewhere.is_none() && one.lives),
             "the Mac keeps its own, its end on skiff never carried back: {mac:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn a_session_heard_running_there_while_it_lives_here_stands_there_once_it_ends_here() {
+        let skiff = Memory::default();
+        let kestrel = Memory::default();
+        // Carried from skiff, it came up on the Mac before it ended here,
+        // and the Mac says it only once, as nothing of it changes after.
+        skiff.start_here("moved", json!({"session": "moved"}), true);
+        kestrel.start_here("moved", json!({"session": "moved"}), true);
+        kestrel.start_here("zz-after", json!({"session": "zz-after"}), true);
+
+        let _link = linked(&skiff, &kestrel, 1 << 16);
+        // The Mac's sessions go in order, so once the later one is here,
+        // skiff has heard the moved one and kept its own.
+        until(&skiff, |store| {
+            store.presences().iter().any(|p| p.session == "zz-after")
+        })
+        .await;
+        skiff.start_here("moved", json!({"session": "moved"}), false);
+        until(&skiff, |store| {
+            store.presences().iter().any(|p| {
+                p.session == "moved" && p.elsewhere.as_deref() == Some("kestrel") && p.lives
+            })
+        })
+        .await;
     }
 
     #[tokio::test]
@@ -5327,7 +5558,7 @@ mod tests {
             steers: false,
             ..realm("kestrel").hello()
         };
-        send(&mut far_writing, &Frame::Hello(older))
+        send(&mut Counted::new(&mut far_writing, 0), &Frame::Hello(older))
             .await
             .expect("the far end says hello");
         let mut lines = BufReader::new(far_reading).lines();
@@ -5539,7 +5770,7 @@ mod tests {
                 releases: far_releases,
                 ..realm("kestrel").hello()
             };
-            send(&mut far_writing, &Frame::Hello(hello))
+            send(&mut Counted::new(&mut far_writing, 0), &Frame::Hello(hello))
                 .await
                 .expect("the far end says hello");
             let mut lines = BufReader::new(far_reading).lines();
@@ -5732,7 +5963,11 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_write_the_other_end_never_takes_ends_the_link() {
         let (mut near, _far) = tokio::io::duplex(8);
-        let sent = send(&mut near, &Frame::Hello(realm("kestrel").hello())).await;
+        let sent = send(
+            &mut Counted::new(&mut near, 0),
+            &Frame::Hello(realm("kestrel").hello()),
+        )
+        .await;
         assert!(
             sent.as_ref()
                 .is_err_and(|why| why.kind() == io::ErrorKind::TimedOut),
@@ -5768,9 +6003,12 @@ mod tests {
             parks: true,
             packs: true,
         };
-        send(&mut far_writing, &Frame::Hello(personal))
-            .await
-            .expect("the far end says hello");
+        send(
+            &mut Counted::new(&mut far_writing, 0),
+            &Frame::Hello(personal),
+        )
+        .await
+        .expect("the far end says hello");
         let refused = skiff_end.await.expect("skiff's end runs to its end");
         assert!(refused.is_err(), "skiff refuses the personal realm");
 
@@ -5798,9 +6036,12 @@ mod tests {
             run(skiff, &proven, connection(reading, writing), None, None).await
         });
         let (far_reading, mut far_writing) = tokio::io::split(far);
-        send(&mut far_writing, &Frame::Hello(realm("kestrel").hello()))
-            .await
-            .expect("the far end says hello");
+        send(
+            &mut Counted::new(&mut far_writing, 0),
+            &Frame::Hello(realm("kestrel").hello()),
+        )
+        .await
+        .expect("the far end says hello");
         let mut lines = BufReader::new(far_reading).lines();
         let mut answer = async |ask: u64, checked: bool| {
             let carry = Frame::Carry {
@@ -5809,7 +6050,9 @@ mod tests {
                 to: "kestrel".to_owned(),
                 checked,
             };
-            send(&mut far_writing, &carry).await.expect("it asks");
+            send(&mut Counted::new(&mut far_writing, 0), &carry)
+                .await
+                .expect("it asks");
             loop {
                 let line = lines.next_line().await.expect("the pipe reads");
                 let line = line.expect("skiff answers before it ends");
@@ -6072,7 +6315,7 @@ mod tests {
             version: VERSION + 1,
             ..realm("kestrel").hello()
         };
-        send(&mut far_writing, &Frame::Hello(newer))
+        send(&mut Counted::new(&mut far_writing, 0), &Frame::Hello(newer))
             .await
             .expect("the far end says hello");
         let refused = skiff_end.await.expect("skiff's end runs to its end");
@@ -6990,6 +7233,78 @@ mod tests {
         );
     }
 
+    // Our stack round on #559 (2026-11-28, F30): a session carried onto a
+    // worker comes up there before it ends here, and an idle one says its
+    // presence only once, so a worker's word of it dropped then was never
+    // heard again and the carry's answer step failed a session that ran.
+    #[tokio::test]
+    async fn a_session_carried_onto_a_worker_stands_there_once_it_ends_here_unless_it_parked() {
+        let skiff = Memory::default();
+        let session = |id: &str, address: &str| json!({"session": id, "addresses": [address]});
+        skiff.start_here("moved", session("moved", "MOVED1"), true);
+        skiff.start_here("dozing", session("dozing", "DOZING"), true);
+        let (_skiff_end, _far_reading, mut far_writing) = skiff_over(
+            skiff.clone(),
+            |connection| Connection {
+                worker: true,
+                ..connection
+            },
+            None,
+        );
+        let said = |id: &str, address: &str| Frame::Presence {
+            session: id.to_owned(),
+            body: session(id, address),
+            leases: None,
+            held: None,
+            started_by: None,
+        };
+        says(
+            &mut far_writing,
+            &[
+                Frame::Hello(realm("tern").hello()),
+                Frame::Have {
+                    messages: Vec::new(),
+                    since: None,
+                    living: Some(Vec::new()),
+                },
+                said("moved", "MOVED1"),
+                said("dozing", "DOZING"),
+                said("zz-after", "ZZAFTR"),
+            ],
+        )
+        .await;
+        // Tern's sessions go in order, so once the later one is here, skiff
+        // has heard both and kept its own.
+        until(&skiff, |store| {
+            store.presences().iter().any(|p| p.session == "zz-after")
+        })
+        .await;
+        let on_tern = |store: &Memory, id: &str| {
+            store
+                .presences()
+                .iter()
+                .any(|p| p.session == id && p.elsewhere.as_deref() == Some("tern") && p.lives)
+        };
+        assert!(
+            !on_tern(&skiff, "moved") && !on_tern(&skiff, "dozing"),
+            "neither is tern's while it lives here"
+        );
+
+        // One parks, which its holder starts again here, and then the other
+        // ends, its carry done.
+        skiff.start_here(
+            "dozing",
+            json!({"session": "dozing", "addresses": ["DOZING"], "state": "parked"}),
+            false,
+        );
+        skiff.start_here("moved", session("moved", "MOVED1"), false);
+        until(&skiff, |store| on_tern(store, "moved")).await;
+        assert!(
+            !on_tern(&skiff, "dozing"),
+            "a worker takes no name of a session parked here, whenever it said it"
+        );
+    }
+
     #[tokio::test]
     async fn a_worker_takes_no_name_a_session_living_elsewhere_answers_to() {
         let skiff = Memory::default();
@@ -7829,7 +8144,9 @@ mod tests {
     /// Says each of `frames` over `writing`, as the far end of a link.
     async fn says(writing: &mut WriteHalf<DuplexStream>, frames: &[Frame]) {
         for frame in frames {
-            send(writing, frame).await.expect("the far end speaks");
+            send(&mut Counted::new(&mut *writing, 0), frame)
+                .await
+                .expect("the far end speaks");
         }
     }
 

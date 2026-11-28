@@ -2576,6 +2576,7 @@ fn health(socket: &Path, here: Here, realm: String) -> io::Result<()> {
             ended: |machine: &str| store.endings(machine, day_ago),
             refused: |machine: &str| store.link_refused(machine),
             linked: |machine: &str| store.linked_until(machine),
+            tallied: |machine: &str| store.tally(machine),
         },
     ))
 }
