@@ -4618,6 +4618,27 @@ The queue is the node's memory only: a node that restarts, isn't
 there, or doesn't know turns answers or hangs up, and the program
 starts at once, as before.
 
+A node brings back what its machine held, 30 seconds after it starts,
+once its links have had time to say what stands elsewhere. A record
+whose holder no longer runs is one a kill, a crash or the node's own
+service stopping left, since a holder that ends takes its record with
+it. Its session is the one its command resumes, as above, or else the
+one whose presence names the record's `pid` as its `owner`. It is left
+where it lies, said once on the node's log, when it is parked, when the
+book of sessions can't name its session or doesn't know it, when that
+session stands on any machine of the realm, or when its presence was
+written since the node started, so it came back on its own. The rest
+start again as `pi --session <id>` in the record's folder, the most
+recently active first, as any resume does: through the machine's
+launcher, no looser than the strictest fence the session was seen in
+here (strict where that can't be read, the person's own where only ever
+seen unfenced), counted toward the cell the book of starts names as
+its starter, and within the machine's ceiling and the book's resumes
+in an hour. Each refused is said on the log with why, and its record
+kept for a later start. One brought back has its old record and socket
+taken away, so a second start of the node brings nothing back twice.
+`mycelium node --brings-back-nothing` brings back none.
+
 A program that exits with 75 (sysexits' `EX_TEMPFAIL`) is parked, not
 ended, so a session waiting idle can give its memory back. Its holder
 keeps its socket, its terminal and every window joined, says `parked`
