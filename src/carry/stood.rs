@@ -14,7 +14,8 @@
 //! read that shape as a carry's arrival: it raises the start's fence to
 //! the one the session ran in and brings the session's cell. Once
 //! started, it waits for each session's presence to cross from there,
-//! for [`STANDS_WITHIN`] at most for all of them together, and says
+//! for as long as its hands say at most ([`Hands::stands_within`],
+//! [`STANDS_WITHIN`] for a real carry), for all of them together, and says
 //! those it never saw as not yet seen running rather than failing them,
 //! since a slow machine may still bring them up.
 
@@ -121,14 +122,15 @@ pub struct Landed {
 /// Which of `landed` were seen running on `to`, in their order: each
 /// whose session's presence came from there, by its id, its address or
 /// the hold it was started in. It looks again until every one is seen,
-/// [`STANDS_WITHIN`] has gone by for them all, or the hands have no
-/// patience left. A presence that can't be read counts as none yet.
+/// the hands' [`Hands::stands_within`] has gone by for them all, or they
+/// have no patience left. A presence that can't be read counts as none
+/// yet.
 pub fn seen(hands: &mut impl Hands, to: &str, landed: &[Landed]) -> Vec<bool> {
     let mut seen = vec![false; landed.len()];
     if landed.is_empty() {
         return seen;
     }
-    let began = hands.now();
+    let (began, within) = (hands.now(), hands.stands_within());
     loop {
         let sessions = hands.sessions().unwrap_or_default();
         let there = sessions.iter().filter(|one| one.machine == to && runs(one));
@@ -141,7 +143,7 @@ pub fn seen(hands: &mut impl Hands, to: &str, landed: &[Landed]) -> Vec<bool> {
             }
         }
         let waited = hands.now().saturating_duration_since(began);
-        if seen.iter().all(|one| *one) || waited >= STANDS_WITHIN || !hands.wait() {
+        if seen.iter().all(|one| *one) || waited >= within || !hands.wait() {
             return seen;
         }
     }

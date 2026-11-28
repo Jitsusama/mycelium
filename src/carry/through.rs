@@ -43,6 +43,18 @@ const ERR_KEPT: usize = 64 * 1024;
 /// to end: time for a busy one to finish its turn and push.
 pub const PATIENCE: Duration = Duration::from_secs(15 * 60);
 
+/// How long these hands wait, all told, for started sessions' presences
+/// ([`super::stood::seen`]): the carry's whole bound.
+#[cfg(not(test))]
+const SEEN_WITHIN: Duration = super::stood::STANDS_WITHIN;
+
+/// None in the crate's tests, whose carries go through a real node to a
+/// machine no presence ever comes from, so each would sleep out the two
+/// minutes of real time; the carry's own tests prove the bound on their
+/// fake clock.
+#[cfg(test)]
+const SEEN_WITHIN: Duration = Duration::ZERO;
+
 /// How a carry's hands put a request to the node from within it, rather
 /// than over its socket: answered as the asker the node vouched for.
 pub type Asking = Box<dyn Fn(&Request) -> Reply + Send>;
@@ -354,6 +366,10 @@ impl Hands for Through {
 
     fn now(&self) -> Instant {
         Instant::now()
+    }
+
+    fn stands_within(&self) -> Duration {
+        SEEN_WITHIN
     }
 
     fn wait(&mut self) -> bool {

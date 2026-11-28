@@ -366,6 +366,10 @@ pub trait Hands {
     fn wait(&mut self) -> bool;
     /// Now, by the clock [`Hands::wait`] waits by.
     fn now(&self) -> std::time::Instant;
+    /// How long, all told, a carry waits by that clock for its started
+    /// sessions' presences to come from the machine they went to
+    /// ([`stood::seen`]).
+    fn stands_within(&self) -> std::time::Duration;
 }
 
 /// Carries `quest` from `here` to the machine `to`, saying each step to
@@ -1854,6 +1858,9 @@ mod tests {
         }
         fn now(&self) -> Instant {
             self.epoch.0 + self.waited
+        }
+        fn stands_within(&self) -> Duration {
+            stood::STANDS_WITHIN
         }
     }
 
@@ -3699,8 +3706,9 @@ mod tests {
             "3 sessions started on tern, held; NAPS02 started on tern, not yet seen running"
         );
         assert!(
-            realm.waited >= stood::STANDS_WITHIN,
-            "having waited out the bound: {:?}",
+            realm.waited >= stood::STANDS_WITHIN
+                && realm.waited < stood::STANDS_WITHIN + Duration::from_secs(4),
+            "having waited out the bound, and no longer, with patience to spare: {:?}",
             realm.waited
         );
         assert_eq!(
