@@ -26,6 +26,7 @@
 //! bodies and answers the other end's asks for files only as they go.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -33,6 +34,8 @@ use tokio::sync::Notify;
 use tokio::time::Instant;
 
 use super::{Frame, Say};
+use crate::client::Client;
+use crate::wire::{Request, Response};
 
 /// What every link of a node sends in bulk at most together, in bits a
 /// second, unless the node is told otherwise: 2 Mbit/s, which leaves
@@ -136,6 +139,39 @@ impl Pace {
     #[must_use]
     pub fn unpaced() -> Self {
         Self { shared: None }
+    }
+
+    /// The pace the node on `socket` keeps its links to, for a link SSH
+    /// started, which runs apart from it, asked within `within`. A node
+    /// that doesn't answer, as one too old to know the ask, leaves the
+    /// default, [`BULK_BITS_A_SECOND`], said in the link's log.
+    #[must_use]
+    pub fn of_node(socket: &Path, within: Duration) -> Self {
+        let asked = Client::connect_within(socket, within)
+            .and_then(|mut client| client.ask(&Request::BulkPace));
+        match asked {
+            Ok(Ok(Response::BulkPace(bits_a_second))) => Self::at_most(bits_a_second),
+            Ok(Ok(_)) => Self::of_default("it answered something else"),
+            Ok(Err(refused)) => Self::of_default(&refused),
+            Err(error) => Self::of_default(&error.to_string()),
+        }
+    }
+
+    fn of_default(why: &str) -> Self {
+        eprintln!(
+            "the node didn't say the pace its links send in bulk at ({why}), so this link \
+             keeps to {BULK_BITS_A_SECOND} bits a second"
+        );
+        Self::at_most(BULK_BITS_A_SECOND)
+    }
+
+    /// The bits a second this pace lets go, 0 for one that holds nothing
+    /// back.
+    #[must_use]
+    pub fn bits_a_second(&self) -> u64 {
+        self.shared
+            .as_ref()
+            .map_or(0, |shared| lock(shared).bytes_a_second * 8)
     }
 
     /// A link's share of the pace, which takes its turn with the others.
@@ -543,5 +579,51 @@ mod tests {
         owed.next();
         assert!(!owed.handover_due(), "and holds a handover back");
         assert_eq!(owed.answerable(), Some(want("two")), "until it has gone");
+    }
+
+    /// The pace a link would ask of a node that answers its one ask with
+    /// `reply`, a line of JSON.
+    fn asked_of_a_node_replying(reply: &'static str) -> Pace {
+        use std::io::{BufRead, Write};
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let socket = dir.path().join("node.sock");
+        let node = std::os::unix::net::UnixListener::bind(&socket).expect("a socket binds");
+        let answering = std::thread::spawn(move || {
+            let (mut stream, _) = node.accept().expect("the link connects");
+            let mut asked = String::new();
+            std::io::BufReader::new(stream.try_clone().expect("a stream clones"))
+                .read_line(&mut asked)
+                .expect("the link asks");
+            writeln!(stream, "{reply}").expect("the node replies");
+            asked
+        });
+        let pace = Pace::of_node(&socket, Duration::from_secs(5));
+        let asked = answering.join().expect("the node answers");
+        assert_eq!(asked.trim_end(), r#""BulkPace""#, "what the link asks");
+        pace
+    }
+
+    // Round 1 of the pacing's review: a link SSH started kept to 2 Mbit/s
+    // whatever its node was told, as SSH lets no flag through to it.
+    #[test]
+    fn a_link_ssh_started_keeps_to_the_pace_its_node_says() {
+        let pace = asked_of_a_node_replying(r#"{"Ok":{"BulkPace":64000}}"#);
+        assert_eq!(pace.bits_a_second(), 64_000);
+        let unpaced = asked_of_a_node_replying(r#"{"Ok":{"BulkPace":0}}"#);
+        assert_eq!(unpaced.bits_a_second(), 0, "0 holds nothing back");
+    }
+
+    #[test]
+    fn a_node_too_old_to_say_its_pace_leaves_the_default() {
+        let pace =
+            asked_of_a_node_replying(r#"{"Err":"not a request: unknown variant `BulkPace`"}"#);
+        assert_eq!(pace.bits_a_second(), BULK_BITS_A_SECOND);
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let gone = Pace::of_node(&dir.path().join("node.sock"), Duration::from_secs(5));
+        assert_eq!(
+            gone.bits_a_second(),
+            BULK_BITS_A_SECOND,
+            "nor a node not there"
+        );
     }
 }

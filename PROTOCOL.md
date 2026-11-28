@@ -255,15 +255,19 @@ same code, each line a JSON value:
    ask for a file the other end makes while they fill it waits, and
    is answered once they have gone below it, so one answer may pass
    the room by its own size. Messages are owed as ids alone and never
-   wait on the room. The reach a link
-   leaves for the next holds at the earliest message any catch-up
-   owes, the first or a later one, until all have gone and the link
-   has stood a minute past them, so a link that drops while it still
-   owes them loses none. A link a node dials keeps to the pace on its own, since
-   it is a process of its own. On 27 November a node's links to about
-   ten machines caught up all at once, filling a 10.8 Mbit/s uplink
-   for about 15 minutes, and the model relay sharing it reset about
-   40 connections a minute where it reset 1 to 3.
+   wait on the room. The reach a link leaves for the next holds at
+   the earliest message any catch-up owes, the first or a later one,
+   until all have gone and the link has stood a minute past them, so
+   a link that drops while it still owes them loses none. A link SSH
+   starts on this machine, for another that dialled it, is a process
+   of its own, so it keeps to its node's pace on its own: it asks the
+   node `"BulkPace"` as it starts, and keeps to 2,000,000 bits a
+   second where the node refuses it, as one too old to know it does,
+   or none answers within 5 seconds, saying so in its log. On 27
+   November a node's links to about ten machines caught up all at
+   once, filling a 10.8 Mbit/s uplink for about 15 minutes, and the
+   model relay sharing it reset about 40 connections a minute where
+   it reset 1 to 3.
 4. `{"Presence": {"session", "body", "leases", "held", "started_by"}}`:
    a living session of the sending end's machine, or one parked as the
    Have counts it, again whenever it, its
@@ -1669,6 +1673,7 @@ reads one reply, `{"Ok": ...}` or `{"Err": "why"}`.
 | --- | --- |
 | `"Sessions"` | `{"Sessions": [session]}`, this machine's and others' |
 | `"Machine"` | `{"Machine": machine}`, this machine as measured now |
+| `"BulkPace"` | `{"BulkPace": bits}`, the bits a second its links send in bulk at most together, 0 for no limit |
 | `"Machines"` | `{"Machines": [machine]}`, this machine first, then each other |
 | `"Builders"` | `{"Builders": [builder]}`, the builders it sends Nix builds to |
 | `{"StartedBy": [held]}` | `{"StartedBy": {held: address}}`, the starter its book names for each held id here, the rest left out |

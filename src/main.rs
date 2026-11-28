@@ -2369,6 +2369,10 @@ fn bound_where_it_serves(socket: &Path, former: Option<&Path>) -> io::Result<nod
     Ok(bound)
 }
 
+/// How long a link SSH started waits for its node to say the pace it
+/// keeps to before it keeps to the default.
+const PACE_ASKED_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Runs this machine's end of a link over this process's own input and
 /// output, as SSH carries it, handing the starts the other end asks of
 /// this machine to its node at `socket`, which runs in its person's login
@@ -2380,6 +2384,8 @@ fn run_link(here: Here, realm: String, socket: PathBuf, far: Option<String>) -> 
     let held = place::held(&realm);
     let steers = here.steer.clone().unwrap_or_else(place::steer);
     let (store, membership, shares) = open(here, realm)?;
+    // SSH lets no flag through, so the pace is the node's to say.
+    let pace = link::pace::Pace::of_node(&socket, PACE_ASKED_WITHIN);
     let starting = link::starts::Starting {
         node: socket,
         held,
@@ -2397,8 +2403,8 @@ fn run_link(here: Here, realm: String, socket: PathBuf, far: Option<String>) -> 
         // Nor answers any gate, which only the node's own links answer.
         gates: None,
         // Each link dialled here is a process of its own, so each keeps
-        // to the pace alone.
-        pace: link::pace::Pace::at_most(link::pace::BULK_BITS_A_SECOND),
+        // to its node's pace alone.
+        pace,
     };
     match far {
         Some(far) => {
