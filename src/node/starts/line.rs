@@ -20,7 +20,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use super::{Admitted, CELL_AN_HOUR, Kept, NODE_AN_HOUR, PACED_FOR_AN_AGENT, Starts};
+use super::{Admitted, CELL_AN_HOUR, HOUR, Kept, NODE_AN_HOUR, PACED_FOR_AN_AGENT, Starts};
 
 /// The most starts waiting in the line and places kept for refused ones,
 /// together: far more than the node's hour lets start, so only asks
@@ -50,6 +50,9 @@ struct Waiter {
 #[derive(Debug, Clone)]
 struct Place {
     cell: Option<String>,
+    /// The order it was given in, counted with the line's tickets, so of
+    /// any two places one is always first.
+    given: u64,
     from: i64,
     to: i64,
 }
@@ -58,6 +61,12 @@ impl Place {
     /// Whether it holds the node's room at `now`.
     fn holds(&self, now: i64) -> bool {
         self.from <= now && now <= self.to
+    }
+
+    /// When it counts as taking the node's room, so that room comes again
+    /// once it lapses, as it does for a start that leaves the hour then.
+    fn taken_at(&self) -> i64 {
+        self.to + 1 - HOUR
     }
 }
 
@@ -107,8 +116,11 @@ impl Line {
         if its >= CELL_AN_HOUR || self.waiting.len() + self.places.len() >= LINE_MOST {
             return;
         }
+        let given = self.next;
+        self.next += 1;
         self.places.push(Place {
             cell,
+            given,
             from: room,
             to: room + KEPT_FOR,
         });
@@ -143,24 +155,36 @@ impl Line {
         }
     }
 
-    /// How many starts the line lets take the node's room before `asked`,
-    /// waiting as `ticket` if it does, as of when it was asked: every
-    /// place another cell holds then, and each start waiting whose turn
-    /// comes first. One whose cell is `full`, past its own number, holds no
-    /// turn, nor one whose wait is over.
+    /// When each start the line lets take the node's room before `asked`
+    /// counts as taking it, waiting as `ticket` if it does, as of when it
+    /// was asked: every place another cell holds then that was given
+    /// before any its own cell holds, till it lapses, and each start
+    /// waiting whose turn comes first, from then on. One whose cell is
+    /// `full`, past its own number, holds no turn, nor one whose wait is
+    /// over.
     pub(super) fn ahead(
         &self,
         asked: &Kept,
         ticket: Option<u64>,
         full: impl Fn(Option<&str>) -> bool,
-    ) -> usize {
+    ) -> Vec<i64> {
         let now = asked.at;
         let cell = asked.started_by.as_deref();
-        let held = self
+        // Places go in the order they were given, so of two cells each
+        // holding one, only the later counts the other's.
+        let own = self
+            .places
+            .iter()
+            .filter(|one| one.holds(now) && one.cell.as_deref() == cell)
+            .map(|one| one.given)
+            .min();
+        let mut ahead: Vec<i64> = self
             .places
             .iter()
             .filter(|one| one.holds(now) && one.cell.as_deref() != cell)
-            .count();
+            .filter(|one| own.is_none_or(|own| one.given < own))
+            .map(Place::taken_at)
+            .collect();
         // One waiting keeps the place it first asked in; one that waits
         // for nothing comes after all.
         let (asked_at, mine) = self
@@ -185,20 +209,26 @@ impl Line {
             .map(|(its, asked_at, ticket)| {
                 let round = rounds.entry(its).or_default();
                 *round += 1;
+                // Of cells holding places, the one given first goes first.
                 let placed = self
                     .places
                     .iter()
-                    .any(|one| one.cell.as_deref() == its && one.holds(now));
+                    .filter(|one| one.cell.as_deref() == its && one.holds(now))
+                    .map(|one| one.given)
+                    .min()
+                    .unwrap_or(u64::MAX);
                 let took = self.took.get(&its.map(str::to_owned)).copied();
-                (*round, !placed, took, asked_at, ticket)
+                (*round, placed, took, asked_at, ticket)
             })
             .collect();
         let me = keyed
             .iter()
             .find(|key| key.4 == mine)
             .copied()
-            .unwrap_or((0, false, None, asked_at, mine));
-        held + keyed.iter().filter(|key| **key < me).count()
+            .unwrap_or((0, u64::MAX, None, asked_at, mine));
+        let waiting = keyed.iter().filter(|key| **key < me).count();
+        ahead.resize(ahead.len() + waiting, now);
+        ahead
     }
 
     /// When the first place held from `cell` at `now` lapses, so a start
@@ -445,12 +475,13 @@ mod tests {
     type Asking = tokio::task::JoinHandle<Result<Admitted, String>>;
 
     /// Asks `kept` as a node does, waiting for room, its wall clock
-    /// running with the paused clock from `NOW`; answered once it waits
-    /// in the line.
+    /// running with the paused clock from when it is asked; answered once
+    /// it waits in the line.
     async fn waits(starts: &Arc<Starts>, kept: Kept) -> Asking {
         let before = waiting(starts);
         let began = tokio::time::Instant::now();
-        let clock = move || NOW + i64::try_from(began.elapsed().as_millis()).expect("short");
+        let from = kept.at;
+        let clock = move || from + i64::try_from(began.elapsed().as_millis()).expect("short");
         let asking = Arc::clone(starts);
         let task = tokio::spawn(async move { asking.admitted_in_turn(kept, WAITS, clock).await });
         settled().await;
@@ -547,6 +578,61 @@ mod tests {
             .expect("its place");
     }
 
+    // Review round 1 (F1, F18, F23): two cells refused for one room each
+    // counted the other's place as ahead, so the room sat idle till both
+    // places lapsed.
+    #[test]
+    fn of_two_cells_refused_for_one_room_the_first_refused_takes_it_at_once() {
+        let (_dir, starts) = book();
+        let _going = filled(&starts, NOW + 1_000 - HOUR, NOW);
+        starts
+            .admit(agent("OSPREY", NOW))
+            .expect_err("the node's hour is full");
+        let told = starts
+            .admit(agent("SKIFFS", NOW + 1))
+            .expect_err("and full still");
+        assert!(told.contains("room again in 1 minute"), "{told}");
+        starts
+            .admit(agent("SKIFFS", NOW + 2_000))
+            .expect_err("the room is OSPREY's, refused first");
+        let _osprey = starts
+            .admit(agent("OSPREY", NOW + 2_000))
+            .expect("its place comes first");
+    }
+
+    // Review round 1 (F10): a place counted as a start taken for the
+    // hour, so others were told to wait an hour for room it held for
+    // three minutes at most.
+    #[test]
+    fn a_place_holds_the_room_from_others_only_till_it_lapses() {
+        let (_dir, starts) = book();
+        let _going = filled(&starts, NOW + 1_000 - HOUR, NOW);
+        starts
+            .admit(agent("OSPREY", NOW))
+            .expect_err("the node's hour is full");
+        let held = starts
+            .admit(agent("SKIFFS", NOW + 2_000))
+            .expect_err("the room freed is OSPREY's");
+        assert!(held.contains("room again in 3 minutes"), "{held}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_start_waiting_behind_a_place_takes_the_room_once_it_lapses() {
+        let (_dir, starts) = book();
+        let _going = filled(&starts, NOW + 1_000 - HOUR, NOW);
+        starts
+            .admit(agent("OSPREY", NOW))
+            .expect_err("the node's hour is full");
+        let lapses = NOW + 1_000 + KEPT_FOR + 1;
+        let asked = lapses - 30_000;
+        let mut asking = vec![waits(&starts, agent("SKIFFS", asked)).await];
+        tokio::time::advance(Duration::from_millis(29_990)).await;
+        settled().await;
+        assert!(!asking[0].is_finished(), "the place holds the room till it lapses");
+        tokio::time::advance(Duration::from_millis(20)).await;
+        assert_eq!(let_go(&mut asking).await, "SKIFFS");
+    }
+
     #[test]
     fn a_refused_cells_place_lapses_unclaimed() {
         let (_dir, starts) = book();
@@ -554,6 +640,10 @@ mod tests {
         starts
             .admit(agent("OSPREY", NOW))
             .expect_err("the node's hour is full");
+        // Till it lapses, its place holds the room freed from the rest.
+        starts
+            .admit(agent("SKIFFS", NOW + 1_000 + KEPT_FOR))
+            .expect_err("OSPREY's place holds");
         let _skiffs = starts
             .admit(agent("SKIFFS", NOW + 1_000 + KEPT_FOR + 1))
             .expect("OSPREY never asked again, so its place lapsed");

@@ -762,8 +762,14 @@ impl Starts {
         let ahead = book.line.ahead(asked, ticket, |cell| {
             cells.get(&cell).is_some_and(|begun| *begun >= CELL_AN_HOUR)
         });
-        // Those ahead take their room now, so it is theirs for the hour.
-        all.resize(started + ahead, asked.at);
+        // Those ahead take their room as the line says: a start waiting
+        // takes it now, so it is its for the hour, and a place holds it
+        // only till it lapses.
+        let ahead = {
+            let dates = ahead.len();
+            all.extend(ahead);
+            dates
+        };
         let cell = asked
             .started_by
             .as_deref()
