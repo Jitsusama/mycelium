@@ -247,7 +247,15 @@ same code, each line a JSON value:
    pace: a new message as it lands, presence, asks and their answers,
    lends, runs' output and what the machine is. A pace lets a
    quarter second's bytes go at once, and two links sending at the
-   same moment may each send one frame past it. The reach a link
+   same moment may each send one frame past it. Links waiting on the
+   pace take turns by bytes: the one that has sent the fewest goes
+   next, so a link owing a few messages finishes before one owing a
+   week of them, and a link not waiting, say stuck in a write, holds
+   none back. The bodies an end owes in bulk fill at most 4 MiB: an
+   ask for a file the other end makes while they fill it waits, and
+   is answered once they have gone below it, so one answer may pass
+   the room by its own size. Messages are owed as ids alone and never
+   wait on the room. The reach a link
    leaves for the next holds at the earliest message any catch-up
    owes, the first or a later one, until all have gone and the link
    has stood a minute past them, so a link that drops while it still

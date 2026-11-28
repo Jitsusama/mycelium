@@ -395,7 +395,8 @@ pub async fn run(
     let gates = gates_of(starting.as_ref());
     let pace = starting
         .as_ref()
-        .map_or_else(pace::Pace::unpaced, |starting| starting.pace.clone());
+        .map_or_else(pace::Pace::unpaced, |starting| starting.pace.clone())
+        .share();
     let mut end = End {
         store,
         here: membership.hello().machine,
@@ -1350,8 +1351,8 @@ struct End<S> {
     held_again: have::HeldAgain,
     /// What this end owes the other in bulk, sent as `pace` lets it.
     owed: pace::Owed,
-    /// The pace this end sends in bulk at, shared by its node's links.
-    pace: pace::Pace,
+    /// This end's share of the pace its node's links send in bulk at.
+    pace: pace::Share,
     /// Each living session's presence and leases, as last sent.
     sent: BTreeMap<String, Sent>,
     /// The realm's folder of held sessions on this machine, if this end
@@ -1744,6 +1745,12 @@ impl<S: Store> End<S> {
             Frame::Ended { session } => {
                 self.carried.remove(&session);
                 self.store.remove_presence(&session, &self.other)?;
+            }
+            // An ask for a file is answered with its body, which waits in
+            // bulk, so asks wait their turn while bodies fill their room.
+            Frame::Share(say @ Say::Want { .. }) => {
+                self.owed.ask(say);
+                self.answer_asked(writing).await?;
             }
             Frame::Share(say) => {
                 self.share(move |exchange| exchange.hear(say), writing)
@@ -2824,10 +2831,22 @@ impl<S: Store> End<S> {
             write_line(writing, &line).await?;
             break;
         }
+        self.answer_asked(writing).await?;
         if self.owed.drained() && self.unlisted.is_none() {
             self.hearing.drained();
         }
         self.say_handed_over(writing).await
+    }
+
+    /// Answers the other end's asks for files waiting, while the bodies
+    /// owed leave room ([`pace::QUEUED_AT_MOST`]), so an end asked for
+    /// many files never holds all their bodies at once.
+    async fn answer_asked(&mut self, writing: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+        while let Some(say) = self.owed.answerable() {
+            self.share(move |exchange| exchange.hear(say), writing)
+                .await?;
+        }
+        Ok(())
     }
 
     /// Takes the other end's word that its machine has handed over, if this

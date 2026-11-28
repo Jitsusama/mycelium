@@ -155,6 +155,44 @@ async fn a_lend_is_answered_while_a_catch_up_still_owes_messages() {
     );
 }
 
+// Round 1 of the pacing's review: links took a frame each from the pace
+// with no turns between them, so one owing a few messages could wait
+// behind another owing many. The pace's own tests show the turns go by
+// bytes; this one, that each link takes its own.
+#[tokio::test(start_paused = true)]
+async fn a_link_owing_a_few_messages_finishes_before_one_owing_many() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let (skiff, last) = skiff_with_messages();
+    let wren = Memory::default();
+    wren.mark_linked("kestrel", now() - 60 * 60 * 1000)
+        .expect("a memory store marks");
+    let few = recent(30_000, "OSPR01", 0);
+    wren.send_here(
+        &few,
+        json!({"id": few, "to": ["@HARB01"], "text": "a word ".repeat(150)}),
+    );
+    let pace = pace::Pace::at_most(BITS_A_SECOND);
+    let began = tokio::time::Instant::now();
+    let (mut tern, _tern) = skiff_paced_to(&skiff, "tern", &pace, dir.path(), Vec::new()).await;
+    let (mut kestrel, _kestrel) =
+        skiff_paced_to(&wren, "kestrel", &pace, dir.path(), Vec::new()).await;
+    let is = |id: &str| {
+        let id = id.to_owned();
+        move |frame: &Frame| matches!(frame, Frame::Message { id: said, .. } if *said == id)
+    };
+    let (few, many) = tokio::join!(
+        async {
+            heard_until(&mut kestrel, is(&few)).await;
+            began.elapsed()
+        },
+        async {
+            heard_until(&mut tern, is(&last)).await;
+            began.elapsed()
+        }
+    );
+    assert!(few < many, "the few took {few:?}, the many {many:?}");
+}
+
 // Round 1 of the pacing's review: a handover waited only on the frames
 // owed, never the messages, so a machine leaving mid-catch-up said it had
 // handed over with messages still queued, and was let go without them.

@@ -14,5 +14,6 @@ module of its `tests` that shares its helpers:
   second list all within reach after a keep.
 - `paced.rs`: what a link owes in bulk, a catch-up's messages, keeps to
   the pace its node's links share, and what a session waits on, such as
-  a lend's answer, goes between, never behind it; a handover goes only
-  once every message owed has.
+  a lend's answer, goes between, never behind it; a link owing a few
+  messages finishes before one owing many; a handover goes only once
+  every message owed has.

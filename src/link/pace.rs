@@ -17,15 +17,22 @@
 //! pace is next free on by its bytes over the rate, and a frame may go
 //! once that time is no more than [`BURST`] ahead of now. Two links
 //! asking at once on two threads may each send one frame past it, so the
-//! rate holds to within a frame for each link.
+//! rate holds to within a frame for each link. The links waiting on it
+//! take turns by the bytes each has sent ([`Share`]), so one owing a
+//! week of messages never makes another owing a few wait behind it.
+//!
+//! What a link owes holds a message as its id alone, but a file's piece
+//! as its body, so a link holds at most [`QUEUED_AT_MOST`] bytes of
+//! bodies and answers the other end's asks for files only as they go.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use tokio::sync::Notify;
 use tokio::time::Instant;
 
-use super::Frame;
+use super::{Frame, Say};
 
 /// What every link of a node sends in bulk at most together, in bits a
 /// second, unless the node is told otherwise: 2 Mbit/s, which leaves
@@ -36,18 +43,70 @@ pub const BULK_BITS_A_SECOND: u64 = 2_000_000;
 /// sent together after a quiet while don't each wait their turn.
 const BURST: Duration = Duration::from_millis(250);
 
+/// The bytes of files' bodies a link holds owed at most before it waits
+/// to answer asks for more, so an end asked for many files, or by an
+/// older end for a large one whole, never holds them all at once. One
+/// answer may pass it by its own size, since a file asked for whole can't
+/// be sent in part.
+pub(super) const QUEUED_AT_MOST: usize = 4 << 20;
+
 /// A byte rate shared by every link given a clone of it.
 #[derive(Clone, Debug)]
 pub struct Pace {
-    /// Bytes a second, and when the pace is next free; none for a pace
-    /// that never holds anything back.
-    shared: Option<Arc<Mutex<Bucket>>>,
+    /// The rate's bucket and the links' turns at it; none for a pace that
+    /// never holds anything back.
+    shared: Option<Arc<Shared>>,
+}
+
+#[derive(Debug)]
+struct Shared {
+    bucket: Mutex<Bucket>,
+    /// Woken as a share sends or stops waiting, so one waiting behind it
+    /// looks again at whose turn it is.
+    turned: Notify,
 }
 
 #[derive(Debug)]
 struct Bucket {
     bytes_a_second: u64,
     free_at: Instant,
+    /// The bytes each share has sent, by its number, lifted as it begins
+    /// to wait to `least`, so a link that was quiet doesn't take the pace
+    /// for itself to make up what it never asked for.
+    sent: HashMap<u64, u64>,
+    /// The shares waiting for a turn now.
+    waiting: HashSet<u64>,
+    /// The bytes the share whose turn it last was had sent before it.
+    least: u64,
+    /// The number the next share takes.
+    next: u64,
+}
+
+/// Whether a share waiting may send now.
+enum Turn {
+    Now,
+    /// Its turn, once the pace is free then.
+    At(Instant),
+    /// Not its turn, while a share waiting has sent fewer bytes.
+    Behind,
+}
+
+impl Bucket {
+    fn sent_by(&self, share: u64) -> u64 {
+        self.sent.get(&share).copied().unwrap_or(self.least)
+    }
+
+    fn turn(&mut self, share: u64, now: Instant) -> Turn {
+        let sent = self.sent_by(share);
+        if self.waiting.iter().any(|other| self.sent_by(*other) < sent) {
+            return Turn::Behind;
+        }
+        if self.free_at > now + BURST {
+            return Turn::At(self.free_at - BURST);
+        }
+        self.least = sent;
+        Turn::Now
+    }
 }
 
 impl Pace {
@@ -58,10 +117,17 @@ impl Pace {
         let bytes_a_second = bits_a_second / 8;
         Self {
             shared: (bytes_a_second > 0).then(|| {
-                Arc::new(Mutex::new(Bucket {
-                    bytes_a_second,
-                    free_at: Instant::now(),
-                }))
+                Arc::new(Shared {
+                    bucket: Mutex::new(Bucket {
+                        bytes_a_second,
+                        free_at: Instant::now(),
+                        sent: HashMap::new(),
+                        waiting: HashSet::new(),
+                        least: 0,
+                        next: 0,
+                    }),
+                    turned: Notify::new(),
+                })
             }),
         }
     }
@@ -72,32 +138,102 @@ impl Pace {
         Self { shared: None }
     }
 
-    /// Waits until the pace lets another frame go. Nothing is taken from
-    /// the pace by waiting, so it is cancel safe, as `select!` needs.
+    /// A link's share of the pace, which takes its turn with the others.
+    #[must_use]
+    pub fn share(&self) -> Share {
+        let number = self.shared.as_ref().map_or(0, |shared| {
+            let mut bucket = lock(shared);
+            bucket.next += 1;
+            bucket.next
+        });
+        Share {
+            pace: self.clone(),
+            number,
+        }
+    }
+}
+
+/// A link's share of its node's pace. The links waiting take turns by the
+/// bytes each has sent, the fewest first, so one owing a week of messages
+/// leaves another owing a few, or a file's pieces, half the pace rather
+/// than a frame for each of its own, however large. Only a link waiting
+/// counts, so one stuck in a write never holds the rest back.
+#[derive(Debug)]
+pub struct Share {
+    pace: Pace,
+    number: u64,
+}
+
+impl Share {
+    /// Waits until the pace lets another frame go, and it is this link's
+    /// turn. Nothing is taken from the pace by waiting, so it is cancel
+    /// safe, as `select!` needs.
     pub async fn ready(&self) {
-        let Some(shared) = &self.shared else {
+        let Some(shared) = &self.pace.shared else {
             return;
         };
+        let _waiting = Waiting::begin(shared, self.number);
         loop {
-            let free_at = lock(shared).free_at;
-            let now = Instant::now();
-            if free_at <= now + BURST {
-                return;
+            let turned = shared.turned.notified();
+            tokio::pin!(turned);
+            turned.as_mut().enable();
+            let turn = lock(shared).turn(self.number, Instant::now());
+            match turn {
+                Turn::Now => return,
+                Turn::At(at) => tokio::time::sleep_until(at).await,
+                Turn::Behind => turned.await,
             }
-            tokio::time::sleep_until(free_at - BURST).await;
         }
     }
 
     /// Takes `bytes` sent from the pace, which pushes on when it is next
-    /// free for every link sharing it.
+    /// free for every link sharing it, and counts them as this link's.
     pub fn spend(&self, bytes: usize) {
-        let Some(shared) = &self.shared else {
+        let Some(shared) = &self.pace.shared else {
             return;
         };
+        {
+            let mut bucket = lock(shared);
+            let now = Instant::now();
+            let taken = taken_by(bytes, bucket.bytes_a_second);
+            bucket.free_at = bucket.free_at.max(now) + taken;
+            let sent = bucket.sent_by(self.number);
+            let bytes = u64::try_from(bytes).unwrap_or(u64::MAX);
+            bucket.sent.insert(self.number, sent.saturating_add(bytes));
+        }
+        shared.turned.notify_waiters();
+    }
+}
+
+impl Drop for Share {
+    fn drop(&mut self) {
+        if let Some(shared) = &self.pace.shared {
+            lock(shared).sent.remove(&self.number);
+        }
+    }
+}
+
+/// A share counted as waiting for its turn, until it is dropped, as it is
+/// when the wait ends or is cancelled.
+struct Waiting<'a> {
+    shared: &'a Shared,
+    number: u64,
+}
+
+impl<'a> Waiting<'a> {
+    fn begin(shared: &'a Shared, number: u64) -> Self {
         let mut bucket = lock(shared);
-        let now = Instant::now();
-        let taken = taken_by(bytes, bucket.bytes_a_second);
-        bucket.free_at = bucket.free_at.max(now) + taken;
+        let sent = bucket.sent_by(number).max(bucket.least);
+        bucket.sent.insert(number, sent);
+        bucket.waiting.insert(number);
+        Self { shared, number }
+    }
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        lock(self.shared).waiting.remove(&self.number);
+        self.shared.turned.notify_waiters();
     }
 }
 
@@ -112,8 +248,8 @@ fn taken_by(bytes: usize, bytes_a_second: u64) -> Duration {
 
 /// The bucket, whose every change is a whole assignment, so one a
 /// panicking holder left is still whole.
-fn lock(shared: &Mutex<Bucket>) -> std::sync::MutexGuard<'_, Bucket> {
-    shared.lock().unwrap_or_else(PoisonError::into_inner)
+fn lock(shared: &Shared) -> std::sync::MutexGuard<'_, Bucket> {
+    shared.bucket.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// One thing a link owes the other end in bulk.
@@ -124,6 +260,20 @@ pub(super) enum Owing {
     Message(String),
     /// A frame said already, such as a share, kept in order with the rest.
     Frame(Box<Frame>),
+}
+
+/// The bytes of a file's body `frame` holds, which a link counts against
+/// [`QUEUED_AT_MOST`].
+fn body_of(frame: &Frame) -> usize {
+    match frame {
+        Frame::Share(
+            Say::Piece { body, .. }
+            | Say::File {
+                body: Some(body), ..
+            },
+        ) => body.len(),
+        _ => 0,
+    }
 }
 
 /// What a link owes the other end in bulk, in the order it was owed.
@@ -142,12 +292,31 @@ pub(super) struct Owed {
     /// Whether this end's machine has handed over, said only once nothing
     /// is owed: the other end lets the machine go as it hears it.
     handing_over: bool,
+    /// The bytes of files' bodies owed.
+    bodies: usize,
+    /// The other end's asks for files, waiting to be answered until the
+    /// bodies owed fall below [`QUEUED_AT_MOST`], in the order asked.
+    asked: VecDeque<Say>,
 }
 
 impl Owed {
-    /// Whether nothing is owed.
+    /// Whether nothing is owed, nor any ask for a file waits.
     pub(super) fn is_empty(&self) -> bool {
-        self.owing.is_empty()
+        self.owing.is_empty() && self.asked.is_empty()
+    }
+
+    /// Keeps the other end's ask for a file, `say`, to answer in turn.
+    pub(super) fn ask(&mut self, say: Say) {
+        self.asked.push_back(say);
+    }
+
+    /// The first ask for a file waiting, while the bodies owed leave room
+    /// to answer it.
+    pub(super) fn answerable(&mut self) -> Option<Say> {
+        if self.bodies >= QUEUED_AT_MOST {
+            return None;
+        }
+        self.asked.pop_front()
     }
 
     /// Whether any frame is owed.
@@ -188,7 +357,7 @@ impl Owed {
     /// Whether the handover is owed and nothing else is, which it says
     /// once.
     pub(super) fn handover_due(&mut self) -> bool {
-        let due = self.handing_over && self.owing.is_empty();
+        let due = self.handing_over && self.is_empty();
         self.handing_over &= !due;
         due
     }
@@ -196,6 +365,7 @@ impl Owed {
     /// Owes `frame`, behind everything owed before it.
     pub(super) fn frame(&mut self, frame: Frame) {
         self.frames += 1;
+        self.bodies += body_of(&frame);
         self.owing.push_back(Owing::Frame(Box::new(frame)));
     }
 
@@ -206,7 +376,10 @@ impl Owed {
             Owing::Message(id) => {
                 self.messages.remove(id);
             }
-            Owing::Frame(_) => self.frames -= 1,
+            Owing::Frame(frame) => {
+                self.frames -= 1;
+                self.bodies -= body_of(frame);
+            }
         }
         Some(next)
     }
@@ -219,7 +392,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_pace_lets_a_burst_go_and_then_holds_to_its_rate() {
         // 8,000 bits a second is 1,000 bytes a second.
-        let pace = Pace::at_most(8_000);
+        let pace = Pace::at_most(8_000).share();
         let began = Instant::now();
         pace.ready().await;
         pace.spend(250);
@@ -237,11 +410,61 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_pace_of_nothing_holds_nothing_back() {
         let began = Instant::now();
-        for pace in [Pace::unpaced(), Pace::at_most(0)] {
+        for pace in [Pace::unpaced().share(), Pace::at_most(0).share()] {
             pace.spend(1 << 30);
             pace.ready().await;
         }
         assert_eq!(began.elapsed(), Duration::ZERO);
+    }
+
+    /// Sends `frames` frames of `bytes` each as `share` lets them, and
+    /// answers when the last went.
+    async fn sent_through(share: Share, frames: usize, bytes: usize) -> Instant {
+        for _ in 0..frames {
+            share.ready().await;
+            share.spend(bytes);
+        }
+        Instant::now()
+    }
+
+    // Round 1 of the pacing's review: links took a frame each from the
+    // pace however large, so one sending a file's pieces, or a week of
+    // long messages, left another owing a few short ones waiting about as
+    // long as itself.
+    #[tokio::test(start_paused = true)]
+    async fn links_take_turns_by_bytes_so_the_smaller_finishes_first() {
+        // 64,000 bits a second is 8,000 bytes a second.
+        let pace = Pace::at_most(64_000);
+        let began = Instant::now();
+        let large = tokio::spawn(sent_through(pace.share(), 10, 8_000));
+        let small = tokio::spawn(sent_through(pace.share(), 8, 1_000));
+        let small = small.await.expect("the small link sends") - began;
+        let large = large.await.expect("the large link sends") - began;
+        assert!(
+            small < Duration::from_secs(3),
+            "its 8,000 bytes go beside the large link's first two frames, not its eighth: {small:?}"
+        );
+        // The last frame goes once all before it, 80,000 bytes, have
+        // taken their ten seconds, less the burst.
+        assert_eq!(
+            large,
+            Duration::from_millis(9_750),
+            "the rate holds for both together"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_link_not_waiting_holds_no_other_back() {
+        let pace = Pace::at_most(64_000);
+        let _quiet = pace.share();
+        let busy = pace.share();
+        let began = Instant::now();
+        sent_through(busy, 3, 8_000).await;
+        assert_eq!(
+            began.elapsed(),
+            Duration::from_millis(1_750),
+            "a link that has sent nothing, but isn't waiting, takes no turn"
+        );
     }
 
     #[test]
@@ -281,5 +504,44 @@ mod tests {
         owed.next();
         assert!(owed.handover_due(), "once all have gone");
         assert!(!owed.handover_due(), "said once");
+    }
+
+    /// A file's piece holding `bytes` of body.
+    fn piece(bytes: usize) -> Frame {
+        Frame::Share(Say::Piece {
+            quest: "QEST-20261030-SKIFF1".to_owned(),
+            file: "README.md".to_owned(),
+            state: crate::share::settle::State::default(),
+            at: 0,
+            len: 1 << 30,
+            body: "a".repeat(bytes),
+            mode: None,
+        })
+    }
+
+    /// An ask for a file.
+    fn want(file: &str) -> Say {
+        Say::Want {
+            quest: "QEST-20261030-SKIFF1".to_owned(),
+            file: file.to_owned(),
+            at: Some(0),
+        }
+    }
+
+    // Round 1 of the pacing's review: what a link owed held every file's
+    // body it was asked for, with no bound, until each went at the pace.
+    #[test]
+    fn asks_for_files_wait_while_the_bodies_owed_fill_their_room() {
+        let mut owed = Owed::default();
+        owed.ask(want("one"));
+        assert_eq!(owed.answerable(), Some(want("one")), "room for its body");
+        owed.frame(piece(QUEUED_AT_MOST));
+        owed.ask(want("two"));
+        assert_eq!(owed.answerable(), None, "no room while a body fills it");
+        assert!(!owed.is_empty(), "the ask is owed");
+        owed.handing_over = true;
+        owed.next();
+        assert!(!owed.handover_due(), "and holds a handover back");
+        assert_eq!(owed.answerable(), Some(want("two")), "until it has gone");
     }
 }
