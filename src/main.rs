@@ -832,6 +832,11 @@ struct Node {
     /// file could be rewritten or fail to be read.
     #[arg(long)]
     unattended: bool,
+    /// Bring back nothing as the node starts: by default it brings back
+    /// each session held here whose holder died and that didn't end of
+    /// itself, as PROTOCOL.md says (A Held Session).
+    #[arg(long)]
+    brings_back_nothing: bool,
     /// The person's table of which receptors' climbs the node says on
     /// their networks, as a file only root or the Nix store holds; one
     /// any other account could write is refused. Unnamed, or refused,
@@ -2301,6 +2306,7 @@ fn run_node(node: Node, realm: String, named: Option<&Path>) -> io::Result<()> {
         lend: node.lend,
         worker: worker_given(node.worker_socket, node.worker_uid),
         gates: gates_given(node.answers_with, node.answers_for)?,
+        brings_back: !node.brings_back_nothing,
     };
     tell!(
         "mycelium: {}",

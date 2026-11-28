@@ -414,6 +414,38 @@ pub fn held(dir: &Path) -> Vec<Held> {
     all
 }
 
+/// Every record in `dir` whose holder no longer runs, oldest first: what
+/// a holder that died left, since one that ends takes its record with it.
+/// A node brings these back as it starts (A Held Session, PROTOCOL.md).
+#[must_use]
+pub fn left(dir: &Path) -> Vec<Held> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut all: Vec<Held> = entries
+        .filter_map(Result::ok)
+        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
+        .filter_map(|entry| serde_json::from_slice::<Held>(&fs::read(entry.path()).ok()?).ok())
+        .filter(|one| !runs(one.holder))
+        .collect();
+    all.sort_by(|a, b| a.since.cmp(&b.since));
+    all
+}
+
+/// Takes away the record and socket a holder that no longer runs left as
+/// `id` in `dir`, so nothing brings its session back again.
+///
+/// # Errors
+///
+/// Where the record can't be taken away; a socket already gone is none.
+pub fn forget(dir: &Path, id: &str) -> io::Result<()> {
+    fs::remove_file(dir.join(format!("{id}.json")))?;
+    match fs::remove_file(socket(dir, id)) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
 /// How many sessions held in `dir` run now, parked ones aside: what a
 /// machine's most counts of them ([`crate::facts::Machine::holds`]).
 #[must_use]

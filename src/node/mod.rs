@@ -65,6 +65,7 @@ use turns::{Asked, Turns};
 mod arrival;
 mod asker;
 pub use asker::Processes;
+mod brought;
 mod cell;
 #[cfg(target_os = "linux")]
 mod viewed;
@@ -1226,6 +1227,9 @@ pub struct Given {
     /// The gates this machine answers for the workers it names, the one
     /// start a worker may ask of it, if it answers any (`gate`).
     pub gates: Option<Arc<crate::gate::Gates>>,
+    /// Whether it brings back, as it starts, what its machine held when
+    /// its holders died ([`brought`]); `--brings-back-nothing` says not.
+    pub brings_back: bool,
 }
 
 /// How long a machine made has to link: a provider's machine is ready in
@@ -1441,6 +1445,9 @@ where
     // taken once they are read, so none lists a part of them, or misses
     // one the read held without telling.
     shared.read_sessions();
+    // What its machine held when its holders died comes back apart from
+    // the loop, once its links have had time to say what stands elsewhere.
+    let bringing_back = tokio::spawn(shared.clone().bring_back_after_settling(began));
     let mut unread = shared.read_messages_apart();
     let mut links = JoinSet::new();
     let mut found = discovery.found();
@@ -1530,6 +1537,7 @@ where
     // for them.
     let stopping = std::time::Instant::now();
     seeing_fences.abort();
+    bringing_back.abort();
     signalling.abort();
     feeding.abort();
     // Neither the easing nor the keeping of receptors outlives the node.
@@ -2472,6 +2480,8 @@ struct Shared<S> {
     /// Whether it starts an agent's held session through its fence's
     /// launcher, as it says it does.
     fences_held: bool,
+    /// Whether it brings back what its machine held as it starts.
+    brings_back: bool,
     /// The links this node asks other machines' starts through.
     asks: Asks,
     inner: Arc<Mutex<Inner>>,
@@ -2666,6 +2676,7 @@ impl<S: Clone> Clone for Shared<S> {
             updater: self.updater.clone(),
             starter: self.starter.clone(),
             fences_held: self.fences_held,
+            brings_back: self.brings_back,
             asks: self.asks.clone(),
             inner: self.inner.clone(),
             said: self.said.clone(),
@@ -4075,6 +4086,7 @@ impl<S: Store> Shared<S> {
             // Bound and served by `run` alone.
             worker: _,
             gates,
+            brings_back,
         } = given;
         let lender = lend.map(|file| {
             Arc::new(crate::lend::lender::Lender::from_file(
@@ -4142,6 +4154,7 @@ impl<S: Store> Shared<S> {
             realm: hello.realm,
             starter: starter.map(Arc::new),
             fences_held,
+            brings_back,
             asks: Asks::default(),
             said,
             flows: Arc::new(flows),
@@ -11687,6 +11700,8 @@ mod tests {
             lend: None,
             worker: None,
             gates: None,
+            // Nothing held here comes back unless a test says it.
+            brings_back: false,
         }
     }
 
@@ -12040,6 +12055,7 @@ mod tests {
             lend: None,
             worker: None,
             gates: None,
+            brings_back: false,
         }
     }
 
@@ -31066,5 +31082,151 @@ esac
         );
         let served = serde_json::to_string(&records).expect("json");
         assert!(!served.contains(EVENT), "never what: {served}");
+    }
+
+    /// Skiff's node, which brings back what it held, holding in
+    /// `dir/held` the record a holder that died left as `skiff1`: session
+    /// `s-skiff`, run in `dir`, its presence last written at 09:00 on 27
+    /// November 2026, and seen strict.
+    fn left_by_a_dead_holder(dir: &Path, store: &Memory) -> Shared<Memory> {
+        let processes = Processes::Folder("/nowhere/proc".into());
+        let mut shared = holding_skiff(dir, store.clone(), None, processes);
+        runs_commands(&mut shared, dir);
+        shared.brings_back = true;
+        shared.held = dir.join("held");
+        fs::create_dir_all(&shared.held).expect("its folder is made");
+        let fences = dir.join("fences.json");
+        fs::write(&fences, r#"{"s-skiff": "strict"}"#).expect("what was seen is kept");
+        shared.fences = Arc::new(fences::Seen::at(fences));
+        let record = hold::Held {
+            id: "skiff1".to_owned(),
+            command: ["pi", "--session", "s-skiff"].map(str::to_owned).to_vec(),
+            folder: dir.to_owned(),
+            holder: u32::MAX,
+            pid: 41,
+            parked: false,
+            since: "2026-11-27T09:00:00Z".to_owned(),
+            windows: Vec::new(),
+        };
+        fs::write(
+            shared.held.join("skiff1.json"),
+            serde_json::to_vec(&record).expect("it is JSON"),
+        )
+        .expect("the record is left");
+        store.start_here(
+            "s-skiff",
+            json!({
+                "session": "s-skiff",
+                "addresses": ["SAK9FZ"],
+                "at": "2026-11-27T09:00:00Z",
+                "owner": {"pid": 41},
+                "cwd": dir,
+            }),
+            false,
+        );
+        shared
+    }
+
+    /// 09:30 on 27 November 2026, when the node in these tests began.
+    fn began_at_half_past() -> i64 {
+        "2026-11-27T09:30:00Z"
+            .parse::<jiff::Timestamp>()
+            .expect("an instant")
+            .as_millisecond()
+    }
+
+    // KP0L6A, Sat 28 Nov: a node brings back what it held. A session whose
+    // holder died and that didn't end of itself comes back in its folder,
+    // in the strictest fence it was seen in, and only once.
+    #[tokio::test]
+    async fn a_dead_holders_session_is_brought_back_held_once_in_its_folder_and_fence() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let shared = left_by_a_dead_holder(dir.path(), &Memory::default());
+        shared.bring_back_held(began_at_half_past()).await;
+        let given = dir.path().join("given");
+        let words = fs::read_to_string(&given).expect("the holder was given its words");
+        let lines: Vec<&str> = words.lines().collect();
+        assert!(
+            lines.windows(3).any(|three| three == ["pi", "--session", "s-skiff"]),
+            "pi resumes its session: {words}"
+        );
+        assert!(
+            words.contains(&dir.path().display().to_string()),
+            "in its folder: {words}"
+        );
+        assert!(
+            words.contains("PI_SANDBOX=strict") || words.contains("FENCED=strict"),
+            "no looser than it was seen: {words}"
+        );
+        assert!(
+            !shared.held.join("skiff1.json").exists(),
+            "its record is taken away once it is brought back"
+        );
+        fs::remove_file(&given).expect("its words are cleared");
+        shared.bring_back_held(began_at_half_past()).await;
+        assert!(!given.exists(), "a second start brings nothing back twice");
+    }
+
+    #[tokio::test]
+    async fn a_session_ended_held_live_or_standing_elsewhere_is_not_brought_back_held() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let store = Memory::default();
+        let shared = left_by_a_dead_holder(dir.path(), &store);
+        let record = shared.held.join("skiff1.json");
+        let left = fs::read(&record).expect("the record is left");
+        let mut live: hold::Held = serde_json::from_slice(&left).expect("a record");
+        live.holder = std::process::id();
+        fs::write(&record, serde_json::to_vec(&live).expect("it is JSON"))
+            .expect("its holder lives");
+        shared.bring_back_held(began_at_half_past()).await;
+        let given = dir.path().join("given");
+        assert!(!given.exists(), "a live holder's session isn't brought back");
+        fs::remove_file(&record).expect("it ends of itself");
+        shared.bring_back_held(began_at_half_past()).await;
+        assert!(!given.exists(), "nor one that ended of itself");
+        fs::write(&record, &left).expect("its holder died");
+        store.start_here(
+            "s-skiff",
+            json!({
+                "session": "s-skiff",
+                "addresses": ["SAK9FZ"],
+                "at": "2026-11-27T09:00:00Z",
+                "owner": {"pid": 41},
+            }),
+            true,
+        );
+        shared.bring_back_held(began_at_half_past()).await;
+        assert!(!given.exists(), "nor one that stands");
+        assert!(record.exists(), "whose record is left where it lies");
+    }
+
+    #[tokio::test]
+    async fn a_session_back_on_its_own_past_the_ceiling_or_told_not_isnt_brought_back_held() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let mut shared = left_by_a_dead_holder(dir.path(), &Memory::default());
+        let given = dir.path().join("given");
+        let before = began_at_half_past() - 3_600_000;
+        shared.bring_back_held(before).await;
+        assert!(
+            !given.exists(),
+            "one whose presence was written since the node began came back on its own"
+        );
+        shared.brings_back = false;
+        shared.bring_back_held(began_at_half_past()).await;
+        assert!(!given.exists(), "--brings-back-nothing brings nothing back");
+        shared.brings_back = true;
+        let mut said = crate::declared::read(&shared.declared).expect("it declares");
+        said.sessions_at_most = Some(0);
+        fs::write(
+            &shared.declared,
+            serde_json::to_vec(&said).expect("it is JSON"),
+        )
+        .expect("this machine's declaration is written");
+        shared.bring_back_held(began_at_half_past()).await;
+        assert!(!given.exists(), "past the machine's ceiling it is left");
+        assert!(
+            shared.held.join("skiff1.json").exists(),
+            "for a later start to bring back"
+        );
     }
 }
