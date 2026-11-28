@@ -552,6 +552,7 @@ mod tests {
             len: 1 << 30,
             body: "a".repeat(bytes),
             mode: None,
+            packed: None,
         })
     }
 
