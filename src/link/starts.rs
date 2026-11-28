@@ -93,6 +93,9 @@ pub struct Starting {
     /// start a worker may ask of it; none for a machine answering none,
     /// which refuses every worker's start.
     pub gates: Option<Arc<crate::gate::Gates>>,
+    /// The pace every link of this machine's node sends in bulk at, shared
+    /// by them all ([`super::pace`]).
+    pub pace: super::pace::Pace,
 }
 
 /// How a link carries what this machine's node asks of the other machine.
@@ -504,8 +507,10 @@ pub(super) enum RunSaid {
     Taken(u64),
     /// A run asked of the other machine has been let go.
     Unrun(u64),
-    /// What this machine's lender answers a lend the other end asked.
-    Lent(u64, Lent),
+    /// What this machine's lender answers a lend the other end asked,
+    /// and for the piece that ends it, what is told once the loop has
+    /// written it to the other end.
+    Lent(u64, Lent, Option<oneshot::Sender<()>>),
     /// A lend asked of the other machine has been let go.
     Unlend(u64),
 }
