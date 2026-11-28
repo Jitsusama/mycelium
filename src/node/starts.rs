@@ -337,6 +337,25 @@ pub fn reopens(command: &[String]) -> Option<&str> {
         .then_some(session.as_str())
 }
 
+/// When the limits refusing a start would let it, in milliseconds since
+/// the epoch, and which of them refuses it.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Room {
+    at: i64,
+    /// Whether it is the node's limit that refuses it rather than its
+    /// cell's own.
+    nodes: bool,
+}
+
+impl Room {
+    /// The room a refused start's cell keeps its place in the line for:
+    /// the node's alone, since a cell's own room is its own whoever asks
+    /// first, so a refusal for it keeps no place.
+    fn kept(self) -> Option<i64> {
+        self.nodes.then_some(self.at)
+    }
+}
+
 /// A start let go ahead, held as counted till it is kept.
 #[derive(Debug)]
 #[must_use = "a start let go ahead is kept once it ends"]
@@ -551,7 +570,7 @@ impl Starts {
     pub fn admit(&self, asked: Kept) -> Result<Admitted, String> {
         let mut asked = bounded(asked);
         self.in_turn(&mut asked, None)
-            .map_err(|(why, room)| self.refused(asked, None, why, room))
+            .map_err(|(why, room)| self.refused(asked, None, why, room.and_then(Room::kept)))
     }
 
     /// Which of `asked` would be refused first as [`Self::admit`] judges
@@ -572,8 +591,8 @@ impl Starts {
             let refused = Self::coming_back(&book, &one).or_else(|| {
                 Self::once_an_hour(&book, &mut one);
                 match self.refusal(&book, &one, said_at, None)? {
-                    (_, Some(room)) if room <= one.at + waits => {
-                        one.at = room;
+                    (_, Some(room)) if room.at <= one.at + waits => {
+                        one.at = room.at;
                         None
                     }
                     (why, _) => Some(why),
@@ -650,6 +669,7 @@ impl Starts {
         Self::once_an_hour(&book, &mut asked);
         self.refusal(&book, &asked, asked.at, None)
             .and_then(|(_, room)| room)
+            .map(|room| room.at)
     }
 
     /// Counts `asked` after all where it brings back a session the book
@@ -704,7 +724,7 @@ impl Starts {
         asked: &Kept,
         said_at: i64,
         ticket: Option<u64>,
-    ) -> Option<(String, Option<i64>)> {
+    ) -> Option<(String, Option<Room>)> {
         if !matches!(asked.by, By::Agent(_)) {
             return None;
         }
@@ -730,13 +750,13 @@ impl Starts {
             return None;
         }
         let (why, room) = Self::past_limits(book, asked, ticket)?;
-        Some((paced(&why, room, said_at), Some(room)))
+        Some((paced(&why, room.at, said_at), Some(room)))
     }
 
     /// Which limit `asked`, waiting in line as `ticket` if it does, would
     /// pass, said, and when it would no longer. Every start the line lets
     /// take the node's room before it counts as taken already.
-    fn past_limits(book: &Book, asked: &Kept, ticket: Option<u64>) -> Option<(String, i64)> {
+    fn past_limits(book: &Book, asked: &Kept, ticket: Option<u64>) -> Option<(String, Room)> {
         let since = asked.at - HOUR;
         let counted: Vec<&Kept> = book
             .kept
@@ -799,12 +819,14 @@ impl Starts {
             };
             (why, room)
         });
-        // The limit said is the one whose room comes last.
-        match (cell_limit, node_limit) {
-            (Some(cell), Some(node)) if node.1 > cell.1 => Some(node),
-            (Some(cell), _) => Some(cell),
-            (None, node) => node,
-        }
+        // The limit said is the one whose room comes last, the cell's
+        // where both come at once.
+        let (why, at, nodes) = match (cell_limit, node_limit) {
+            (Some(cell), Some(node)) if node.1 > cell.1 => (node.0, node.1, true),
+            (Some(cell), _) => (cell.0, cell.1, false),
+            (None, node) => node.map(|(why, at)| (why, at, true))?,
+        };
+        Some((why, Room { at, nodes }))
     }
 
     /// Keeps how `admitted` ended: where it started, or why it didn't, as

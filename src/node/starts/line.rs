@@ -20,7 +20,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use super::{Admitted, CELL_AN_HOUR, HOUR, Kept, NODE_AN_HOUR, PACED_FOR_AN_AGENT, Starts};
+use super::{Admitted, CELL_AN_HOUR, HOUR, Kept, NODE_AN_HOUR, PACED_FOR_AN_AGENT, Room, Starts};
 
 /// The most starts waiting in the line and places kept for refused ones,
 /// together: far more than the node's hour lets start, so only asks
@@ -33,6 +33,34 @@ const LINE_MOST: usize = 4 * NODE_AN_HOUR;
 /// a little late, short enough that one never asking again holds the room
 /// from others only a little while.
 const KEPT_FOR: i64 = 180_000;
+
+/// Why a start can't join the line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Full {
+    /// It holds [`LINE_MOST`] already.
+    Line,
+    /// Its cell has [`CELL_AN_HOUR`] starts waiting in it already, as many
+    /// as the cell starts in an hour, so one cell can't fill the line.
+    Cell,
+}
+
+impl Full {
+    /// Why a start of `cell` is refused for it.
+    fn why(self, cell: Option<&str>) -> String {
+        match self {
+            Self::Line => format!(
+                "{LINE_MOST} starts wait in this node's line for room or hold their place in \
+                 it, and it holds no more; ask again in a minute. {PACED_FOR_AN_AGENT}"
+            ),
+            Self::Cell => format!(
+                "{} has {CELL_AN_HOUR} starts waiting in this node's line for room, as many as \
+                 a cell starts in an hour, and it holds no more of the cell's; ask again in a \
+                 minute. {PACED_FOR_AN_AGENT}",
+                cell.unwrap_or("agents of no known cell")
+            ),
+        }
+    }
+}
 
 /// A start waiting in the line.
 #[derive(Debug, Clone)]
@@ -85,11 +113,14 @@ pub(super) struct Line {
 
 impl Line {
     /// Puts a start of `cell`, asked at `asked_at` and waiting till
-    /// `until`, at the end of the line, answering its ticket; none while
-    /// the line is full.
-    fn join(&mut self, cell: Option<String>, asked_at: i64, until: i64) -> Option<u64> {
+    /// `until`, at the end of the line, answering its ticket; or why it
+    /// is full.
+    fn join(&mut self, cell: Option<String>, asked_at: i64, until: i64) -> Result<u64, Full> {
         if self.waiting.len() + self.places.len() >= LINE_MOST {
-            return None;
+            return Err(Full::Line);
+        }
+        if self.waiting.iter().filter(|one| one.cell == cell).count() >= CELL_AN_HOUR {
+            return Err(Full::Cell);
         }
         let ticket = self.next;
         self.next += 1;
@@ -99,7 +130,7 @@ impl Line {
             asked_at,
             until,
         });
-        Some(ticket)
+        Ok(ticket)
     }
 
     /// Takes the start waiting as `ticket` out of the line.
@@ -108,12 +139,14 @@ impl Line {
     }
 
     /// Keeps a place for `cell`, one of whose starts was refused at `now`
-    /// and told of room at `room`, unless the cell keeps its number of
-    /// places already or the line is full.
+    /// and told of room at `room`, unless the cell keeps one already or
+    /// the line is full: one place a cell, so a cell asking again and again
+    /// holds no more of the node's room from the rest than one asking
+    /// once.
     fn keep_place(&mut self, cell: Option<String>, room: i64, now: i64) {
         self.places.retain(|one| one.to >= now);
-        let its = self.places.iter().filter(|one| one.cell == cell).count();
-        if its >= CELL_AN_HOUR || self.waiting.len() + self.places.len() >= LINE_MOST {
+        let kept = self.places.iter().any(|one| one.cell == cell);
+        if kept || self.waiting.len() + self.places.len() >= LINE_MOST {
             return;
         }
         let given = self.next;
@@ -302,29 +335,31 @@ impl Starts {
             };
             let waited = i64::try_from(began.elapsed().as_millis()).unwrap_or(i64::MAX);
             let left = waits.saturating_sub(waited);
-            let Some(room) = room.filter(|room| left > 0 && *room <= until) else {
+            let Some(room) = room.filter(|room| left > 0 && room.at <= until) else {
                 let ticket = waiting.ticket.take();
-                return Err(self.refused(asked, ticket, why, room));
+                return Err(self.refused(asked, ticket, why, room.and_then(Room::kept)));
             };
-            let wake = {
+            let joined = {
                 let mut book = self.lock();
-                if waiting.ticket.is_none() {
-                    waiting.ticket = book.line.join(asked.started_by.clone(), asked.at, until);
-                }
-                waiting.ticket.map(|_| {
-                    room.min(
+                let joined = match waiting.ticket {
+                    Some(ticket) => Ok(ticket),
+                    None => book.line.join(asked.started_by.clone(), asked.at, until),
+                };
+                joined.map(|ticket| {
+                    waiting.ticket = Some(ticket);
+                    room.at.min(
                         book.line
                             .lapses(asked.started_by.as_deref(), asked.at)
-                            .unwrap_or(room),
+                            .unwrap_or(room.at),
                     )
                 })
             };
-            let Some(wake) = wake else {
-                let why = format!(
-                    "{LINE_MOST} starts wait in this node's line for room or hold their place in \
-                     it, and it holds no more; ask again in a minute. {PACED_FOR_AN_AGENT}"
-                );
-                return Err(self.refused(asked, None, why, None));
+            let wake = match joined {
+                Ok(wake) => wake,
+                Err(full) => {
+                    let why = full.why(asked.started_by.as_deref());
+                    return Err(self.refused(asked, None, why, None));
+                }
             };
             let sleep = u64::try_from((wake - asked.at).clamp(0, left)).unwrap_or(0) + 1;
             tokio::select! {
@@ -344,7 +379,7 @@ impl Starts {
         &self,
         asked: &mut Kept,
         ticket: Option<u64>,
-    ) -> Result<Admitted, (String, Option<i64>)> {
+    ) -> Result<Admitted, (String, Option<Room>)> {
         let admitted = {
             let mut book = self.lock();
             let refused = Self::coming_back(&book, asked)
@@ -377,21 +412,21 @@ impl Starts {
 
     /// Keeps `asked` as refused for `why`, taking it out of the line as
     /// `ticket` if it waits there, and keeps its cell's place where it is
-    /// a start that counts refused for want of room till `room`; and
-    /// answers `why`.
+    /// a start that counts refused for want of the node's room till
+    /// `place`; and answers `why`.
     pub(super) fn refused(
         &self,
         mut asked: Kept,
         ticket: Option<u64>,
         why: String,
-        room: Option<i64>,
+        place: Option<i64>,
     ) -> String {
         {
             let mut book = self.lock();
             if let Some(ticket) = ticket {
                 book.line.leave(ticket);
             }
-            if let Some(room) = room.filter(|_| asked.counts()) {
+            if let Some(room) = place.filter(|_| asked.counts()) {
                 book.line
                     .keep_place(asked.started_by.clone(), room, asked.at);
             }
@@ -453,10 +488,16 @@ mod tests {
     /// the ones asking here: the first asked at `first`, the rest at
     /// `rest`, so room comes again an hour after each.
     fn filled(starts: &Starts, first: i64, rest: i64) -> Vec<Admitted> {
+        filled_with(starts, 1, first, rest)
+    }
+
+    /// Fills the node's hour as [`filled`] does, the first `early` of them
+    /// asked at `first`.
+    fn filled_with(starts: &Starts, early: usize, first: i64, rest: i64) -> Vec<Admitted> {
         (0..NODE_AN_HOUR)
             .map(|one| {
                 let cell = format!("CELL{:02}", one / CELL_AN_HOUR);
-                let at = if one == 0 { first } else { rest };
+                let at = if one < early { first } else { rest };
                 starts.admit(agent(&cell, at)).expect("within the hour")
             })
             .collect()
@@ -636,6 +677,94 @@ mod tests {
         );
         tokio::time::advance(Duration::from_millis(20)).await;
         assert_eq!(let_go(&mut asking).await, "SKIFFS");
+    }
+
+    // Review round 1 (F2, F20, F24): each refusal kept its cell another
+    // place, so one cell asking again and again held room from the rest.
+    #[test]
+    fn a_cell_refused_again_and_again_keeps_one_place() {
+        let (_dir, starts) = book();
+        let _going = filled_with(&starts, 2, NOW + 1_000 - HOUR, NOW);
+        for at in [NOW, NOW + 1, NOW + 2] {
+            starts
+                .admit(agent("OSPREY", at))
+                .expect_err("the node's hour is full");
+        }
+        // Two rooms free, and OSPREY's one place holds only one of them.
+        let _skiffs = starts
+            .admit(agent("SKIFFS", NOW + 2_000))
+            .expect("the other room");
+    }
+
+    // Review round 1 (F11): a start refused for its own cell's limit kept
+    // a place too, holding the node's room from the rest for a cell that
+    // was past its own number.
+    #[test]
+    fn a_start_refused_for_its_cells_own_limit_keeps_no_place() {
+        let (_dir, starts) = book();
+        let _osprey: Vec<Admitted> = (0..CELL_AN_HOUR)
+            .map(|one| {
+                let at = if one == 0 { NOW + 1_000 - HOUR } else { NOW };
+                starts.admit(agent("OSPREY", at)).expect("within its hour")
+            })
+            .collect();
+        let _rest: Vec<Admitted> = (CELL_AN_HOUR..NODE_AN_HOUR)
+            .map(|one| {
+                let cell = format!("CELL{:02}", one / CELL_AN_HOUR);
+                starts.admit(agent(&cell, NOW)).expect("within the hour")
+            })
+            .collect();
+        let refused = starts
+            .admit(agent("OSPREY", NOW))
+            .expect_err("its cell's hour is full");
+        assert!(refused.contains("OSPREY started 8 sessions"), "{refused}");
+        let _skiffs = starts
+            .admit(agent("SKIFFS", NOW + 2_000))
+            .expect("OSPREY kept no place");
+    }
+
+    // Review round 1 (F25, F12): one cell could fill the line, and no
+    // test filled it.
+    #[tokio::test(start_paused = true)]
+    async fn a_cell_waits_in_the_line_no_more_than_it_starts_in_an_hour() {
+        let (_dir, starts) = book();
+        let _going = filled(&starts, NOW + 30_000 - HOUR, NOW + 30_000 - HOUR);
+        let mut asking = Vec::new();
+        for _ in 0..CELL_AN_HOUR {
+            asking.push(waits(&starts, agent("OSPREY", NOW)).await);
+        }
+        let refused = starts
+            .admitted_in_turn(agent("OSPREY", NOW), WAITS, || NOW)
+            .await
+            .expect_err("its cell waits its most");
+        assert!(refused.contains("OSPREY has 8 starts waiting"), "{refused}");
+        assert_eq!(waiting(&starts), CELL_AN_HOUR, "it never joined");
+        let _skiffs = waits(&starts, agent("SKIFFS", NOW)).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_start_past_the_lines_most_is_refused_at_once_and_keeps_no_place() {
+        let (_dir, starts) = book();
+        let _going = filled(&starts, NOW + 30_000 - HOUR, NOW + 30_000 - HOUR);
+        // Only a minute's room is waited for, so it is places, one a cell,
+        // that fill the line.
+        for one in 0..LINE_MOST {
+            starts
+                .admit(agent(&format!("WREN{one:03}"), NOW))
+                .expect_err("the node's hour is full");
+        }
+        assert_eq!(starts.lock().line.places.len(), LINE_MOST);
+        let refused = starts
+            .admitted_in_turn(agent("OSPREY", NOW), WAITS, || NOW)
+            .await
+            .expect_err("the line is full");
+        assert!(refused.contains("256 starts wait"), "{refused}");
+        assert_eq!(waiting(&starts), 0, "it never joined");
+        assert_eq!(
+            starts.lock().line.places.len(),
+            LINE_MOST,
+            "nor kept a place"
+        );
     }
 
     #[test]
