@@ -20,7 +20,8 @@ use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{UnixListener, UnixStream};
 
 use super::{
-    Shared, Socket, WATCH_PATIENCE, in_use, no_socket, staged, sweep_staged, take_over, write,
+    Processes, Shared, Socket, WATCH_PATIENCE, in_use, no_socket, staged, sweep_staged, take_over,
+    write,
 };
 use crate::forage;
 use crate::group::{Group, Pattern};
@@ -140,6 +141,18 @@ enum Asked {
         /// The message.
         message: Value,
     },
+    /// An end of the hold `held`, on the connection that holds its
+    /// presence, when the session asking runs in it.
+    End {
+        /// The hold to end, which the session runs in.
+        held: String,
+    },
+    /// An end of whichever hold the asking process runs in, as the
+    /// kernel names it, naming none: a fenced session isn't told its
+    /// hold's id, and nothing an asker says could prove it anyway. It may
+    /// be a connection's first and only ask, so a command a session runs
+    /// ends the hold it runs in though it holds no presence.
+    EndOwn {},
     /// The messages within its reach, on a connection of its own.
     Watch {
         /// The session, present through this process, whose reach it is.
@@ -165,6 +178,9 @@ enum Said {
     Sent(Value),
     /// Its watch has begun.
     Watching,
+    /// The hold it runs in is ending, as it asked: its program is told
+    /// to end next.
+    Ending,
 }
 
 /// The node's answer to one ask.
@@ -304,6 +320,7 @@ pub(super) async fn serve<S: Store>(
                 shared: &shared,
                 holdings: &holdings,
                 id: holdings.open(pid),
+                pid,
             };
             present.keep(presence, lines, writing).await;
         }
@@ -333,7 +350,16 @@ pub(super) async fn serve<S: Store>(
             });
             watch.keep(&shared, &holdings, recent, lines, writing).await;
         }
-        Ok(Asked::Send { .. }) => {
+        Ok(Asked::EndOwn {}) => {
+            let its = own::hold_of(&shared.held, pid, &shared.processes);
+            let reply = its.as_ref().map(|_| Said::Ending).map_err(Clone::clone);
+            if write(&mut writing, &reply).await.is_ok()
+                && let Ok(held) = its
+            {
+                own::end(&shared.held, held).await;
+            }
+        }
+        Ok(Asked::Send { .. } | Asked::End { .. }) => {
             let refused: Reply = Err("a connection opens with a presence or a watch".to_owned());
             let _ = write(&mut writing, &refused).await;
         }
@@ -349,6 +375,8 @@ struct Present<'a, S: Store> {
     shared: &'a Shared<S>,
     holdings: &'a Holdings,
     id: u64,
+    /// The process the kernel names at the connection's other end.
+    pid: i32,
 }
 
 impl<S: Store> Present<'_, S> {
@@ -365,15 +393,37 @@ impl<S: Store> Present<'_, S> {
         let held = first.is_ok();
         if write(&mut writing, &first).await.is_ok() && held {
             while let Ok(Some(line)) = lines.next_line().await {
+                let mut ending = None;
                 let reply = match serde_json::from_str::<Asked>(&line) {
                     Ok(Asked::Presence { presence }) => self.be(presence),
                     Ok(Asked::Send { message }) => self.send(&message),
+                    Ok(Asked::End { held }) => {
+                        let owned = self.own_hold(&held);
+                        if owned.is_ok() {
+                            ending = Some(held);
+                        }
+                        owned.map(|()| Said::Ending)
+                    }
+                    Ok(Asked::EndOwn {}) => {
+                        let its = own::hold_of(&self.shared.held, self.pid, &self.shared.processes);
+                        its.map(|held| {
+                            ending = Some(held);
+                            Said::Ending
+                        })
+                    }
                     Ok(Asked::Watch { .. }) => {
                         Err("a watch is asked on a connection of its own".to_owned())
                     }
                     Err(error) => Err(format!("not an ask of the worker socket: {error}")),
                 };
-                if write(&mut writing, &reply).await.is_err() {
+                // The end is answered before it begins, since the session
+                // asking is told to end with its program, and may hear
+                // nothing after.
+                let answered = write(&mut writing, &reply).await.is_ok();
+                if let Some(held) = ending {
+                    own::end(&self.shared.held, held).await;
+                }
+                if !answered {
                     break;
                 }
             }
@@ -415,15 +465,21 @@ impl<S: Store> Present<'_, S> {
         }
         let mut body = presence;
         if let Some(fields) = body.as_object_mut() {
-            // What only the node, or a link, says of a presence.
+            // What only the node, or a link, says of a presence. Its wake
+            // names its hold, so a session's own word for it could claim
+            // another's hold and that hold's starter.
             for kept in [
                 "owner",
                 "machine",
                 "unreachableSince",
                 "heldAs",
                 "startedByAs",
+                "wake",
             ] {
                 fields.remove(kept);
+            }
+            if let Some(wake) = own::wake_of(&self.shared.held, self.pid, &self.shared.processes) {
+                fields.insert("wake".to_owned(), Value::String(wake));
             }
         }
         let session = holding.session.clone();
@@ -442,6 +498,20 @@ impl<S: Store> Present<'_, S> {
             );
         }
         Ok(Said::Present)
+    }
+
+    /// Refuses an end of `held` unless this connection holds a presence
+    /// and its process runs in that hold's program here, so a worker's
+    /// session ends only the hold it runs in, never another's: what its
+    /// presence says proves nothing, since the session writes it.
+    fn own_hold(&self, held: &str) -> Result<(), String> {
+        let holding = self
+            .holdings
+            .of(self.id)
+            .ok_or_else(|| "no presence is held on this connection".to_owned())?;
+        let holds = crate::hold::held(&self.shared.held);
+        super::runs_in(&holds, held, self.pid, &self.shared.processes)
+            .map_err(|why| format!("{} can't end {held}: {why}", holding.session))
     }
 
     /// Keeps `message`, sent by the session this connection holds, as the
@@ -719,6 +789,8 @@ impl Watch {
         (time(&message.id), message.id.as_str()) > (time(since), since.as_str())
     }
 }
+
+mod own;
 
 #[cfg(test)]
 mod tests;

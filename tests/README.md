@@ -19,6 +19,15 @@ The rest of the tests sit beside the code they prove, in `src/`.
   is gone, and joining it once it's back
 - `held.rs`: a holder told to end as its scope's stop tells it, with a
   window joined, ending as its program does
+- `hubs.rs`: the node's hub records made for `realm/`'s ten thousand
+  cells within 18.56 MB, their holders read within 18.38 MB, in time
+  that grows with them, and for ten thousand cells each saying 24
+  subjects of 120 characters outside ASCII, by addresses of 32
+  characters, made within 612 MB and read within 152 MB, so a copy of
+  each subject kept beside the records, or of each presence's subjects
+  kept while the holders are read, fails them
+- `judged.rs`: a plain run's path judged by `mycelium kept-path`, its
+  words read as the run's shell gives them, an empty `HOME` among them
 - `made.rs`: a machine made for a start from a provider's offer, linked,
   started on and let go at its time or once it hands over, each node and
   link a process of its own; nothing of the asker's environment, or its
@@ -32,12 +41,15 @@ The rest of the tests sit beside the code they prove, in `src/`.
   built for ten thousand cells within 30 MB, each cell holding two
   trees, in time that grows with the cells, the memory counted by
   an allocator of its own, which only a program of its own may hold
+- `piped.rs`: a machine's page drawn into a pipe against a node of its
+  own, saying when it was measured with its day, date and zone
 - `process/`: the `mycelium` command with its folders under a test's own
   home, and the wait for a path it makes, that `declared.rs`,
-  `named.rs`, `stopped.rs` and `unanswered.rs` share
-- `realm/`: the realm of ten thousand cells both are built for, and the
+  `named.rs`, `piped.rs`, `stopped.rs` and `unanswered.rs` share
+- `realm/`: the realm of ten thousand cells these are built for, and the
   bar they are held to, with the counting allocator and thread time
-  (`counting.rs`) that `ties.rs`, `forages.rs` and `murmurs.rs` share
+  (`counting.rs`) that `ties.rs`, `forages.rs`, `murmurs.rs` and
+  `hubs.rs` share
 - `rejoined.rs`: a window's join of a session on another machine, run
   again each time SSH drops after saying it reconnects, ending as the
   join there ends, once the node says the session has, or on Ctrl+C
@@ -59,6 +71,13 @@ The rest of the tests sit beside the code they prove, in `src/`.
 - `stopped.rs`: a node told to stop while a client watches it, letting
   go, taking its socket away and ending well
 - `unanswered.rs`: what waits on the mesh into a pipe, text for a person
-  with nothing cut, and as JSON lines with `-o json` or `--json`
+  with nothing cut and each time stamped with its date and zone, and as
+  JSON lines with `-o json` or `--json`
 - `unread.rs`: a command's failure said to a pipe nobody reads any more
   ending as a failure, not a panic
+- `woven.rs`: ten thousand cells' ties, about eight a cell, woven into
+  networks within 5 s at their fastest and within forty times a
+  thousand cells' time, each network two cells or more and holding at
+  most eight of the realm's streams of work
+- `zone/`: the zone `piped.rs` and `unanswered.rs` draw their stamped
+  times in, a POSIX rule needing no zone database

@@ -12,9 +12,10 @@ use serde_json::{Value, json};
 
 use serde::Deserialize as _;
 
+use super::woven::{self, Woven};
 use super::{
     ASKED_MOST, Builds, Cell, EventLine, Is, MACHINES, Mycelium, Network, Places, Shape, Share,
-    Tree, Usage, kept,
+    Subjects, Tree, Usage, kept,
 };
 use crate::receptor::{self, Counts, Source};
 use crate::swarm::{self, Standing};
@@ -96,6 +97,80 @@ impl Mycelium {
             machines.builders = cells.iter().map(|cell| cell.name.clone()).collect();
         }
         self.cells.extend(cells);
+        self.places = Places::of(&self.networks, &self.cells);
+        self
+    }
+
+    /// The same mycelium with a network of ties for each of `woven` that
+    /// two of its cells are in, each named `ties.<name>` and titled by the
+    /// project, else the repository, holding most of its cells, and its
+    /// cells told they are in it. A network of ties is who works with whom
+    /// now, so it holds sessions only, each once, and its cells stay in
+    /// the order the weaving put them, the most strongly tied first; its
+    /// bridges are those among them. One whose name another network
+    /// already has is left out, so a name always says one network.
+    #[must_use]
+    pub fn with_ties(mut self, woven: &[Woven]) -> Self {
+        // By name in upper case, as ties name their cells.
+        let sessions: HashMap<String, &Cell> = self
+            .cells
+            .iter()
+            .filter(|cell| cell.is == Is::Session)
+            .map(|cell| (cell.name.to_ascii_uppercase(), cell))
+            .collect();
+        let mut named: BTreeSet<String> = self
+            .networks
+            .iter()
+            .map(|network| network.name.clone())
+            .collect();
+        let mut tied: Vec<Network> = woven
+            .iter()
+            .filter_map(|network| {
+                let mut seen = BTreeSet::new();
+                let cells: Vec<&Cell> = network
+                    .cells
+                    .iter()
+                    .filter_map(|name| sessions.get(&name.to_ascii_uppercase()).copied())
+                    .filter(|cell| seen.insert(cell.name.as_str()))
+                    .collect();
+                let bridging: BTreeSet<&str> = network
+                    .bridges
+                    .iter()
+                    .filter_map(|bridge| sessions.get(&bridge.to_ascii_uppercase()))
+                    .map(|cell| cell.name.as_str())
+                    .collect();
+                let name = format!("ties.{}", network.name);
+                (cells.len() >= 2 && named.insert(name.clone())).then(|| Network {
+                    title: shared_title(&self.networks, &cells),
+                    bridges: cells
+                        .iter()
+                        .filter(|cell| bridging.contains(cell.name.as_str()))
+                        .map(|cell| cell.name.clone())
+                        .collect(),
+                    ..network_of(&name, Shape::Ties, &cells)
+                })
+            })
+            .collect();
+        if tied.is_empty() {
+            return self;
+        }
+        let mut tied_in: HashMap<&str, &str> = HashMap::new();
+        for network in &tied {
+            for cell in &network.cells {
+                tied_in.insert(cell, &network.name);
+            }
+        }
+        let tied_in: HashMap<String, String> = tied_in
+            .into_iter()
+            .map(|(cell, network)| (cell.to_owned(), network.to_owned()))
+            .collect();
+        for cell in &mut self.cells {
+            if let Some(network) = tied_in.get(&cell.name) {
+                cell.networks.push(network.clone());
+            }
+        }
+        tied.append(&mut self.networks);
+        self.networks = ordered(tied);
         self.places = Places::of(&self.networks, &self.cells);
         self
     }
@@ -230,7 +305,7 @@ fn bare(name: String, is: Is) -> Cell {
         asks: None,
         asked: None,
         repo: None,
-        subjects: Vec::new(),
+        subjects: Subjects::default(),
         usage: Usage::default(),
         leads: Vec::new(),
         machine: None,
@@ -293,43 +368,51 @@ pub fn read(socket: &Path, realm: &str, within: Duration) -> io::Result<Mycelium
     // Teams, machines and receptors are few, but sessions are thousands,
     // so each is made its cell as it is read rather than all held first.
     let (mut teams, mut sessions, mut machines) = (Vec::new(), Sessions::default(), Vec::new());
-    let (mut receptors, mut builders) = (Vec::new(), Vec::new());
-    let answers = kept::answered(reading, FORMED_ASKED, |id, record| match id {
+    let (mut receptors, mut builders, mut tied) = (Vec::new(), Vec::new(), Vec::new());
+    let answers = kept::answered(reading, WOVEN_ASKED, KEEPING, |id, record| match id {
         1 => teams.push(record),
         2 => sessions.add(&record),
         3 => machines.push(record),
         RECEPTORS_ASKED => receptors.push(record),
         BUILDERS_ASKED => builders.push(record),
+        WOVEN_ASKED => tied.extend(woven::read(&record)),
         _ => {
             if let Some(name) = record["name"].as_str() {
                 sessions.formed.insert(name.to_owned());
             }
         }
     })?;
-    // A node too old to hold receptors, know builders or keep the networks
-    // formed refuses their asks, and is read for the rest; its mycelium
-    // senses nothing outside, is drawn without builders, and shows a tree
-    // only while two cells hold it.
+    // A node too old to hold receptors, know builders, keep the networks
+    // formed or weave its ties refuses their asks, and is read for the
+    // rest; its mycelium senses nothing outside, is drawn without
+    // builders, shows a tree only while two cells hold it, and holds no
+    // network of ties.
+    let optional = [RECEPTORS_ASKED, BUILDERS_ASKED, FORMED_ASKED, WOVEN_ASKED];
     if let Some(why) = answers
         .iter()
-        .filter(|(id, _)| ![RECEPTORS_ASKED, BUILDERS_ASKED, FORMED_ASKED].contains(*id))
+        .filter(|(id, _)| !optional.contains(*id))
         .find_map(|(_, answer)| answer["error"]["message"].as_str())
     {
         return Err(io::Error::other(format!(
             "the node can't say its networks ({why}); it may need updating"
         )));
     }
-    Ok(Mycelium::whole(
-        realm, &teams, sessions, &machines, &receptors, &builders,
-    ))
+    Ok(Mycelium::whole(realm, &teams, sessions, &machines, &receptors, &builders).with_ties(&tied))
 }
 
 /// The most subjects a cell is held to declare, as the harness reads
-/// them.
-pub const MOST_SUBJECTS: usize = 12;
+/// them. Twelve cut off the areas a cell's merges led behind its title's
+/// words. In a replay of 450 of the mesh's needs, 80 of them labelled
+/// with the cell that owned them, the harness as it was found the owner
+/// for 51. With 24 and the harness reading lib/core's areas three
+/// folders deep, it found 62, and needs about the review tools went from
+/// 16 of 32 to 26. The cap alone found 52. Depth alone was scored only
+/// at four folders deep, which with 24 also finds 62, and held to 12 it
+/// found 51.
+pub const MOST_SUBJECTS: usize = 24;
 
 /// The most characters one subject holds.
-const SUBJECT_MOST: usize = 120;
+pub const SUBJECT_MOST: usize = 120;
 
 /// What a cut [`asked_whole`] makes ends in, so it reads as cut.
 const ASKED_CUT: &str = " [...]";
@@ -366,7 +449,12 @@ fn asked_whole(asked: &str) -> Option<String> {
 /// string of at most [`SUBJECT_MOST`] characters with nothing a terminal
 /// acts on and nothing that draws as nothing; any other entry is passed
 /// over alone, so a cell's subjects never draw as more than plain words,
-/// nor two that draw alike hub apart.
+/// nor hide a character that would hub them apart. A repeat, one whose
+/// [`subject_key`] matches an earlier one's, is passed over too, since
+/// its hub is the first's: the cap counts the subjects a cell holds, not
+/// the times it says them. Nothing composes a subject's characters
+/// first, so an accent written as its own mark is a subject apart from
+/// the same letter written whole, though both draw alike.
 #[must_use]
 pub fn subjects(declared: &Value) -> Vec<String> {
     declared
@@ -385,9 +473,21 @@ pub fn subjects(declared: &Value) -> Vec<String> {
                         || matches!(each, '\u{2028}' | '\u{2029}')
                 })
         })
+        .filter({
+            let mut said = std::collections::HashSet::new();
+            move |subject| said.insert(subject_key(subject))
+        })
         .take(MOST_SUBJECTS)
         .map(str::to_owned)
         .collect()
+}
+
+/// The key a subject is held by: its full lower case, so two cells saying
+/// it in different cases hold one subject. The cap passes over a repeat
+/// by it and the hubs key a subject by it, so the two can't fold apart.
+#[must_use]
+pub fn subject_key(subject: &str) -> String {
+    subject.to_lowercase()
 }
 
 /// Which of the networks' asks is for the node's receptors.
@@ -397,23 +497,45 @@ const RECEPTORS_ASKED: u64 = 4;
 const BUILDERS_ASKED: u64 = 5;
 
 /// Which of the networks' asks is for the networks the node keeps
-/// formed: the last, so also how many there are.
+/// formed.
 const FORMED_ASKED: u64 = 6;
+
+/// Which of the networks' asks is for the networks the node's ties
+/// weave: the last, so also how many there are.
+const WOVEN_ASKED: u64 = 7;
 
 /// The kind of the records of the networks a node keeps formed.
 pub const FORMED: &str = "formed";
 
 /// What the networks ask a node: its teams, sessions, machines,
-/// receptors, builders and the networks it keeps formed, of only the
-/// fields read. A node sends only those, and an older one, which sends
-/// every field whatever is asked, is read for only those as it streams.
-pub(super) fn asks() -> [Value; 6] {
+/// receptors, builders, the networks it keeps formed and those its ties
+/// weave, of only the fields read. A node sends only those, and an older
+/// one, which sends every field whatever is asked, is read for only those
+/// as it streams.
+pub(super) fn asks() -> [Value; 7] {
     let fields = kept::paths(&kept::RECORD);
     let [teams, sessions, machines, receptors] = ["team", "session", "machine", receptor::KIND]
         .map(|kind| json!({"ask": "list", "kind": kind, "fields": fields}));
     let builders = json!({"ask": "list", "kind": "builder", "fields": BUILDER_FIELDS});
     let formed = json!({"ask": "list", "kind": FORMED, "fields": ["name"]});
-    [teams, sessions, machines, receptors, builders, formed]
+    let woven = json!({"ask": "list", "kind": woven::KIND, "fields": kept::paths(&kept::WOVEN)});
+    [
+        teams, sessions, machines, receptors, builders, formed, woven,
+    ]
+}
+
+/// What the networks keep of each record answering ask `id`.
+pub(super) const KEEPING: kept::Keeping = kept::Keeping {
+    by_ask: kept_for,
+    early: &kept::EARLY,
+};
+
+/// What the ask numbered `id` keeps of each record it lists.
+fn kept_for(id: u64) -> &'static kept::Kept {
+    match id {
+        WOVEN_ASKED => &kept::WOVEN,
+        _ => &kept::RECORD,
+    }
 }
 
 /// What the networks read of a builder's record.
@@ -583,7 +705,7 @@ fn session_cell(session: &Value) -> Option<Cell> {
         asks: session["wants"]["said"].as_str().map(str::to_owned),
         asked: session["wants"]["asked"].as_str().and_then(asked_whole),
         repo: session["presence"]["repo"].as_str().map(str::to_owned),
-        subjects: subjects(&session["presence"]["subjects"]),
+        subjects: Subjects::kept(subjects(&session["presence"]["subjects"])),
         usage: Usage::of(session),
         leads: Vec::new(),
         machine: text("machine"),
@@ -663,6 +785,9 @@ fn network_of(name: &str, shape: Shape, cells: &[&Cell]) -> Network {
         .collect();
     let short = match shape {
         Shape::Group => name.replace('.', "/"),
+        // A network of ties is found by its name alone, so that is what
+        // every place it is drawn gives to find it by.
+        Shape::Ties => name.to_owned(),
         _ => name.rsplit('.').next().unwrap_or(name).to_owned(),
     };
     Network {
@@ -676,8 +801,52 @@ fn network_of(name: &str, shape: Shape, cells: &[&Cell]) -> Network {
         cells: cells.iter().map(|cell| cell.name.clone()).collect(),
         machines: machines.into_iter().map(str::to_owned).collect(),
         builders: Vec::new(),
+        bridges: Vec::new(),
         counts: counted(cells.iter().copied()),
     }
+}
+
+/// What most of `cells` share, as the title, else the short name, of the
+/// project among `networks` holding most of them, or where none holds
+/// half, the repository holding most; or where neither does, the project
+/// holding most of them while it holds two. None where nothing is shared.
+fn shared_title(networks: &[Network], cells: &[&Cell]) -> Option<String> {
+    let holding = |shape: Shape| {
+        networks
+            .iter()
+            .filter(|network| network.shape == shape)
+            .map(|network| {
+                let held = cells
+                    .iter()
+                    .filter(|cell| cell.networks.contains(&network.name))
+                    .count();
+                (held, network)
+            })
+            // The first of those holding as many, so the order networks
+            // are made in decides, never the order of a map.
+            .fold(None, |most: Option<(usize, &Network)>, each| match most {
+                Some(most) if most.0 >= each.0 => Some(most),
+                _ => Some(each),
+            })
+            .filter(|(held, _)| *held > 0)
+    };
+    let said = |network: &Network| {
+        network
+            .title
+            .clone()
+            .unwrap_or_else(|| network.short.clone())
+    };
+    let project = holding(Shape::Project);
+    let half = |held: usize| held * 2 >= cells.len();
+    if let Some((_, network)) = project.filter(|(held, _)| half(*held)) {
+        return Some(said(network));
+    }
+    if let Some((_, network)) = holding(Shape::Repository).filter(|(held, _)| half(*held)) {
+        return Some(said(network));
+    }
+    project
+        .filter(|(held, _)| *held >= 2)
+        .map(|(_, network)| said(network))
 }
 
 /// The networks `sessions` joined, each team of the swarm's one among
@@ -1015,6 +1184,7 @@ fn machines_network(machines: &[Value], sessions: &[Cell]) -> Network {
         cells: names.clone(),
         machines: names,
         builders: Vec::new(),
+        bridges: Vec::new(),
         counts: counted(sessions.iter()),
     }
 }

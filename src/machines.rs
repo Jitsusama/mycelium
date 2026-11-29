@@ -507,12 +507,21 @@ mod tests {
 
     #[test]
     fn drawn_whole_every_column_is_there_and_nothing_wraps() {
+        // Into a pipe, a time says its day, date and zone, as a copy is
+        // read later or elsewhere.
         assert_eq!(
             table(&[osprey()], &[], &look(crate::swarm::WHOLE)),
             "machine  state  busy  memory free  disk free      power         updated\n\
-             osprey   ready        ? of 48 GiB  130 of 994 GB  battery 100%  failed 16:29\n\
+             osprey   ready        ? of 48 GiB  130 of 994 GB  battery 100%  failed Thu 12 Nov \
+             2026 16:29 UTC (+00:00)\n\
              \n\
-             osprey's update failed at 16:29: building the system failed (exit status: 1)\n"
+             osprey's update failed at Thu 12 Nov 2026 16:29 UTC (+00:00): building the system \
+             failed (exit status: 1)\n"
+        );
+        assert_eq!(
+            table(&[osprey()], &[], &look(80)).lines().nth(1),
+            Some("osprey   ready        ? of 48 GiB  130 of 994 GB  battery 100%  failed 16:29"),
+            "in a terminal, a time today was drawn otherwise than by its hour"
         );
     }
 
@@ -522,7 +531,7 @@ mod tests {
                    build, as a dependency could not be fetched";
         let mut long = tern();
         long.updated = Some(json!({"step": "failed", "at": "2026-11-12T16:29:02Z", "why": why}));
-        let said = format!("tern's update failed at 16:29: {why}");
+        let said = format!("tern's update failed at Thu 12 Nov 2026 16:29 UTC (+00:00): {why}");
         assert!(said.chars().count() > 100, "the case passes 100 columns");
         let whole = look(crate::swarm::WHOLE);
         for drawn in [
@@ -629,6 +638,35 @@ mod tests {
         assert_eq!(amount(10_500_000_000, GB), "11");
         assert_eq!(amount(3 * GIB + GIB / 4, GIB), "3.3");
         assert_eq!(amount(u64::MAX, GB), "18446744074");
+    }
+
+    #[test]
+    fn a_wide_name_keeps_its_columns_in_line_and_every_line_within_the_room() {
+        // Four characters, wider in cells than kestrel's seven and
+        // narrower counted by character, so counting characters shows.
+        let mut wide = osprey();
+        wide.name = "港湾港湾".to_owned();
+        // Measured by Unicode's widths directly, not by the code under
+        // test, as nothing here is coloured.
+        let cells = <str as unicode_width::UnicodeWidthStr>::width;
+        let drawn = table(&[kestrel(), wide.clone()], &[], &look(120));
+        let at = |name: &str| {
+            drawn
+                .lines()
+                .find(|line| line.starts_with(name))
+                .and_then(|line| line.find("ready").map(|at| cells(&line[..at])))
+        };
+        assert!(
+            at("kestrel").is_some() && at("kestrel") == at("港湾港湾"),
+            "a wide machine name moved its columns:\n{drawn}"
+        );
+        let narrow = [
+            table(&[kestrel(), wide.clone()], &[skiff()], &look(20)),
+            one(&wide, &look(20)),
+        ]
+        .concat();
+        let long: Vec<&str> = narrow.lines().filter(|line| cells(line) > 20).collect();
+        assert!(long.is_empty(), "lines past 20 cells: {long:?}");
     }
 
     #[test]

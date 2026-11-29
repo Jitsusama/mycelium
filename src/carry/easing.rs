@@ -306,6 +306,26 @@ pub fn eased_lately(folder: &Path, here: &str, now: Timestamp) -> Result<Vec<Mov
         .collect())
 }
 
+/// The carries of `kept` this machine's node, `here`'s, made to ease it
+/// that haven't landed yet, as `judge` says each stands: still told to
+/// its session, or gone from here and not yet running where it went.
+/// One refused, arrived, back or stuck holds nothing back, so a carry
+/// that never lands holds easing no longer than it stands ordered.
+pub fn on_way(kept: &[Kept], here: &str, judge: impl Fn(&Kept) -> kept::State) -> Vec<Moved> {
+    let by = ease::by(here);
+    kept.iter()
+        .filter(|one| one.said("by") == by && one.said("from") == here)
+        .filter(|one| matches!(judge(one), kept::State::Ordered | kept::State::Carrying))
+        .map(|one| Moved {
+            session: one.said("session").to_owned(),
+            from: here.to_owned(),
+            to: one.said("to").to_owned(),
+            at: one.at,
+            eases: true,
+        })
+        .collect()
+}
+
 /// How many of the carries `kept` within the day before `now` this
 /// machine's node, `here`'s, made to ease it.
 #[must_use]
@@ -653,6 +673,13 @@ pub struct Easing {
     acts_on_sleep: bool,
     /// Each session a look chose to carry, with when.
     gone: BTreeMap<String, Timestamp>,
+    /// Each session whose carry was refused as it was told, with when,
+    /// until [`Easing::on_way`] finds it older than any carry that can
+    /// still be on its way.
+    refused: BTreeMap<String, Timestamp>,
+    /// Why the carries on their way couldn't be read, while they
+    /// couldn't, as [`Easing::on_way`] was last told.
+    on_way_unread: Option<String>,
     /// The reason of the last line kept for doing nothing, with the doubt
     /// it said.
     said: Option<(String, Option<String>)>,
@@ -756,6 +783,44 @@ impl Easing {
         self.doubt = why;
     }
 
+    /// Takes the carries its node made to ease the machine that haven't
+    /// landed yet, as [`on_way`] says, for the looks that follow.
+    /// One refused as its session was told of it, as [`Easing::refused`]
+    /// notes, isn't, though its record still stands ordered.
+    ///
+    /// None ordered longer than [`kept::STUCK_AFTER`] before `now` is
+    /// on its way, as it stands stuck, so a refusal from before then
+    /// can drop none of them and is forgotten.
+    ///
+    /// Where they can't be read, it is told why, and the looks that
+    /// follow carry none until it is told them again, since one of its
+    /// own may still be on its way.
+    pub fn on_way(&mut self, on_way: Result<Vec<Moved>, String>, now: Timestamp) {
+        let (mut on_way, unread) = match on_way {
+            Ok(on_way) => (on_way, None),
+            Err(why) => (Vec::new(), Some(why)),
+        };
+        self.on_way_unread = unread;
+        let oldest = now - kept::STUCK_AFTER;
+        self.refused.retain(|_, refused| *refused >= oldest);
+        on_way.retain(|one| {
+            self.refused
+                .get(&one.session)
+                .is_none_or(|refused| *refused < one.at)
+        });
+        self.history.on_way(on_way);
+    }
+
+    /// Notes that the carry of `session` its look chose was refused as
+    /// the session was told of it, `at`, so that carry holds no other
+    /// once the cooldown is out; a later carry of it still does. A
+    /// restart forgets it, so the carry holds again until it is stuck.
+    /// [`Easing::on_way`] forgets it once it is older than
+    /// [`kept::STUCK_AFTER`], when its carry stands stuck anyway.
+    pub fn refused(&mut self, session: &str, at: Timestamp) {
+        self.refused.insert(session.to_owned(), at);
+    }
+
     /// What `here` would do now of its `cells`, by `reading`, as the line
     /// to keep for it; none where it would do nothing for the same reason
     /// as last. A carry's line says what the session `holds` of the
@@ -763,7 +828,11 @@ impl Easing {
     /// the record of carries says `here`'s node made within the day, as
     /// [`eased`] counts them, or why that can't be told; the larger of
     /// it and what the node remembers is what counts against
-    /// [`ease::DAILY`], so a record cut short lifts nothing.
+    /// [`ease::DAILY`], so a record cut short lifts nothing. Where the
+    /// carries on their way couldn't be read, as [`Easing::on_way`] was
+    /// told, that is why it can't be told, though the record can't say
+    /// the day's count either, as a carry is held first for one on its
+    /// way; so the look carries none.
     pub fn look(
         &mut self,
         here: &Here,
@@ -775,6 +844,10 @@ impl Easing {
     ) -> Option<Value> {
         reading.held = Some(self.watch.take(&reading));
         self.history.read(here.name, &reading);
+        let kept_eases = match &self.on_way_unread {
+            Some(why) => Err(why.clone()),
+            None => kept_eases,
+        };
         self.history.kept_eases(kept_eases);
         // A session in a turn is awake, whatever it would have been put
         // to sleep for.
@@ -959,6 +1032,8 @@ mod tests {
             }),
             saturated: None,
             cpu_minute: None,
+            memory_full_minute: None,
+            io_full_minute: None,
         }
     }
 
@@ -2026,7 +2101,7 @@ mod tests {
     }
 
     #[test]
-    fn its_own_lines_seed_the_half_hour_and_pin_their_session() {
+    fn its_own_lines_seed_the_cooldown_and_pin_their_session() {
         let moved = |session: &str, mins: i64| Moved {
             session: session.to_owned(),
             from: "skiff".to_owned(),
@@ -2040,9 +2115,20 @@ mod tests {
                 .any(|line| line["choice"] == "carry")
         };
         assert!(carried(Vec::new()), "with nothing seeded, s1 is carried");
+        let deciding = first_carry_ago();
+        let first_after = |mins: i64| {
+            let eased = vec![moved("s0", deciding + mins)];
+            first_carry(&looks(&mut Easing::after(&[], eased), &[cell("s1")]))
+        };
         assert!(
-            !carried(vec![moved("s0", 10)]),
-            "a carry its lines say ten minutes ago holds the half hour"
+            first_after(within_cooldown()).is_none_or(|carried| carried < deciding),
+            "a carry its lines say a minute short of the cooldown before the look that \
+             would carry holds that look"
+        );
+        assert_eq!(
+            first_after(ease::COOLDOWN.as_mins()),
+            Some(deciding),
+            "and one the whole cooldown before it holds none"
         );
         assert!(
             !carried(vec![moved("s1", 3 * 60)]),
@@ -2052,32 +2138,34 @@ mod tests {
 
     #[test]
     fn a_carry_the_record_holds_and_another_only_its_own_lines_say_both_count() {
-        let carry = |session: &str, hours: i64| Moved {
-            session: session.to_owned(),
+        let carry = |each: i64| Moved {
+            session: format!("s-{each}"),
             from: "skiff".to_owned(),
             to: "osprey".to_owned(),
-            at: ago(hours * 60),
+            at: ago(apart(each)),
             eases: true,
         };
-        let kept: Vec<Kept> = (2..7)
-            .map(|hour| Kept {
-                id: format!("s-{hour}:then"),
-                at: ago(hour * 60),
-                line: json!({"by": "node@skiff", "session": format!("s-{hour}"),
+        let kept: Vec<Kept> = (0..daily() - 1)
+            .map(|each| Kept {
+                id: format!("s-{each}:then"),
+                at: ago(apart(each)),
+                line: json!({"by": "node@skiff", "session": format!("s-{each}"),
                              "from": "skiff", "to": "osprey"}),
             })
             .collect();
-        let eased: Vec<Moved> = (2..8)
-            .map(|hour| carry(&format!("s-{hour}"), hour))
-            .collect();
-        let lines = looks_kept(&mut Easing::after(&kept, eased), &[cell("s1")], &Ok(5));
+        let eased: Vec<Moved> = (0..daily()).map(carry).collect();
+        let lines = looks_kept(
+            &mut Easing::after(&kept, eased),
+            &[cell("s1")],
+            &Ok(ease::DAILY - 1),
+        );
         assert_eq!(
             lines.last().expect("a line")["why"],
-            json!("it carried 6 sessions within the day, and carries at most 6 a day"),
-            "five in both and one in its lines alone are six"
+            json!(full_day()),
+            "one short of the day's in both and one in its lines alone are the day's"
         );
 
-        // The same five, recorded as another machine's node's, hide none.
+        // The same, recorded as another machine's node's, hide none.
         let elsewhere: Vec<Kept> = kept
             .iter()
             .map(|one| {
@@ -2090,17 +2178,15 @@ mod tests {
                 }
             })
             .collect();
-        let eased: Vec<Moved> = (2..8)
-            .map(|hour| carry(&format!("s-{hour}"), hour))
-            .collect();
+        let eased: Vec<Moved> = (0..daily()).map(carry).collect();
         let lines = looks_kept(&mut Easing::after(&elsewhere, eased), &[cell("s1")], &Ok(0));
         assert_eq!(
             lines.last().expect("a line")["why"],
-            json!("it carried 6 sessions within the day, and carries at most 6 a day"),
-            "tern's node's carries of the same sessions leave skiff's six"
+            json!(full_day()),
+            "tern's node's carries of the same sessions leave skiff's day"
         );
 
-        // The same five, each with no `to`, are none the record remembers,
+        // The same, each with no `to`, are none the record remembers,
         // so they hide none of its own lines either.
         let unsaid: Vec<Kept> = kept
             .iter()
@@ -2113,14 +2199,50 @@ mod tests {
                 }
             })
             .collect();
-        let eased: Vec<Moved> = (2..8)
-            .map(|hour| carry(&format!("s-{hour}"), hour))
-            .collect();
+        let eased: Vec<Moved> = (0..daily()).map(carry).collect();
         let lines = looks_kept(&mut Easing::after(&unsaid, eased), &[cell("s1")], &Ok(0));
         assert_eq!(
             lines.last().expect("a line")["why"],
-            json!("it carried 6 sessions within the day, and carries at most 6 a day"),
-            "record lines saying no `to` leave its own six"
+            json!(full_day()),
+            "record lines saying no `to` leave its own day"
+        );
+    }
+
+    #[test]
+    fn only_its_nodes_easing_carries_not_yet_landed_are_on_their_way() {
+        let carry = |session: &str, by: &str, from: &str| Kept {
+            id: format!("{session}:then"),
+            at: ago(3),
+            line: json!({"by": by, "session": session, "from": from, "to": "tern"}),
+        };
+        let kept = [
+            carry("s1", "node@skiff", "skiff"),
+            carry("s2", "node@skiff", "skiff"),
+            carry("s3", "node@skiff", "skiff"),
+            carry("s4", "node@skiff", "skiff"),
+            carry("s5", "node@skiff", "skiff"),
+            carry("s6", "node@skiff", "skiff"),
+            carry("s7", "WCJQSG", "skiff"),
+            carry("s8", "node@tern", "tern"),
+        ];
+        let judge = |one: &Kept| match one.said("session") {
+            "s2" => kept::State::Carrying,
+            "s3" => kept::State::Arrived,
+            "s4" => kept::State::Back,
+            "s5" => kept::State::Refused("it holds a lease".to_owned()),
+            "s6" => kept::State::Stuck("still ordered".to_owned()),
+            _ => kept::State::Ordered,
+        };
+        assert_eq!(
+            on_way(&kept, "skiff", judge),
+            ["s1", "s2"].map(|session| Moved {
+                session: session.to_owned(),
+                from: "skiff".to_owned(),
+                to: "tern".to_owned(),
+                at: ago(3),
+                eases: true,
+            }),
+            "skiff's node's own, ordered or carrying, and no other's"
         );
     }
 
@@ -2196,44 +2318,49 @@ mod tests {
     }
 
     #[test]
-    fn a_restart_with_the_record_of_carries_cut_short_still_stops_the_seventh() {
-        let eased: Vec<Moved> = (0..6)
-            .map(|hour| Moved {
-                session: format!("s-{hour}"),
+    fn a_restart_with_the_record_of_carries_cut_short_still_stops_the_next() {
+        let eased: Vec<Moved> = (0..daily())
+            .map(|each| Moved {
+                session: format!("s-{each}"),
                 from: "skiff".to_owned(),
                 to: "osprey".to_owned(),
-                at: ago((hour + 2) * 60),
+                at: ago(apart(each)),
                 eases: true,
             })
             .collect();
         let lines = looks_kept(&mut Easing::after(&[], eased), &[cell("s1")], &Ok(0));
         assert!(
             lines.iter().all(|line| line["choice"] != "carry"),
-            "its own lines remember six though the record holds none: {lines:?}"
+            "its own lines remember the day's though the record holds none: {lines:?}"
         );
-        assert_eq!(
-            lines.last().expect("a line")["why"],
-            json!("it carried 6 sessions within the day, and carries at most 6 a day")
-        );
+        assert_eq!(lines.last().expect("a line")["why"], json!(full_day()));
     }
 
     #[test]
-    fn a_carry_kept_by_its_node_holds_the_half_hour_across_a_restart() {
+    fn a_carry_kept_by_its_node_holds_the_cooldown_across_a_restart() {
+        let deciding = first_carry_ago();
         let kept = |by: &str| {
             [Kept {
                 id: "s0:then".to_owned(),
-                at: ago(10),
+                at: ago(deciding + within_cooldown()),
                 line: json!({"by": by, "session": "s0", "from": "skiff", "to": "osprey"}),
             }]
         };
-        let carried = |by: &str| {
-            let lines = looks(&mut Easing::after(&kept(by), Vec::new()), &[cell("s1")]);
-            lines.iter().any(|line| line["choice"] == "carry")
+        let first = |by: &str| {
+            first_carry(&looks(
+                &mut Easing::after(&kept(by), Vec::new()),
+                &[cell("s1")],
+            ))
         };
-        assert!(!carried("node@skiff"), "its node's carry ten minutes ago");
         assert!(
-            carried("WCJQSG"),
-            "an orchestrator's carry starts no half hour"
+            first("node@skiff").is_none_or(|carried| carried < deciding),
+            "its node's carry a minute short of the cooldown before the look that would \
+             carry holds that look"
+        );
+        assert_eq!(
+            first("WCJQSG"),
+            Some(deciding),
+            "an orchestrator's carry starts no cooldown"
         );
     }
 
@@ -2262,25 +2389,22 @@ mod tests {
     }
 
     #[test]
-    fn a_record_of_carries_cut_short_still_stops_the_seventh() {
-        let kept: Vec<Kept> = (0..6)
-            .map(|hour| Kept {
-                id: format!("s-{hour}:then"),
-                at: ago((hour + 2) * 60),
-                line: json!({"by": "node@skiff", "session": format!("s-{hour}"),
+    fn a_record_of_carries_cut_short_still_stops_the_next() {
+        let kept: Vec<Kept> = (0..daily())
+            .map(|each| Kept {
+                id: format!("s-{each}:then"),
+                at: ago(apart(each)),
+                line: json!({"by": "node@skiff", "session": format!("s-{each}"),
                              "from": "skiff", "to": "osprey"}),
             })
             .collect();
         let lines = looks_kept(&mut Easing::after(&kept, Vec::new()), &[cell("s1")], &Ok(0));
         assert!(
             lines.iter().all(|line| line["choice"] != "carry"),
-            "six carries remembered stop a seventh though the record holds none now: \
+            "a day's carries remembered stop the next though the record holds none now: \
              {lines:?}"
         );
-        assert_eq!(
-            lines.last().expect("a line")["why"],
-            json!("it carried 6 sessions within the day, and carries at most 6 a day")
-        );
+        assert_eq!(lines.last().expect("a line")["why"], json!(full_day()));
     }
 
     #[test]
@@ -2344,6 +2468,51 @@ mod tests {
         );
     }
 
+    /// How many carries a day stops at, to count them by.
+    fn daily() -> i64 {
+        i64::try_from(ease::DAILY).expect("a day's carries are counted in an i64")
+    }
+
+    /// What a look says once a day's carries are made.
+    fn full_day() -> String {
+        let daily = ease::DAILY;
+        format!("it carried {daily} sessions within the day, and carries at most {daily} a day")
+    }
+
+    /// How many minutes ago the `each`th of a day's carries was made:
+    /// the latest two hours ago, or once the cooldown is out if that is
+    /// longer, and the rest spread evenly over the day before it, so a
+    /// day's fit within it and none holds the cooldown.
+    fn apart(each: i64) -> i64 {
+        let latest = ease::COOLDOWN.as_mins().max(119) + 1;
+        let step = ((ease::DAY.as_mins() - latest) / daily()).max(1);
+        latest + each * step
+    }
+
+    /// A minute short of the cooldown, in minutes.
+    fn within_cooldown() -> i64 {
+        ease::COOLDOWN.as_mins() - 1
+    }
+
+    /// How many minutes ago the first carry of `lines` was, if any.
+    fn first_carry(lines: &[Value]) -> Option<i64> {
+        let line = lines.iter().find(|line| line["choice"] == "carry")?;
+        let at: Timestamp = line["at"]
+            .as_str()
+            .expect("a time")
+            .parse()
+            .expect("a time");
+        Some(now().duration_since(at).as_mins())
+    }
+
+    /// How many minutes ago [`looks`] first carries s1 with nothing
+    /// seeded, so a carry seeded by it is in the past of the look it
+    /// holds back, not ahead of it.
+    fn first_carry_ago() -> i64 {
+        first_carry(&looks(&mut Easing::after(&[], Vec::new()), &[cell("s1")]))
+            .expect("a carry with nothing seeded")
+    }
+
     /// Each line `easing` would keep at skiff, looking each minute from 20
     /// minutes ago, with skiff past its memory limit and tern with room
     /// throughout, and no carry of its node's kept.
@@ -2368,6 +2537,19 @@ mod tests {
         cells: &[Cell],
         kept_eases: &Result<usize, String>,
     ) -> Vec<Value> {
+        looks_told(machines, easing, cells, kept_eases, |_| None)
+    }
+
+    /// As [`looks_in`], telling `easing` before each look what `on_way`
+    /// says of the carries on their way at its time, as the node does;
+    /// nothing where it says nothing.
+    fn looks_told(
+        machines: &[Machine],
+        easing: &mut Easing,
+        cells: &[Cell],
+        kept_eases: &Result<usize, String>,
+        on_way: impl Fn(Timestamp) -> Option<Result<Vec<Moved>, String>>,
+    ) -> Vec<Value> {
         let declared = declaring(&[Kind::Fence]);
         let here = Here {
             name: "skiff",
@@ -2387,6 +2569,9 @@ mod tests {
         (0..=20)
             .filter_map(|minute| {
                 let at = ago(20 - minute);
+                if let Some(on_way) = on_way(at) {
+                    easing.on_way(on_way, at);
+                }
                 let reading = balance::read(machines, &[], at);
                 easing.look(
                     &here,
@@ -2427,6 +2612,126 @@ mod tests {
     }
 
     #[test]
+    fn a_carry_refused_as_it_was_told_holds_back_no_other() {
+        let going = |at: Timestamp| Moved {
+            session: "s0".to_owned(),
+            from: "skiff".to_owned(),
+            to: "tern".to_owned(),
+            at,
+            eases: true,
+        };
+        let carried = |refused: Option<Timestamp>| {
+            let mut easing = Easing::after(&[], vec![going(ago(30))]);
+            if let Some(at) = refused {
+                easing.refused("s0", at);
+            }
+            // As the node does before each look, from the record that
+            // still stands it ordered.
+            easing.on_way(Ok(vec![going(ago(30))]), ago(20));
+            first_carry(&looks(&mut easing, &[cell("s1")])).is_some()
+        };
+        assert!(!carried(None), "one on its way holds the next");
+        assert!(
+            carried(Some(ago(29))),
+            "one refused as it was told isn't on its way"
+        );
+        assert!(
+            !carried(Some(ago(31))),
+            "a refusal before it holds no later carry of the session"
+        );
+    }
+
+    #[test]
+    fn a_look_that_cant_read_the_carries_on_their_way_carries_none() {
+        let unread = "the carries kept here can't be read (denied), so which of skiff's \
+                      carries are on their way can't be told";
+        let carried = |on_way: Result<Vec<Moved>, String>| {
+            let mut easing = Easing::after(&[], Vec::new());
+            // As the node does before each look, the day's count read.
+            easing.on_way(on_way, now());
+            looks_kept(&mut easing, &[cell("s1")], &Ok(0))
+        };
+        assert!(
+            first_carry(&carried(Ok(Vec::new()))).is_some(),
+            "with none on its way, it carries"
+        );
+        let lines = carried(Err(unread.to_owned()));
+        assert_eq!(
+            first_carry(&lines),
+            None,
+            "one of its own may be on its way: {lines:?}"
+        );
+        assert_eq!(
+            lines.last().expect("a line")["why"],
+            json!(unread),
+            "and it says why"
+        );
+    }
+
+    #[test]
+    fn a_look_carries_again_once_the_carries_on_their_way_read_again() {
+        let unread = "the carries in carries.jsonl can't be read (denied), so which of \
+                      skiff's carries are on their way can't be told";
+        let first = first_carry_ago();
+        let mut easing = Easing::after(&[], Vec::new());
+        // Unreadable up to the look that would have carried first, and
+        // read, with none on its way, from the next on, as the node tells
+        // it before each look.
+        let lines = looks_told(&short_realm(), &mut easing, &[cell("s1")], &Ok(0), |at| {
+            Some(if at <= ago(first) {
+                Err(unread.to_owned())
+            } else {
+                Ok(Vec::new())
+            })
+        });
+        let held = lines
+            .iter()
+            .position(|line| line["why"] == json!(unread))
+            .expect("a look held back while the carries can't be read");
+        assert!(
+            lines[..held].iter().all(|line| line["choice"] != "carry"),
+            "none carried before: {lines:?}"
+        );
+        assert_eq!(
+            first_carry(&lines),
+            Some(first - 1),
+            "the first look told they read carries: {lines:?}"
+        );
+    }
+
+    #[test]
+    fn a_refusal_is_forgotten_once_no_carry_on_its_way_can_be_older() {
+        let stuck = kept::STUCK_AFTER.as_mins();
+        let going = |at: Timestamp| Moved {
+            session: "s0".to_owned(),
+            from: "skiff".to_owned(),
+            to: "tern".to_owned(),
+            at,
+            eases: true,
+        };
+        let mut easing = Easing::after(&[], vec![going(ago(stuck - 1))]);
+        easing.refused("s0", ago(stuck - 2));
+        easing.refused("s9", ago(stuck + 1));
+        // As the node does before each look: one ordered longer ago than
+        // kept::STUCK_AFTER stands stuck, so none older is on its way.
+        easing.on_way(Ok(vec![going(ago(stuck - 1))]), now());
+        assert!(
+            !easing.refused.contains_key("s9"),
+            "a refusal older than any carry on its way is forgotten: {:?}",
+            easing.refused
+        );
+        assert!(
+            easing.refused.contains_key("s0"),
+            "a newer refusal is kept: {:?}",
+            easing.refused
+        );
+        assert!(
+            first_carry(&looks(&mut easing, &[cell("s1")])).is_some(),
+            "the carry a newer refusal names still holds back no other"
+        );
+    }
+
+    #[test]
     fn a_node_says_what_it_would_do_once_each_and_counts_it_as_done() {
         let waiting = Cell {
             asleep: false,
@@ -2450,10 +2755,11 @@ mod tests {
                 .all(|two| two[0]["why"].is_null() || two[0]["why"] != two[1]["why"]),
             "nothing is said twice for the same reason in a row"
         );
-        let carry = lines
+        let carried = lines
             .iter()
-            .find(|line| line["choice"] == "carry")
+            .position(|line| line["choice"] == "carry")
             .expect("a carry");
+        let carry = &lines[carried];
         assert_eq!(
             (&carry["would"], &carry["at"], &carry["to"], &carry["holds"]),
             (
@@ -2483,7 +2789,7 @@ mod tests {
             "each line holds the reading it was chosen by, as the watch held it"
         );
         assert!(
-            lines.last().expect("a line")["why"]
+            lines.get(carried + 1).expect("a line after the carry")["why"]
                 .as_str()
                 .is_some_and(|why| why.starts_with("it carried s1 at")),
             "after the carry it waits out its cooldown: {lines:?}"
@@ -2503,13 +2809,20 @@ mod tests {
         };
         let mut easing = Easing::default();
         let doubt = "the quest records have not been read yet";
+        let cooldown = ease::COOLDOWN.as_mins();
         // One more goes idle each minute until the 30th, listed newest
         // first so one never slept would be the first carried, and who
-        // orchestrates comes into doubt at the 35th.
+        // orchestrates comes into doubt once none has gone idle for a few
+        // minutes, halfway through the first cooldown begun from then.
+        // The first carry is at the 15th, and one follows each cooldown.
+        let first_carried = 15;
+        let doubted = first_carried
+            + cooldown * ((30 - first_carried + cooldown - 1) / cooldown)
+            + (cooldown + 1) / 2;
         let lines: Vec<Value> = (0..=50)
             .filter_map(|minute: i64| {
                 let at = ago(50 - minute);
-                if minute == 35 {
+                if minute == doubted {
                     easing.doubt(Some(doubt.to_owned()));
                 }
                 let cells = (0..=minute.min(30))
@@ -2532,12 +2845,15 @@ mod tests {
         let carries: Vec<usize> = (0..lines.len())
             .filter(|&at| lines[at]["choice"] == "carry")
             .collect();
-        let [first, second] = carries[..] else {
+        let [first, second, ..] = carries[..] else {
             panic!("two carries among {:?}", chosen(&lines));
         };
         assert_eq!(
             [&lines[first]["at"], &lines[second]["at"]],
-            [&json!(ago(35).to_string()), &json!(ago(5).to_string())],
+            [
+                &json!(ago(35).to_string()),
+                &json!(ago(35 - cooldown).to_string())
+            ],
             "five minutes after the first sleep, though one slept each minute \
              since, and again once the cooldown is out"
         );
@@ -2572,14 +2888,38 @@ mod tests {
                     .is_some_and(|why| why.starts_with(&said))),
             "within the cooldown each sleep says why: {cooling:?}"
         );
+        assert!(
+            said_again.is_empty(),
+            "within the first cooldown, with no doubt, each line is a sleep: {cooling:?}"
+        );
+        let held = cooldown_holding(&lines, &carries, doubt);
         assert_eq!(
-            said_again
-                .iter()
+            held.iter()
+                .filter(|line| line["choice"] != "sleep")
                 .map(|line| (&line["at"], &line["orchestrators_unknown"]))
                 .collect::<Vec<_>>(),
-            [(&json!(ago(15).to_string()), &json!(doubt))],
-            "nothing says a sleep's why again until a doubt arises: {cooling:?}"
+            [(&json!(ago(50 - doubted).to_string()), &json!(doubt))],
+            "nothing says a sleep's why again until a doubt arises: {held:?}"
         );
+    }
+
+    /// The lines after the carry before the first saying `doubt`, up to
+    /// the next carry or the end.
+    fn cooldown_holding<'a>(lines: &'a [Value], carries: &[usize], doubt: &str) -> &'a [Value] {
+        let doubting = lines
+            .iter()
+            .position(|line| line["orchestrators_unknown"] == json!(doubt))
+            .expect("a line saying the doubt");
+        let since = carries
+            .iter()
+            .rev()
+            .find(|&&carry| carry < doubting)
+            .expect("a carry before the doubt");
+        let until = carries
+            .iter()
+            .find(|&&carry| carry > doubting)
+            .map_or(lines.len(), |&carry| carry);
+        &lines[since + 1..until]
     }
 
     #[test]

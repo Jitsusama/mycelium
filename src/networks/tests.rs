@@ -2,8 +2,8 @@
 
 use serde_json::{Value, json};
 
-use super::kept::{RECORD, answered, paths, pruned};
-use super::made::asks;
+use super::kept::{EARLY, RECORD, WOVEN, answered, paths, pruned};
+use super::made::{KEEPING, asks};
 use super::{Is, Mycelium, Shape, cell, cells, network, overview};
 use crate::daemon::fields::{MOST_FIELDS, projected};
 use crate::forage::one_line;
@@ -289,8 +289,10 @@ fn answers_are_read_by_their_ask_as_they_stream_in_and_a_hang_up_is_said() {
         "\n",
     );
     let mut records = Vec::new();
-    let answers = answered(sent.as_bytes(), 3, |id, record| records.push((id, record)))
-        .expect("each answered");
+    let answers = answered(sent.as_bytes(), 3, KEEPING, |id, record| {
+        records.push((id, record));
+    })
+    .expect("each answered");
     assert_eq!(answers[&3]["error"]["message"], "no such kind");
     assert_eq!(answers[&2].get("records"), None, "records aren't held");
     assert_eq!(
@@ -301,7 +303,7 @@ fn answers_are_read_by_their_ask_as_they_stream_in_and_a_hang_up_is_said() {
         ],
         "each record is handed on, pruned, as answering its ask, even before its id"
     );
-    let hung_up = answered(sent.as_bytes(), 4, |_, _| ()).expect_err("four never answers");
+    let hung_up = answered(sent.as_bytes(), 4, KEEPING, |_, _| ()).expect_err("four never answers");
     assert_eq!(hung_up.to_string(), "the node hung up before it answered");
 }
 
@@ -932,6 +934,34 @@ fn a_shares_title_is_cut_and_cleaned_to_draw_and_never_refuses_its_folder() {
          script spells with stay; and a share saying \
          nothing or null it is for is kept, \
          untitled"
+    );
+    // Apart, as a cell reads no more than sixteen of what it shares.
+    let khmer = format!("{}\u{17D2}\u{1780}", "\u{1780}".repeat(119));
+    let shorter = "\u{1780}".repeat(118);
+    assert_eq!(
+        shared_by_two(&[
+            json!({"key": "quest:khmer", "for": khmer, "folder": "/k"}),
+            json!({"key": "quest:khmerlone", "for": "\u{1780}\u{17D2}", "folder": "/k"}),
+            json!({"key": "quest:khmerzwnj", "for": format!("{shorter}\u{200C}\u{17D2}\u{1780}"),
+                   "folder": "/k"}),
+            json!({"key": "quest:khmerspace", "for": format!("{shorter} \u{17D2}\u{1780}"),
+                   "folder": "/k"}),
+            json!({"key": "quest:khmerbraille", "for": format!("{shorter}\u{2800}\u{17D2}\u{1780}"),
+                   "folder": "/k"}),
+            json!({"key": "quest:tide", "for": "Tide\u{2800}\u{17D2}", "folder": "/k"}),
+            json!({"key": "quest:coeng", "for": "\u{17D2}", "folder": "/k"}),
+        ]),
+        [
+            untitled("quest:coeng"),
+            titled("quest:khmer", &"\u{1780}".repeat(119)),
+            titled("quest:khmerbraille", &shorter),
+            titled("quest:khmerlone", "\u{1780}"),
+            titled("quest:khmerspace", &shorter),
+            titled("quest:khmerzwnj", &shorter),
+            titled("quest:tide", "Tide"),
+        ],
+        "a title ends in no lone Khmer coeng, cut or not, nor in the non-joiner, space or braille \
+         blank one kept, and one of only a coeng is untitled"
     );
 }
 
@@ -1909,6 +1939,40 @@ fn a_network_or_cell_titled_with_a_lookalike_dash_is_found_by_the_keyboard_s() {
 }
 
 #[test]
+fn a_network_titled_with_a_part_as_typed_is_found_before_one_holding_it_past_accents() {
+    // Harbor's orchestration holds cafe as typed and its quest's network
+    // only past an accent, so the orchestration alone is found; untitled,
+    // nothing holds cafe as typed and the quest's network is.
+    let mut mycelium = mycelium();
+    let position = |mycelium: &Mycelium, name: &str| {
+        mycelium
+            .networks
+            .iter()
+            .position(|each| each.name == name)
+            .expect("Harbor's network")
+    };
+    let quest = position(&mycelium, "quest.harbor");
+    let orchestration = position(&mycelium, "orchestration.harbor");
+    mycelium.networks[quest].title = Some("Caf\u{E9} Tides".to_owned());
+    mycelium.networks[orchestration].title = Some("Tern cafe run".to_owned());
+    assert_eq!(
+        mycelium
+            .named_network("cafe")
+            .map(|each| each.name.as_str()),
+        Ok("orchestration.harbor"),
+        "the title holding cafe past an accent was found"
+    );
+    mycelium.networks[orchestration].title = None;
+    assert_eq!(
+        mycelium
+            .named_network("cafe")
+            .map(|each| each.name.as_str()),
+        Ok("quest.harbor"),
+        "with none holding cafe as typed, it found another"
+    );
+}
+
+#[test]
 fn what_a_name_could_be_names_each_on_one_line() {
     let (cell, network) = ("ASKS\u{1b}]0;x\u{7}01", "quest.\u{200b}harbor\u{fdd0}");
     assert_eq!(
@@ -1956,6 +2020,44 @@ fn every_cell_lists_worst_first_and_one_says_its_networks() {
         shown.lines().collect::<Vec<_>>(),
         expected,
         "one cell:\n{shown}"
+    );
+    // Into a pipe, since when says its day, date and zone, as a copy is
+    // read later or elsewhere.
+    let whole = Look {
+        width: WHOLE,
+        ..look()
+    };
+    let shown = cell(&mycelium, one, &whole);
+    assert_eq!(
+        shown.lines().nth(2),
+        Some("on skiff · since Thu 12 Nov 2026 15:00 UTC (+00:00) · QEST-20261112-HARBOR"),
+        "a cell's start drawn into a pipe said only its hour:\n{shown}"
+    );
+}
+
+#[test]
+fn a_wide_cell_name_keeps_every_title_in_line() {
+    let [teams, mut sessions, machines] = records();
+    let asking = sessions
+        .iter_mut()
+        .find(|session| session["address"] == "ASKS01")
+        .expect("the asking session");
+    // Four characters, wider in cells than the others' six and narrower
+    // counted by character, so either way of counting shows.
+    asking["address"] = json!("港湾港湾");
+    let mycelium = Mycelium::of("work", &teams, &sessions, &machines);
+    let shown = cells(&mycelium, &look(), false, &[]);
+    // Measured by Unicode's widths directly, not by the code under test,
+    // as nothing here is coloured.
+    let at = |title: &str| {
+        shown.lines().find_map(|line| {
+            line.find(title)
+                .map(|at| <str as unicode_width::UnicodeWidthStr>::width(&line[..at]))
+        })
+    };
+    assert!(
+        at("Kelp's question").is_some() && at("Kelp's question") == at("Harbour Ships"),
+        "a wide cell name moved its title:\n{shown}"
     );
 }
 
@@ -2046,6 +2148,26 @@ fn drawn_whole_a_cell_s_marks_and_breaks_move_no_column() {
         ),
         clean,
         "a mark or a break in a cell's title or doing moved a column or split a block"
+    );
+}
+
+#[test]
+fn drawn_whole_a_cell_s_title_keeps_every_mark_it_was_written_with() {
+    // Into a pipe a reader that greps or saves the text has all of it,
+    // so a title is drawn as written, though a cut would take a pile of
+    // marks this long at any width.
+    let title = format!("Kelp{}", "\u{301}".repeat(100));
+    let [teams, mut sessions, machines] = records();
+    let asking = sessions
+        .iter_mut()
+        .find(|session| session["address"] == "ASKS01")
+        .expect("the asking session");
+    asking["presence"]["questInfo"]["title"] = json!(&title);
+    let mycelium = Mycelium::of("work", &teams, &sessions, &machines);
+    let shown = cells(&mycelium, &whole(), false, &[]);
+    assert!(
+        shown.contains(&title),
+        "a cell's title lost marks drawn whole:\n{shown}"
     );
 }
 
@@ -2497,15 +2619,419 @@ fn a_cell_declares_plain_subjects_alone_each_bad_one_passed_over() {
         "bell\u{7}",
         "x".repeat(121),
         "x".repeat(120),
+        "é".repeat(121),
+        "é".repeat(120),
     ]);
     assert_eq!(
         subjects(&declared),
-        vec!["mycelium:hubs".to_owned(), "x".repeat(120)],
-        "only plain words of at most 120 characters are kept, trimmed"
+        vec!["mycelium:hubs".to_owned(), "x".repeat(120), "é".repeat(120)],
+        "only plain words of at most 120 characters, however many bytes, are kept, trimmed"
     );
-    let many: Vec<String> = (0..20).map(|n| format!("subject {n}")).collect();
-    let kept = subjects(&json!(many));
-    assert_eq!(kept.len(), MOST_SUBJECTS);
-    assert_eq!(kept[0], "subject 0", "the first declared are kept");
+    assert_eq!(MOST_SUBJECTS, 24, "PROTOCOL.md tells clients 24");
+    // Each good subject comes after a bad entry and before a repeat of
+    // the one before it in another case, so a cap counting either would
+    // keep fewer than the first 24 good ones.
+    let many: Vec<Value> = (0..30)
+        .flat_map(|n| {
+            [
+                json!("bell\u{7}"),
+                json!(format!("subject {n}")),
+                json!(format!("SUBJECT {n}")),
+            ]
+        })
+        .collect();
+    let first: Vec<String> = (0..24).map(|n| format!("subject {n}")).collect();
+    assert_eq!(
+        subjects(&json!(many)),
+        first,
+        "the first 24 good subjects are kept, in the order declared"
+    );
     assert!(subjects(&json!("one")).is_empty(), "subjects are a list");
+    // The hub keys a subject by `subject_key`, so a repeat past ASCII's
+    // letters must fold the same way, or it takes a place of the cap
+    // while sharing the first one's hub. The hub's case of two cells
+    // saying one subject in two cases pins that it folds the same.
+    assert_eq!(
+        subjects(&json!(["école", "ÉCOLE", "Straße", "STRASSE"])),
+        vec![
+            "école".to_owned(),
+            "Straße".to_owned(),
+            "STRASSE".to_owned()
+        ],
+        "a repeat is one whose lower case matches, as the hub reads it"
+    );
+    // Nothing composes characters first: an accent written as its own
+    // mark is a subject apart, though it draws as the letter written whole.
+    assert_eq!(
+        subjects(&json!(["\u{e9}cole", "e\u{301}cole"])),
+        vec!["\u{e9}cole".to_owned(), "e\u{301}cole".to_owned()],
+        "a repeat is matched by its characters, not by how it draws"
+    );
+}
+
+/// A network of ties as a weaving makes it, of `cells` in order, with
+/// `bridges` among them.
+fn woven(name: &str, cells: &[&str], bridges: &[&str]) -> super::woven::Woven {
+    let owned = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+    super::woven::Woven {
+        name: name.to_owned(),
+        cells: owned(cells),
+        bridges: owned(bridges),
+    }
+}
+
+/// Four sessions across two quests and one repository: Wren and Kite on
+/// the quest of tides, Gull on the quest of oars, and Tern on none.
+fn tied_sessions() -> Mycelium {
+    let on = |address: &str, n: u8, title: &str, quest: Option<(&str, &str)>| {
+        let groups: Vec<String> = quest
+            .map(|(short, _)| format!("quest.{short}"))
+            .into_iter()
+            .chain(["repo.harbour".to_owned()])
+            .collect();
+        let groups: Vec<&str> = groups.iter().map(String::as_str).collect();
+        let made = session(address, n, title, "idle", &groups);
+        match quest {
+            Some((short, title)) => on_quest(made, short, title),
+            None => made,
+        }
+    };
+    let sessions = [
+        on("WREN01", 1, "Wren", Some(("tides", "Tides"))),
+        on("KITE01", 2, "Kite", Some(("tides", "Tides"))),
+        on("GULL01", 3, "Gull", Some(("oars", "Oars"))),
+        on("TERN01", 4, "Tern", None),
+    ];
+    let machines = [json!({"name": "skiff", "state": "ready"})];
+    Mycelium::of("work", &[], &sessions, &machines)
+}
+
+#[test]
+fn a_network_of_ties_holds_its_sessions_strongest_first_titled_by_the_quest_most_share() {
+    let mycelium = tied_sessions().with_ties(&[woven(
+        "kite01",
+        &["KITE01", "GULL01", "WREN01"],
+        &["GULL01"],
+    )]);
+    let tied = mycelium
+        .network("ties.kite01")
+        .expect("the network of ties");
+    assert_eq!(tied.shape, Shape::Ties);
+    assert_eq!(
+        tied.cells,
+        ["KITE01", "GULL01", "WREN01"],
+        "its cells as the weaving put them, the most strongly tied first"
+    );
+    assert_eq!(tied.bridges, ["GULL01"], "and its bridges");
+    assert_eq!(
+        tied.title.as_deref(),
+        Some("Tides"),
+        "titled by the quest two of its three share, across the quest of oars"
+    );
+    assert!(
+        mycelium
+            .cell("GULL01")
+            .expect("Gull")
+            .networks
+            .contains(&"ties.kite01".to_owned()),
+        "each of its cells is in it, beside the networks it was in"
+    );
+    assert_eq!(
+        mycelium.networks.first().map(|network| network.shape),
+        Some(Shape::Ties),
+        "networks of ties come first, as who works with whom now"
+    );
+}
+
+#[test]
+fn the_name_a_network_of_ties_is_drawn_by_finds_it() {
+    let mycelium = tied_sessions().with_ties(&[woven("kite01", &["KITE01", "WREN01"], &[])]);
+    let shown = overview(&mycelium, &look(), false, false);
+    let example = shown
+        .lines()
+        .last()
+        .and_then(|line| line.rsplit(' ').next())
+        .expect("the hint's example");
+    assert_eq!(
+        example, "ties.kite01",
+        "the network of ties, drawn first, is the example:\n{shown}"
+    );
+    assert_eq!(
+        mycelium.named_network(example).map(|network| &network.name),
+        Ok(&"ties.kite01".to_owned()),
+        "and what the overview gives finds it"
+    );
+    assert!(
+        mycelium.named_network("kite01").is_err(),
+        "never its strongest cell's name alone, which a session goes by"
+    );
+}
+
+#[test]
+fn a_network_of_ties_holds_only_live_sessions_and_two_of_them() {
+    let mycelium = tied_sessions().with_ties(&[
+        // A machine and a cell gone leave Tern alone, so no network.
+        woven("tern01", &["TERN01", "skiff", "GONE09"], &[]),
+        // Named in lower case, as a tie never names one, still found.
+        woven("wren01", &["wren01", "KITE01"], &["GONE09"]),
+    ]);
+    let tied: Vec<(&str, &[String], &[String])> = mycelium
+        .networks
+        .iter()
+        .filter(|network| network.shape == Shape::Ties)
+        .map(|network| {
+            (
+                network.name.as_str(),
+                network.cells.as_slice(),
+                network.bridges.as_slice(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        tied,
+        [(
+            "ties.wren01",
+            ["WREN01".to_owned(), "KITE01".to_owned()].as_slice(),
+            [].as_slice()
+        )],
+        "a network of ties is two live sessions or more, each by its own name"
+    );
+    assert!(
+        !mycelium
+            .cell("TERN01")
+            .expect("Tern")
+            .networks
+            .iter()
+            .any(|name| name.starts_with("ties.")),
+        "and a cell left alone is in none"
+    );
+}
+
+#[test]
+fn a_record_read_before_its_answers_id_keeps_all_any_ask_does() {
+    let early = paths(&EARLY);
+    for asked in [paths(&RECORD), paths(&WOVEN)] {
+        for path in asked {
+            assert!(early.contains(&path), "{path} kept early");
+        }
+    }
+}
+
+#[test]
+fn a_network_of_ties_as_the_node_streams_it_keeps_its_cells_and_bridges() {
+    let woven = concat!(
+        r#"{"key":"woven:kite01","name":"kite01","#,
+        r#""cells":["KITE01","GULL01"],"bridges":["GULL01"],"heard":5}"#,
+    );
+    // A node writes an answer's `id` first, as serde_json orders its
+    // fields; one written otherwise is read alike.
+    for (before, after) in [
+        (r#"{"id":7,"records":["#, "]}"),
+        (r#"{"records":["#, r#"],"id":7}"#),
+    ] {
+        let answer = format!("{before}{woven}{after}");
+        let mut lines: Vec<&str> = vec![r#"{"id":1}"#];
+        lines.extend([r#"{"id":2}"#, r#"{"id":3}"#, r#"{"id":4}"#]);
+        lines.extend([r#"{"id":5}"#, r#"{"id":6}"#, &answer, ""]);
+        let sent = lines.join("\n");
+        let mut read = Vec::new();
+        answered(sent.as_bytes(), 7, KEEPING, |id, record| {
+            if id == 7 {
+                read.push(record);
+            }
+        })
+        .expect("answered");
+        assert_eq!(
+            read,
+            [json!({"name": "kite01", "cells": ["KITE01", "GULL01"], "bridges": ["GULL01"]})],
+            "its cells and bridges outlast what the networks keep, sent {before}"
+        );
+    }
+}
+
+#[test]
+fn a_teams_bridges_are_neither_kept_nor_asked_for() {
+    let sent = concat!(
+        r#"{"id":1,"records":[{"address":"HARBOR","bridges":[{"repo":"r"}]}]}"#,
+        "\n",
+        r#"{"id":2}"#,
+        "\n",
+        r#"{"id":3}"#,
+        "\n",
+        r#"{"id":4}"#,
+        "\n",
+        r#"{"id":5}"#,
+        "\n",
+        r#"{"id":6}"#,
+        "\n",
+        r#"{"records":[{"key":"woven:kite01","name":"kite01","#,
+        r#""cells":["KITE01","GULL01"],"bridges":["GULL01"],"heard":5}],"id":7}"#,
+        "\n",
+    );
+    let (mut teams, mut read) = (Vec::new(), Vec::new());
+    answered(sent.as_bytes(), 7, KEEPING, |id, record| match id {
+        1 => teams.push(record),
+        _ => read.push(record),
+    })
+    .expect("answered");
+    assert_eq!(read.len(), 1, "the woven record read");
+    assert_eq!(
+        teams,
+        [json!({"address": "HARBOR"})],
+        "while a team's bridges, which the networks never read, are passed over"
+    );
+    let team_asked = &asks()[0]["fields"];
+    assert!(
+        !team_asked
+            .as_array()
+            .expect("fields")
+            .iter()
+            .any(|field| field == "bridges" || field == "cells"),
+        "nor asked for: {team_asked}"
+    );
+}
+
+#[test]
+fn a_network_of_ties_holds_each_cell_once_and_bridges_only_among_them() {
+    let mycelium = tied_sessions().with_ties(&[woven(
+        "kite01",
+        &["KITE01", "WREN01", "kite01"],
+        &["GULL01", "WREN01", "wren01"],
+    )]);
+    let tied = mycelium
+        .network("ties.kite01")
+        .expect("the network of ties");
+    assert_eq!(tied.cells, ["KITE01", "WREN01"], "each cell once");
+    assert_eq!(
+        tied.bridges,
+        ["WREN01"],
+        "a bridge outside its cells, or named twice, is left out"
+    );
+}
+
+#[test]
+fn a_group_named_as_a_network_of_ties_is_a_group_and_keeps_its_name() {
+    let sessions = [
+        session("WREN01", 1, "Wren", "idle", &["ties.kite01"]),
+        session("KITE01", 2, "Kite", "idle", &["ties.kite01"]),
+    ];
+    let mycelium = Mycelium::of("work", &[], &sessions, &[]).with_ties(&[woven(
+        "kite01",
+        &["KITE01", "WREN01"],
+        &[],
+    )]);
+    let named: Vec<(&str, Shape)> = mycelium
+        .networks
+        .iter()
+        .filter(|network| network.name == "ties.kite01")
+        .map(|network| (network.name.as_str(), network.shape))
+        .collect();
+    assert_eq!(
+        named,
+        [("ties.kite01", Shape::Group)],
+        "the group keeps its name, and the weaving gives way"
+    );
+}
+
+#[test]
+fn a_quest_is_found_by_its_title_beside_the_network_of_ties_it_titles() {
+    let mycelium = tied_sessions().with_ties(&[woven("kite01", &["KITE01", "WREN01"], &[])]);
+    assert_eq!(
+        mycelium
+            .network("ties.kite01")
+            .and_then(|tied| tied.title.as_deref()),
+        Some("Tides"),
+        "the network of ties is drawn under the quest's title"
+    );
+    assert_eq!(
+        mycelium
+            .named_network("Tides")
+            .map(|each| each.name.as_str()),
+        Ok("quest.tides"),
+        "and the title finds the quest alone"
+    );
+    assert_eq!(
+        mycelium
+            .named_network("ties.kite01")
+            .map(|each| each.name.as_str()),
+        Ok("ties.kite01"),
+        "while its name finds the network of ties"
+    );
+}
+
+#[test]
+fn a_network_of_ties_named_as_a_quests_short_leaves_the_short_to_the_quest() {
+    // Named for a cell whose address is the quest's short, as one named
+    // for an orchestrator is its orchestration's.
+    let mycelium = tied_sessions().with_ties(&[woven("tides", &["KITE01", "WREN01"], &[])]);
+    assert_eq!(
+        mycelium
+            .named_network("tides")
+            .map(|each| each.name.as_str()),
+        Ok("quest.tides"),
+        "the short finds the quest alone"
+    );
+    assert_eq!(
+        mycelium
+            .named_network("ties.tides")
+            .map(|each| each.name.as_str()),
+        Ok("ties.tides"),
+        "while its name finds the network of ties"
+    );
+}
+
+#[test]
+fn a_network_of_ties_half_on_a_quest_is_titled_by_it_over_their_repository() {
+    let mycelium = tied_sessions().with_ties(&[woven(
+        "wren01",
+        &["WREN01", "KITE01", "GULL01", "TERN01"],
+        &[],
+    )]);
+    assert_eq!(
+        mycelium
+            .network("ties.wren01")
+            .and_then(|tied| tied.title.as_deref()),
+        Some("Tides"),
+        "a quest holding half comes before the repository holding all"
+    );
+}
+
+#[test]
+fn a_network_of_ties_across_quests_is_titled_by_their_repository_or_by_nothing() {
+    let mycelium = tied_sessions().with_ties(&[
+        // Tern on no quest, Gull on oars: the repository all share.
+        woven("tern01", &["TERN01", "GULL01"], &[]),
+    ]);
+    assert_eq!(
+        mycelium
+            .network("ties.tern01")
+            .and_then(|tied| tied.title.clone()),
+        Some("harbour".to_owned()),
+        "oars holds half, but a quest of one cell is no network, so the repository titles it"
+    );
+    let apart = [
+        session("WREN01", 1, "Wren", "idle", &[]),
+        session("KITE01", 2, "Kite", "idle", &[]),
+    ];
+    let mycelium = Mycelium::of("work", &[], &apart, &[]).with_ties(&[woven(
+        "wren01",
+        &["WREN01", "KITE01"],
+        &[],
+    )]);
+    assert_eq!(
+        mycelium
+            .network("ties.wren01")
+            .map(|tied| tied.title.clone()),
+        Some(None),
+        "cells sharing nothing title it with nothing"
+    );
+}
+
+#[test]
+fn a_realm_with_no_ties_draws_no_heading_for_them() {
+    let drawn = overview(&tied_sessions().with_ties(&[]), &look(), false, false);
+    assert!(!drawn.contains("tied by work"), "{drawn}");
+    let tied = tied_sessions().with_ties(&[woven("kite01", &["KITE01", "WREN01"], &[])]);
+    let drawn = overview(&tied, &look(), false, false);
+    assert!(drawn.contains("tied by work"), "{drawn}");
 }

@@ -16,15 +16,20 @@
 //! teams would share, or that reads as one of the swarm's acts or as
 //! `team` once cleaned as a page draws it, goes to neither, and one
 //! worked out goes to none where a quest gives it to its own.
+//!
+//! Long because every rule a short is held to, from what a keyboard types
+//! to why a name is held back, judges the same name, and its cases sit
+//! beside the rules they pin, which a split would set apart.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 use unicode_normalization::UnicodeNormalization;
+use unicode_script::{Script, UnicodeScript};
 use unicode_security::mixed_script::AugmentedScriptSet;
 use unicode_security::{RestrictionLevel, RestrictionLevelDetection, skeleton};
 
-use super::{address, title, unmarked};
+use super::{address, joining, title, unmarked};
 use crate::forage::BRAILLE_BLANK;
 
 /// The small words that name nothing, which a short name never holds.
@@ -62,17 +67,18 @@ pub(super) fn one_word(name: &str) -> bool {
 /// drew it, `reef pause` would pause Reef, and `pause` reach no team.
 /// A short's words may be typed apart, so each part between hyphens
 /// counts as a word too: `reef-pause`, typed as `reef pause`, would pause
-/// Reef. What draws on the letter before it is passed over, so a mark on
-/// `pause` hides no act; and a name led by a hyphen may be typed as a
-/// flag, as one a quest gives with a word led by hyphens is, as
-/// [`flags`] says.
+/// Reef. A [`mark`] and a joiner are passed over, so a mark on `pause`
+/// hides no act, even one Unicode counts a letter, as a Thai vowel above
+/// or a Devanagari vowel sign below is, which [`typable`] keeps as a
+/// mark; and a name led by a hyphen may be typed as a flag, as one a
+/// quest gives with a word led by hyphens is, as [`flags`] says.
 ///
 /// Each word is judged as Unicode's confusables draw it, by its skeleton,
 /// so one spelt in letters drawn like an act's, as Cyrillic's dze, a and
 /// u (U+0455, U+0430, U+0443) draw `say`, hides it as surely.
 fn acts_for(name: &str) -> bool {
     let drawn: String = skeleton(&unmarked(name).to_lowercase())
-        .filter(|each| each.is_alphanumeric() || !on_what_is_before(*each))
+        .filter(|each| !mark(*each) && !joiner(*each))
         .collect();
     let flagged = drawn.split(blank).any(|word| word.starts_with('-'));
     flagged
@@ -107,12 +113,13 @@ fn flags(given: &str) -> bool {
 /// allows, so no fullwidth, mathematical, circled or superscript form of
 /// ASCII, no Roman numeral and no script kept only for scholars; a mark
 /// only on a letter past ASCII, as a word's accents, viramas and tone
-/// marks are, [`MOST_MARKS`] at most in a row; a joiner only after a
-/// letter or mark; and its scripts no more mixed than Highly Restrictive
-/// allows, one script, or ASCII beside Han, kana or Hangul, so a Latin
-/// name with a Cyrillic or Greek letter drawn like its own, or a name
-/// mixing two such scripts, isn't kept; nor is one wholly of letters
-/// drawn as ASCII, as [`drawn_as_ascii`] says.
+/// marks are, [`MOST_MARKS`] at most in a row; a joiner only where it
+/// changes how its neighbours are drawn, as [`joining::kept`] says; and
+/// its scripts no more mixed than Highly Restrictive allows, one script,
+/// or Latin beside Han, kana or Hangul, accented Latin as much as ASCII,
+/// so a Latin name with a Cyrillic or Greek letter drawn like its own, or
+/// a name mixing two such scripts, isn't kept; nor is one wholly of
+/// letters drawn as ASCII, as [`drawn_as_ascii`] says.
 ///
 /// A hyphen bullet, as U+2043 is, a heavy minus or a box line, drawn as a
 /// hyphen by many fonts, would join `reef` to `pause` unseen, and two
@@ -130,22 +137,31 @@ fn typable(name: &str) -> bool {
     let mut marks = 0;
     let kept = (0..each.len()).all(|at| {
         let (now, before) = (each[at], at.checked_sub(1).map(|before| each[before]));
-        let on_a_letter = before.is_some_and(|before| before.is_alphabetic() || marks > 0);
+        // A kept joiner draws nothing, so a mark after it draws on the
+        // letter or mark before it, as a virama after Bengali's joined
+        // ra does.
+        let drawn_on = each[..at].iter().rev().find(|before| !joiner(**before));
+        let on_a_letter = drawn_on.is_some_and(|before| before.is_alphabetic() || marks > 0);
         let kept = if now.is_ascii() {
             now.is_ascii_alphanumeric() || matches!(now, '-' | '_' | '.')
         } else if joiner(now) {
-            on_a_letter
+            joining::kept(&each, at)
+        } else if mark(now) {
+            // A mark Unicode counts a letter, as Thai's vowels above and
+            // Hindi's below are, still draws on the letter before it, and
+            // a spacing vowel sign, as Hindi's aa is, belongs to it too,
+            // though a terminal gives it a cell.
+            on_a_letter && marks < MOST_MARKS && !drawn_on.is_some_and(char::is_ascii)
         } else if now.is_alphanumeric() {
             !long_dash(now)
                 || (before.is_some_and(cjk) && each.get(at + 1).is_none_or(|after| cjk(*after)))
         } else {
-            on_what_is_before(now)
-                && on_a_letter
-                && marks < MOST_MARKS
-                && !before.is_some_and(|before| before.is_ascii())
+            false
         };
-        marks = if !now.is_alphanumeric() && on_what_is_before(now) && !joiner(now) {
+        marks = if mark(now) {
             marks + 1
+        } else if joiner(now) {
+            marks
         } else {
             0
         };
@@ -183,7 +199,7 @@ const MOST_MARKS: usize = 3;
 
 /// Whether `each` is a joiner or non-joiner, which Persian and Indic
 /// words are spelt with, and which Unicode's profile allows only in
-/// context, as after a letter.
+/// context, as after a virama.
 const fn joiner(each: char) -> bool {
     matches!(each, '\u{200C}' | '\u{200D}')
 }
@@ -203,10 +219,15 @@ fn cjk(each: char) -> bool {
     (scripts.hanb || scripts.jpan || scripts.kore) && !scripts.is_all()
 }
 
-/// Whether `each` draws on what's before it, taking no cell of its own:
-/// a mark, as an accent or a virama is, or a joiner.
-fn on_what_is_before(each: char) -> bool {
-    unicode_width::UnicodeWidthChar::width(each) == Some(0)
+/// Whether `each` is a mark, as a short's rules judge one: of Unicode's
+/// General Category Mark (Mn, Mc or Me), lettered or not, and whatever
+/// cells a terminal gives it, as unicode-width gives Devanagari's spacing
+/// vowel signs one, so none leads a name and a run of them is capped as
+/// any marks are. Width is for drawing, not for what belongs to a letter.
+/// The one test both [`typable`] and [`acts_for`] use, so a mark
+/// `typable` keeps on a letter can't keep an act from being found.
+pub(super) fn mark(each: char) -> bool {
+    unicode_normalization::char::is_combining_mark(each)
 }
 
 /// Whether `each` is drawn as a space between words.
@@ -224,16 +245,61 @@ pub(crate) fn drawn_form(text: &str, folded: bool) -> String {
     if folded { hyphens(&lower) } else { lower }
 }
 
+/// Whether `title` holds `asked` as a part as typed, each in its
+/// [`drawn_form`] with dashes `folded` or not.
+pub(crate) fn title_holds(title: &str, asked: &str, folded: bool) -> bool {
+    drawn_form(title, folded).contains(&drawn_form(asked, folded))
+}
+
+/// Whether `title` holds `asked` past the marks on its Latin letters,
+/// each in its [`drawn_form`] with dashes `folded` or not, as `cafe`
+/// finds Café Tides, since a keyboard with no accents types a title's
+/// word so. Asked with a mark, it's never sought so, only as typed, so a
+/// mark that tells two words apart, as an accent or a vowel sign may,
+/// still does. A search tries this only where no title holds what's
+/// asked as [`title_holds`] says, so a title found past its accents
+/// never takes what another names as typed.
+pub(crate) fn title_holds_unaccented(title: &str, asked: &str, folded: bool) -> bool {
+    let asked = drawn_form(asked, folded);
+    !asked.nfd().any(mark) && past_latin_marks(&drawn_form(title, folded)).contains(&asked)
+}
+
+/// `text` without the marks on its Latin letters, each judged by the
+/// nearest character before it that isn't a mark, composed again (NFC).
+/// Only Latin's, since there a mark is an accent a keyboard may leave
+/// off; in another script it's as much the word as its letters are, as
+/// Devanagari's vowel sign aa makes kam kaam, and kana's voicing mark,
+/// which decomposition parts from its letter, makes ka ga. Passing over
+/// those would find a word that was never asked for.
+fn past_latin_marks(text: &str) -> String {
+    let mut on_latin = false;
+    text.nfd()
+        .filter(|each| {
+            if mark(*each) {
+                !on_latin
+            } else {
+                on_latin = each.script() == Script::Latin;
+                true
+            }
+        })
+        .nfc()
+        .collect()
+}
+
 /// `text` with each dash the keyboard's hyphen, as a short is held, so
 /// what a person asks for meets it however its dashes are spelt.
 pub(crate) fn hyphens(text: &str) -> String {
     text.replace(dash, "-")
 }
 
-/// Whether `each` is a dash, as Unicode 16's Dash property says: a
-/// hyphen, an en or em dash, a minus sign, and their small, fullwidth and
-/// other scripts' forms, each read as a keyboard's hyphen. Taken from
-/// PropList-16.0.0.txt, so a later Unicode's dashes are drawn as written.
+/// Whether `each` is a dash, as the Dash property of Unicode 18, the
+/// version unicode-security's tables are pinned at, says: a hyphen, an en
+/// or em dash, a minus sign, and their small, fullwidth and other
+/// scripts' forms, each read as a keyboard's hyphen. Written out from
+/// PropList-16.0.0.txt, whose Dash list PropList-18.0.0.txt keeps as it
+/// is. A later Unicode's new dashes are drawn as written until this is
+/// checked against its PropList.txt, as Cargo.toml says to when the pin
+/// moves.
 fn dash(each: char) -> bool {
     matches!(
         each,
@@ -362,6 +428,63 @@ fn given(team: &Value) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
+/// Why a team's name is held back, so a person told of it knows what to
+/// change in its quest: each check [`short_names`] makes, in its order,
+/// and last, kept by every check but drawn alike with another's.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Held {
+    /// Typed as it's drawn, it hands `swarm` a flag, as [`flags`] says.
+    Flag,
+    /// It's drawn as one of the swarm's acts, as [`acts_for`] says.
+    Act,
+    /// It can't be typed as it's drawn, as [`typable`] says, or it's
+    /// drawn blank.
+    Untypable,
+    /// Kept by every check, but drawn alike with another team's name.
+    DrawnAlike,
+}
+
+impl Held {
+    /// The reason as a refusal says it, after "held back".
+    const fn why(self) -> &'static str {
+        match self {
+            Self::Flag => "as it hands swarm a flag when typed as it's drawn",
+            Self::Act => "as it's drawn as one of swarm's acts",
+            Self::Untypable => "as it can't be typed as it's drawn",
+            Self::DrawnAlike => "as it's drawn as another team's name too",
+        }
+    }
+}
+
+/// Why `name`, in its [`typed_form`] and spelt as `spelt`, is held back
+/// by its own words, the first check that refuses it, or none where each
+/// keeps it. The one judgement [`short_names`] keeps a name by and
+/// [`unnamed`] tells a person of, so the two can't drift apart.
+fn refused(name: &str, spelt: &str) -> Option<Held> {
+    if flags(spelt) {
+        Some(Held::Flag)
+    } else if acts_for(name) {
+        Some(Held::Act)
+    } else if name.is_empty() || !typable(name) {
+        Some(Held::Untypable)
+    } else {
+        None
+    }
+}
+
+/// Why the name `team`'s quest gives it is held back: refused by its own
+/// words, else drawn alike with another team's, which is all that holds
+/// back a name every check keeps.
+fn held_as(team: &Value) -> Held {
+    let spelt = team
+        .get("swarm")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    given(team)
+        .and_then(|name| refused(&name, spelt))
+        .unwrap_or(Held::DrawnAlike)
+}
+
 /// Each team's short name, by its address, for those that have one that's
 /// theirs alone.
 #[must_use]
@@ -378,9 +501,6 @@ pub fn short_names(teams: &[Value]) -> BTreeMap<String, String> {
             (address(team), typed.collect())
         })
         .collect();
-    // One that cleans to nothing would be drawn blank, and offered to a
-    // shell as an empty word.
-    let fit = |name: &str| !acts_for(name) && typable(name) && !name.is_empty();
     // Each team's name, and whether it may be kept. A name a quest gave
     // and that's refused stays, to be counted as a twin: its quest's
     // person still calls the team by it, and one typing it as it's drawn
@@ -401,14 +521,16 @@ pub fn short_names(teams: &[Value]) -> BTreeMap<String, String> {
                     .get("swarm")
                     .and_then(Value::as_str)
                     .unwrap_or_default();
-                let kept = !flags(spelt) && fit(&name);
+                let kept = refused(&name, spelt).is_none();
                 return Some((me, name, kept));
             }
             // A worked-out name is held in its typed form too, as a
             // title's word may hold a braille blank or a control. One
             // refused is no name anyone calls the team by, so it's let go.
+            // A typed form holds no blank to part a flag from the word
+            // before it, so it's judged as it's spelt.
             Some((me, typed_form(&short(title(team), &shared)?)))
-                .filter(|(_, name)| !chosen.contains(name) && fit(name))
+                .filter(|(_, name)| !chosen.contains(name) && refused(name, name).is_none())
                 .map(|(me, name)| (me, name, true))
         })
         .collect();
@@ -457,7 +579,8 @@ pub(crate) fn held_back<'a>(
 }
 
 /// Why nothing answers `asked`, naming each of `held` whose quest gives
-/// it that name, held back, and how to reach it instead: by its address,
+/// it that name, held back, why its own name was, each reason once, and
+/// how to reach it instead: by its address,
 /// where `typeable` says typing it reaches that team, else by its title.
 /// A held-back name finds nothing by a title holding it, so a team whose
 /// own title holds its name, as `Tide;plan` holds `tide;plan`, is
@@ -468,8 +591,6 @@ pub(crate) fn unnamed(
     nothing: &str,
     typeable: &dyn Fn(&str) -> bool,
 ) -> String {
-    let why = "held back as, typed or drawn, it reads as more than one name or as other than \
-               a name";
     let typed: Vec<Option<&str>> = held
         .iter()
         .map(|team| Some(address(team)).filter(|address| typeable(address)))
@@ -497,6 +618,7 @@ pub(crate) fn unnamed(
             format!("ask {}", each.join(", or "))
         }
     };
+    let why = reasons(held, &titles);
     match titles.as_slice() {
         [] => format!("{nothing} {asked}"),
         [title] => format!("{nothing} {asked}: {title}'s quest gives it that name, {why}; {ask}"),
@@ -506,6 +628,28 @@ pub(crate) fn unnamed(
             many.join(", ")
         ),
     }
+}
+
+/// Why each of `held`, titled as `titles` say, was held back: one reason
+/// once, where they share it, else each reason with the teams it holds
+/// back, in the order they're named.
+fn reasons(held: &[&Value], titles: &[String]) -> String {
+    let mut each: Vec<(Held, Vec<&str>)> = Vec::new();
+    for (team, title) in held.iter().zip(titles) {
+        let reason = held_as(team);
+        match each.iter_mut().find(|(said, _)| *said == reason) {
+            Some((_, teams)) => teams.push(title),
+            None => each.push((reason, vec![title])),
+        }
+    }
+    if let [(reason, _)] = each.as_slice() {
+        return format!("held back {}", reason.why());
+    }
+    let said: Vec<String> = each
+        .iter()
+        .map(|(reason, teams)| format!("for {} {}", super::joined(teams, "and"), reason.why()))
+        .collect();
+    format!("held back {}", said.join(", and "))
 }
 
 /// What a person types to reach `team`: its short name, else its title.
@@ -536,12 +680,13 @@ pub(crate) fn says_again(title: &str, short: &str) -> bool {
 mod tests {
     use serde_json::json;
 
-    use super::{acts_for, says_again, short_names, typable, typed_form, unnamed};
+    use super::{acts_for, held_back, says_again, short_names, typable, typed_form, unnamed};
 
     #[test]
     fn every_dash_is_typed_as_the_keyboard_s_hyphen_and_nothing_beside_one() {
-        // Unicode 16's Dash property, as PropList-16.0.0.txt lists it, its
-        // ranges written out, and the character either side of each entry.
+        // Unicode 18's Dash property, as PropList-18.0.0.txt lists it,
+        // unchanged since 16, its ranges written out, and the character
+        // either side of each entry.
         let dashes = [
             0x2D, 0x58A, 0x5BE, 0x1400, 0x1806, 0x2010, 0x2011, 0x2012, 0x2013, 0x2014, 0x2015,
             0x2053, 0x207B, 0x208B, 0x2212, 0x2E17, 0x2E1A, 0x2E3A, 0x2E3B, 0x2E40, 0x2E5D, 0x301C,
@@ -705,6 +850,24 @@ mod tests {
     }
 
     #[test]
+    fn a_mark_unicode_counts_a_letter_hides_no_act() {
+        // A Thai vowel above, a Devanagari vowel sign below and a
+        // combining Cyrillic letter above: Unicode counts each a letter,
+        // yet each draws on the letter before it, as `typable` counts a
+        // mark. No act spelt in a script but Latin and carrying one is
+        // kept by `typable`, so the act check is pinned alone.
+        let hid: Vec<&str> = [
+            "pau\u{E34}se",
+            "say\u{941}",
+            "\u{455}\u{430}\u{443}\u{2DE0}",
+        ]
+        .into_iter()
+        .filter(|marked| !acts_for(marked))
+        .collect();
+        assert!(hid.is_empty(), "these hid their act: {hid:?}");
+    }
+
+    #[test]
     fn a_refusal_names_each_held_back_team_by_what_reaches_it() {
         let teams = [
             json!({"key": "team:KESTRL", "title": "Kestrel"}),
@@ -721,6 +884,72 @@ mod tests {
         assert!(
             said.ends_with("ask for it by its title"),
             "a team whose address can't be typed was offered it: {said}"
+        );
+    }
+
+    /// Why nothing is named `asked` among `teams`, as a refusal says it.
+    fn refusal(teams: &[serde_json::Value], asked: &str) -> String {
+        let shorts = short_names(teams);
+        let held = held_back(teams, &shorts, asked);
+        unnamed(asked, &held, "no team is named", &|_| true)
+    }
+
+    #[test]
+    fn each_held_back_team_is_told_why_its_own_name_was() {
+        let teams = [
+            json!({"key": "team:KESTRL", "title": "Kestrel", "swarm": "kestrel --names"}),
+            json!({"key": "team:OSPREY", "title": "Osprey", "swarm": "osprey pause"}),
+            json!({"key": "team:SKIFFS", "title": "Skiff", "swarm": "skiff;plan"}),
+            json!({"key": "team:HERONS", "title": "Heron", "swarm": "wren"}),
+            json!({"key": "team:WRENS1", "title": "Wren", "swarm": "wren"}),
+        ];
+        for (asked, why) in [
+            (
+                "kestrel --names",
+                "Kestrel's quest gives it that name, held back as it hands swarm a flag when \
+                 typed as it's drawn; ask for it by its address, KESTRL",
+            ),
+            (
+                "osprey pause",
+                "Osprey's quest gives it that name, held back as it's drawn as one of swarm's \
+                 acts; ask for it by its address, OSPREY",
+            ),
+            (
+                "skiff;plan",
+                "Skiff's quest gives it that name, held back as it can't be typed as it's \
+                 drawn; ask for it by its address, SKIFFS",
+            ),
+            (
+                "wren",
+                "the quests of Heron and Wren each give their team that name, held back as \
+                 it's drawn as another team's name too; ask for one by its address, HERONS or \
+                 WRENS1",
+            ),
+        ] {
+            let said = refusal(&teams, asked);
+            assert_eq!(
+                said,
+                format!("no team is named {asked}: {why}"),
+                "{asked} was held back for another reason, or said it more than once"
+            );
+        }
+    }
+
+    #[test]
+    fn two_teams_held_back_for_different_reasons_are_each_told_their_own() {
+        // Cyrillic's ie draws Tern's name, mixed with Latin letters, so
+        // it can't be typed, and the name it's drawn as is held back too.
+        let teams = [
+            json!({"key": "team:TERNS1", "title": "Tern", "swarm": "tern"}),
+            json!({"key": "team:TERNS2", "title": "Tern Watch", "swarm": "t\u{435}rn"}),
+        ];
+        assert_eq!(
+            refusal(&teams, "tern"),
+            "no team is named tern: the quests of Tern and Tern Watch each give their team \
+             that name, held back for Tern as it's drawn as another team's name too, and for \
+             Tern Watch as it can't be typed as it's drawn; ask for one by its address, TERNS1 \
+             or TERNS2",
+            "two teams held back for different reasons were given one"
         );
     }
 

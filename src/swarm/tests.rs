@@ -7,7 +7,7 @@
 use serde_json::{Value, json};
 
 use super::{
-    Look, Swarm, WHOLE, aligned, drawn_width, fit, most_steps, overview, padded, team, typed,
+    LONGEST_RUN, Look, Swarm, WHOLE, aligned, drawn_width, fit, overview, padded, team, typed,
     unmarked, within, wrapped,
 };
 
@@ -147,6 +147,36 @@ fn a_team_says_its_lead_landing_teams_within_sessions_and_meetings() {
         shown.lines().collect::<Vec<_>>(),
         expected,
         "one team, whole:\n{shown}"
+    );
+}
+
+#[test]
+fn into_a_pipe_a_team_says_when_it_landed_with_its_day_and_zone() {
+    // A copy is read later or elsewhere, where 15:54 alone says nothing.
+    let whole = Look {
+        width: WHOLE,
+        ..look()
+    };
+    let shown = team(&swarm(), "harb", &whole).expect("Harbour is found by its name");
+    assert_eq!(
+        shown.lines().nth(1),
+        Some("landed Hear the Tide · skiff#12 · Thu 12 Nov 2026 15:54 UTC (+00:00)"),
+        "a landing drawn into a pipe said only its hour:\n{shown}"
+    );
+}
+
+#[test]
+fn into_a_pipe_a_time_is_stamped_in_the_looks_zone_on_its_own_day() {
+    // Five and a half hours ahead of UTC, 20:00 there is 01:30 the next
+    // day here, so a stamp drawn in UTC, or dated by UTC's day, fails.
+    // Twin of tests/zone, apart on purpose: its spelled-out stamp is the format's sole oracle.
+    let zone = jiff::tz::TimeZone::posix("<+0530>-5:30").expect("a POSIX zone");
+    let mut piped = whole();
+    piped.now = piped.now.with_time_zone(zone);
+    assert_eq!(
+        piped.when("2026-11-12T20:00:00Z").as_deref(),
+        Some("Fri 13 Nov 2026 01:30 +0530 (+05:30)"),
+        "a piped time wasn't stamped in the look's zone, on its own day"
     );
 }
 
@@ -479,6 +509,49 @@ fn drawn_whole_the_counts_line_up_after_the_widest_name_and_nothing_trails() {
 }
 
 #[test]
+fn drawn_whole_a_member_s_name_keeps_every_mark_it_was_written_with() {
+    // Into a pipe a reader that greps or saves the text has all of it,
+    // so a name is drawn as written, though a cut would take a pile of
+    // marks this long at any width: a hundred steps on a name of five
+    // cells, where a cut keeps eight to each cell and one more.
+    let name = format!("Coral{}", "\u{301}".repeat(100));
+    let mut swarm = swarm();
+    let coral = swarm
+        .sessions
+        .iter_mut()
+        .find(|session| session["id"] == "s-coral")
+        .expect("Reef's one");
+    coral["title"] = json!(&name);
+    let shown = team(&swarm, "reef", &whole()).expect("Reef drawn");
+    assert!(
+        shown.contains(&name),
+        "a member's name lost marks drawn whole:\n{shown}"
+    );
+}
+
+#[test]
+fn a_wide_short_name_keeps_every_title_in_line() {
+    let mut swarm = swarm();
+    // Four characters, wider in cells than the other's four and as wide
+    // counted by character, so counting characters shows.
+    swarm.teams[0]["swarm"] = json!("港湾港湾");
+    swarm.teams[1]["swarm"] = json!("tide");
+    let shown = overview(&swarm, &look());
+    // Measured by Unicode's widths directly, not by the code under test,
+    // as nothing here is coloured.
+    let at = |title: &str| {
+        shown.lines().find_map(|line| {
+            line.find(title)
+                .map(|at| <str as unicode_width::UnicodeWidthStr>::width(&line[..at]))
+        })
+    };
+    assert!(
+        at("Reef").is_some() && at("Reef") == at("Harbour"),
+        "a wide short name moved its title:\n{shown}"
+    );
+}
+
+#[test]
 fn a_short_name_that_is_another_s_address_is_never_drawn_or_offered() {
     // Typed, it would reach the session BUSY, not Reef.
     let mut swarm = swarm();
@@ -577,6 +650,82 @@ fn a_team_held_back_by_its_title_s_act_is_reached_by_its_title_however_dashed() 
 }
 
 #[test]
+fn a_title_is_found_by_a_part_typed_without_its_accents() {
+    // A keyboard with no accents types a title's word without them, and
+    // the title is found however its accents are spelt; asked with one,
+    // the word is sought as typed, so another accent finds nothing.
+    for spelt in ["Bootstrap Caf\u{E9} Tides", "Bootstrap Cafe\u{301} Tides"] {
+        let mut swarm = swarm();
+        swarm.teams[1]["swarm"] = json!("dock");
+        swarm.teams[1]["title"] = json!(spelt);
+        for asked in ["cafe", "caf\u{E9}", "Cafe\u{301} tides"] {
+            let found = team(&swarm, asked, &look()).unwrap_or_default();
+            assert!(
+                found.starts_with("Bootstrap"),
+                "{asked} missed {spelt}: {found}"
+            );
+        }
+        assert!(
+            team(&swarm, "caf\u{E8}", &look()).is_err(),
+            "another accent found {spelt}"
+        );
+    }
+}
+
+#[test]
+fn a_title_holding_a_part_as_typed_is_found_before_one_holding_it_past_accents() {
+    // Reef's title holds cafe as typed and Harbour's only past an accent,
+    // so Reef alone is found; with Reef's title holding it no more,
+    // Harbour is. Each is given a name, so neither is found by a short
+    // name worked out of its title, as Reef would be by cafe.
+    let mut swarm = swarm();
+    swarm.teams[1]["swarm"] = json!("dock");
+    swarm.teams[1]["title"] = json!("Caf\u{E9} Tides");
+    swarm.teams[0]["swarm"] = json!("skiff");
+    swarm.teams[0]["title"] = json!("Osprey cafe run");
+    let found = team(&swarm, "cafe", &look()).unwrap_or_else(|why| panic!("{why}"));
+    assert!(found.starts_with("Osprey"), "cafe found another: {found}");
+    swarm.teams[0]["title"] = json!("Osprey");
+    let found = team(&swarm, "cafe", &look()).unwrap_or_else(|why| panic!("{why}"));
+    assert!(
+        found.starts_with("Caf\u{E9} Tides"),
+        "cafe found another: {found}"
+    );
+}
+
+#[test]
+fn a_title_is_found_past_the_marks_on_its_latin_letters_alone() {
+    // Kestrel's title holds kaam, Devanagari's \u{915}\u{93E}\u{92E},
+    // which kam, \u{915}\u{92E}, isn't; and osprey's holds kana's ga ki,
+    // \u{304C}\u{304D}, which ka ki, \u{304B}\u{304D}, isn't. Their marks
+    // make the word, so neither is found by the other; a Latin accent
+    // beside kaam is still passed over for the keyboard's spelling.
+    let found = |title: &str, asked: &str| {
+        let mut swarm = swarm();
+        swarm.teams[1]["swarm"] = json!("dock");
+        swarm.teams[1]["title"] = json!(title);
+        team(&swarm, asked, &look()).is_ok()
+    };
+    for (title, asked, expected) in [
+        ("Kestrel \u{915}\u{93E}\u{92E}", "\u{915}\u{92E}", false),
+        ("Osprey \u{304C}\u{304D}", "\u{304B}\u{304D}", false),
+        ("Kestrel Cafe\u{301} \u{915}\u{93E}\u{92E}", "cafe", true),
+        ("Kestrel Caf\u{E9} \u{915}\u{93E}\u{92E}", "cafe", true),
+        (
+            "Kestrel Caf\u{E9} \u{915}\u{93E}\u{92E}",
+            "\u{915}\u{92E}",
+            false,
+        ),
+    ] {
+        assert_eq!(
+            found(title, asked),
+            expected,
+            "whether {asked} finds {title}"
+        );
+    }
+}
+
+#[test]
 fn a_short_spelt_with_any_dash_is_drawn_with_a_hyphen_and_reached_however_dashed() {
     // A dash drawn like a hyphen is typed as the keyboard's, and asked
     // for as the quest spelt it, or with another dash, it reaches the
@@ -639,6 +788,7 @@ fn a_short_a_keyboard_types_is_kept_and_one_it_cannot_is_not() {
             "\u{939}\u{93F}\u{928}\u{94D}\u{926}\u{940}",
         ),
         ("\u{E44}\u{E21}\u{E48}", "\u{E44}\u{E21}\u{E48}"),
+        ("\u{E17}\u{E35}\u{E48}", "\u{E17}\u{E35}\u{E48}"),
         (
             "\u{91C}\u{93C}\u{94D}\u{92F}\u{93E}\u{926}\u{93E}",
             "\u{91C}\u{93C}\u{94D}\u{92F}\u{93E}\u{926}\u{93E}",
@@ -647,6 +797,17 @@ fn a_short_a_keyboard_types_is_kept_and_one_it_cannot_is_not() {
         (
             "\u{645}\u{6CC}\u{200C}\u{62E}\u{648}\u{627}\u{647}\u{645}",
             "\u{645}\u{6CC}\u{200C}\u{62E}\u{648}\u{627}\u{647}\u{645}",
+        ),
+        // A joiner between Bengali's ra and a virama, which Bengali
+        // spells ra with a ya-phala by.
+        (
+            "\u{9B0}\u{200D}\u{9CD}\u{9AF}\u{9BE}\u{9AC}",
+            "\u{9B0}\u{200D}\u{9CD}\u{9AF}\u{9BE}\u{9AC}",
+        ),
+        // A joiner after a virama, as Hindi spells ka's half form.
+        (
+            "\u{915}\u{94D}\u{200D}\u{937}",
+            "\u{915}\u{94D}\u{200D}\u{937}",
         ),
         ("Kelp \u{2013} Beds", "kelp---beds"),
     ] {
@@ -690,8 +851,20 @@ fn a_short_a_keyboard_types_is_kept_and_one_it_cannot_is_not() {
         "q\u{301}",
         "v2\u{20E3}",
         "g\u{259}\u{301}\u{302}\u{303}\u{304}",
+        // Vowel signs Unicode counts letters are marks all the same.
+        "\u{915}\u{941}\u{941}\u{941}\u{941}",
+        "\u{941}\u{915}",
+        // So are spacing vowel signs, though a terminal gives each a cell.
+        "\u{915}\u{93E}\u{93E}\u{93E}\u{93E}",
+        "\u{93E}\u{915}",
         // A non-joiner after a digit joins nothing a word spells.
         "\u{663}\u{200C}\u{628}",
+        // Nor between letters that don't join, nor a joiner before a
+        // virama but after Bengali's ra: each draws as the name without
+        // it, which reaches no team.
+        "tid\u{E9}\u{200C}\u{E9}",
+        "\u{43C}\u{438}\u{200C}\u{440}",
+        "\u{915}\u{200D}\u{94D}",
         // Drawn like a hyphen by many fonts, and no dash: a hyphen
         // bullet, a heavy minus, a box line and a modifier minus.
         "reef\u{2043}pause",
@@ -711,6 +884,28 @@ fn a_short_a_keyboard_types_is_kept_and_one_it_cannot_is_not() {
 }
 
 #[test]
+fn a_non_joiner_is_kept_only_after_a_letter_that_joins_onward() {
+    // Alef joins the letter before it but never the one after, so a
+    // non-joiner after it parts nothing and wren's name is refused; after
+    // beh, which joins both ways, it parts the two behs and is kept.
+    let refused = "\u{627}\u{200C}\u{628}";
+    let kept = "\u{628}\u{200C}\u{628}";
+    let mut wren = swarm();
+    wren.teams[1]["swarm"] = json!(refused);
+    assert!(
+        !typed(&wren).iter().any(|name| name == refused),
+        "a non-joiner after alef was kept: {:?}",
+        typed(&wren)
+    );
+    wren.teams[1]["swarm"] = json!(kept);
+    assert!(
+        typed(&wren).iter().any(|name| name == kept),
+        "a non-joiner after beh was refused: {:?}",
+        typed(&wren)
+    );
+}
+
+#[test]
 fn a_name_a_quest_gave_and_that_is_held_back_says_why_it_reaches_no_team() {
     // Harbour's quest names it with a character a shell reads otherwise,
     // so the name is held back, and asking for it says whose it was;
@@ -720,9 +915,8 @@ fn a_name_a_quest_gave_and_that_is_held_back_says_why_it_reaches_no_team() {
     assert_eq!(
         team(&held, "tide;plan", &look()),
         Err(
-            "no team is named tide;plan: Harbour's quest gives it that name, held back as, \
-             typed or drawn, it reads as more than one name or as other than a name; ask for it \
-             by its address, HARBOR"
+            "no team is named tide;plan: Harbour's quest gives it that name, held back as it \
+             can't be typed as it's drawn; ask for it by its address, HARBOR"
                 .to_owned()
         ),
         "a held-back name said nothing of why"
@@ -740,9 +934,13 @@ fn a_name_a_quest_gave_and_that_is_held_back_says_why_it_reaches_no_team() {
     );
 }
 
-/// Why a held-back name reaches no team, as a refusal words it.
-const HELD_BACK: &str =
-    "held back as, typed or drawn, it reads as more than one name or as other than a name";
+/// Why a name that can't be typed as it's drawn reaches no team, as a
+/// refusal words it.
+const UNTYPABLE: &str = "held back as it can't be typed as it's drawn";
+
+/// Why a name every check keeps but drawn as another team's reaches no
+/// team, as a refusal words it after the teams it holds back.
+const DRAWN_ALIKE: &str = "as it's drawn as another team's name too";
 
 #[test]
 fn a_held_back_team_whose_title_holds_its_name_is_reached_by_its_address() {
@@ -754,7 +952,7 @@ fn a_held_back_team_whose_title_holds_its_name_is_reached_by_its_address() {
     assert_eq!(
         team(&held, "tide;plan", &look()),
         Err(format!(
-            "no team is named tide;plan: Tide;plan's quest gives it that name, {HELD_BACK}; \
+            "no team is named tide;plan: Tide;plan's quest gives it that name, {UNTYPABLE}; \
              ask for it by its address, HARBOR"
         )),
         "a held-back name named no way to reach its team"
@@ -774,10 +972,18 @@ fn a_name_a_quest_gave_and_that_is_refused_keeps_any_drawn_alike_from_another() 
     // it. A name refused as untypable is drawn alike with the keyboard's
     // spelling too, as a Cyrillic i is with `tide` and a hyphen bullet is
     // with `tide-plan`, and one retyping it by eye types that.
-    for (refused, alike) in [
-        ("kelp --names", "kelp---names"),
-        ("t\u{456}de", "tide"),
-        ("tide\u{2043}plan", "tide-plan"),
+    for (refused, alike, why) in [
+        (
+            "kelp --names",
+            "kelp---names",
+            "as it hands swarm a flag when typed as it's drawn",
+        ),
+        ("t\u{456}de", "tide", "as it can't be typed as it's drawn"),
+        (
+            "tide\u{2043}plan",
+            "tide-plan",
+            "as it can't be typed as it's drawn",
+        ),
     ] {
         let mut twins = swarm();
         twins.teams[1]["swarm"] = json!(refused);
@@ -792,7 +998,8 @@ fn a_name_a_quest_gave_and_that_is_refused_keeps_any_drawn_alike_from_another() 
                 team(&twins, asked, &look()),
                 Err(format!(
                     "no team is named {asked}: the quests of Reef and Harbour each give their \
-                     team that name, {HELD_BACK}; ask for one by its address, REEF01 or HARBOR"
+                     team that name, held back for Reef {DRAWN_ALIKE}, and for Harbour {why}; \
+                     ask for one by its address, REEF01 or HARBOR"
                 )),
                 "{asked} reached a team, or named only one, beside {refused}"
             );
@@ -810,7 +1017,7 @@ fn a_name_a_quest_gave_and_that_is_refused_keeps_any_drawn_alike_from_another() 
     assert_eq!(
         team(&drawn, "kelp", &look()),
         Err(format!(
-            "no team is named kelp: Harbour's quest gives it that name, {HELD_BACK}; ask for \
+            "no team is named kelp: Harbour's quest gives it that name, {UNTYPABLE}; ask for \
              it by its address, HARBOR"
         )),
         "kelp reached Kelp beside ke\u{1C0}p"
@@ -1049,7 +1256,7 @@ fn drawn_whole_a_long_name_is_never_cut_and_runs_on_alone() {
         lines
             .iter()
             .filter(|line| !line.starts_with("reef"))
-            .all(|line| line.chars().count() <= 80),
+            .all(|line| drawn_width(line) <= 80),
         "one long name pushed the other rows past 80 columns:\n{shown}"
     );
 }
@@ -1260,9 +1467,130 @@ fn width_is_counted_in_the_cells_a_terminal_draws() {
         ("👩\u{200D}💻", 2, "an emoji joined from two takes two"),
         ("❤\u{FE0F}", 2, "a heart made an emoji takes two"),
         ("\u{1b}[1m港\u{1b}[0m", 2, "a colour's escape takes none"),
+        ("👍\u{1F3FD}", 2, "a skin tone joins its hand"),
+        ("\u{1F1E8}\u{1F1E6}", 2, "a flag's two letters take two"),
+        ("1\u{FE0F}\u{20E3}", 2, "a keycap takes two"),
+        (
+            "👩\u{200D}❤\u{FE0F}\u{200D}👨",
+            2,
+            "a couple joined through a heart takes two",
+        ),
+        (
+            "👩\u{1F3FD}\u{200D}💻",
+            2,
+            "a toned emoji joined on takes two",
+        ),
+        (
+            "🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}",
+            2,
+            "a flag spelled in tags takes two",
+        ),
+        (
+            "👩\u{200D}\u{3001}",
+            4,
+            "a wide mark joined to an emoji takes its own two",
+        ),
+        (
+            "\u{263A}\u{200D}\u{1F469}",
+            3,
+            "a one-cell pictograph joined to an emoji takes its own cell beside the emoji's two",
+        ),
+        // Joined after a letter, a skin tone is given its two beside the
+        // letter's one by Unicode's widths, as a terminal draws, whether
+        // it is measured with the letter or apart.
+        (
+            "a\u{200D}\u{1F3FD}",
+            3,
+            "a skin tone joined to a letter takes its own two",
+        ),
+        // Asked for as text, a wide emoji counts one cell, as Unicode's
+        // widths and a terminal that honours the selector draw it; one
+        // drawing each code point alone draws it two.
+        (
+            "\u{231A}\u{FE0E}",
+            1,
+            "a wide emoji asked for as text takes one",
+        ),
     ] {
         assert_eq!(drawn_width(text), wide, "{what}: {text:?}");
     }
+}
+
+#[test]
+fn a_letter_a_ligature_joins_still_takes_its_own_cell() {
+    // Unicode's width rules count each of these ligatures narrower than
+    // its letters, but a terminal draws each letter in a cell of its own.
+    for (text, wide, what) in [
+        ("\u{644}\u{627}", 2, "Arabic's lam-alef"),
+        (
+            "\u{644}\u{64E}\u{627}",
+            2,
+            "lam-alef with a vowel mark between",
+        ),
+        ("\u{5D0}\u{200D}\u{5DC}", 2, "Hebrew's alef-lamed"),
+        (
+            "\u{1780}\u{17D2}\u{1780}",
+            2,
+            "a Khmer letter and its subscript",
+        ),
+        (
+            "\u{1781}\u{17D2}\u{1782}\u{17D2}\u{1783}",
+            3,
+            "a Khmer letter and a chain of two subscripts",
+        ),
+        ("\u{A4F9}\u{A4FC}", 2, "Lisu's tone letters"),
+        ("\u{10C32}\u{200D}\u{10C03}", 2, "Old Turkic's ligature"),
+        ("\u{1A15}\u{1A17}\u{200D}\u{1A10}", 2, "Buginese's ligature"),
+        ("\u{2D4F}\u{200D}\u{2D3E}", 2, "Tifinagh's ligature"),
+        (
+            "👩\u{200D}\u{5D0}\u{200D}\u{5DC}",
+            4,
+            "a ligature joined on after an emoji",
+        ),
+        ("•\u{200D}\u{5D0}\u{200D}\u{5DC}", 3, "or after a sign"),
+        (
+            "\u{200D}\u{5D0}\u{200D}\u{5DC}",
+            2,
+            "or after a joiner alone",
+        ),
+        // An emoji after a letter's joiner counts in full, as Unicode's
+        // widths count it.
+        ("\u{5D0}\u{200D}👩", 3, "an emoji after a letter's joiner"),
+        ("a\u{200D}👩", 3, "or after a Latin letter's"),
+        (
+            "\u{915}\u{94D}\u{200D}👩",
+            3,
+            "or after a half form's, its virama taking none",
+        ),
+        // A letter that is an emoji too, given the emoji selector, starts
+        // an emoji's sequence, counted two cells whole as any pictograph's.
+        (
+            "\u{2139}\u{FE0F}\u{200D}👩",
+            2,
+            "the information sign as an emoji, joined to one",
+        ),
+        (
+            "\u{263A}\u{FE0F}\u{200D}👩",
+            2,
+            "as a smile joined to one is",
+        ),
+    ] {
+        assert_eq!(drawn_width(text), wide, "{what}: {text:?}");
+    }
+    // So a cut to the room keeps no more than the room, and a pad fills it.
+    let lam_alefs = "\u{644}\u{627}".repeat(10);
+    assert_eq!(
+        drawn_width(&fit(&lam_alefs, 10)),
+        10,
+        "{:?}",
+        fit(&lam_alefs, 10)
+    );
+    assert_eq!(drawn_width(&padded("\u{644}\u{627}", 4)), 4);
+    assert_eq!(
+        within("\u{1780}\u{17D2}\u{1780}", 1),
+        "\u{1780}",
+        "a coeng left at the cut goes with its letter"
+    );
 }
 
 #[test]
@@ -1556,17 +1884,17 @@ fn a_for_is_cleaned_by_what_protocol_lists() {
 
 #[test]
 fn a_cut_keeps_the_longest_start_that_fits_as_measured_whole() {
-    // Measured by Unicode's widths directly, a start at a time, as the
-    // cut measured before it settled what it had walked.
+    // Measured whole by the cell count, a start at a time, as the cut
+    // measured before it settled what it had walked.
     fn longest(text: &str, room: usize) -> &str {
         let mut kept = "";
         for (at, each) in text.char_indices() {
             let start = &text[..at + each.len_utf8()];
-            if <str as unicode_width::UnicodeWidthStr>::width(start) <= room {
+            if drawn_width(start) <= room {
                 kept = start;
             }
         }
-        kept.trim_end_matches('\u{200D}')
+        kept.trim_end_matches(['\u{200D}', '\u{17D2}'])
     }
     let mut wrong = Vec::new();
     for text in [
@@ -1576,11 +1904,19 @@ fn a_cut_keeps_the_longest_start_that_fits_as_measured_whole() {
         "🇨🇦🇺🇸 1\u{FE0F}\u{20E3}x",
         "لا ab لآ",
         "ꓹꓼ a ⵏ\u{2D7F}ⴾ b",
+        "\u{1780}\u{17D2}\u{1780} \u{1781}\u{17D2}\u{1782}\u{17D2}\u{1783}",
         "港\u{200D}湾 e\u{301}\u{302}x",
         "a\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}b",
-        // A selector past a run of steps with no fresh start, where a cut
-        // that settled between it and its heart would count a cell less.
-        &format!("{}\u{200D}❤\u{FE0F}x", "ب".repeat(30)),
+        // A selector at the longest run's step, where a cut that
+        // settled between it and its heart would count the heart a cell
+        // narrower than it draws. A pile of marks holds the run with no
+        // fresh start, and a joiner after what is no emoji joins the heart
+        // without making a sequence of them, so the selector still widens
+        // it; the letters before give a room the cut walks it all in.
+        &format!(
+            "abcd#{}\u{200D}❤\u{FE0F}",
+            "\u{301}".repeat(LONGEST_RUN - 3)
+        ),
     ] {
         for room in 0..36 {
             let (cut, whole) = (within(text, room), longest(text, room));
@@ -1594,7 +1930,7 @@ fn a_cut_keeps_the_longest_start_that_fits_as_measured_whole() {
     let joined = "👩\u{200D}".repeat(40);
     for room in 0..16 {
         let cut = within(&joined, room);
-        if <str as unicode_width::UnicodeWidthStr>::width(cut) > room {
+        if drawn_width(cut) > room {
             wrong.push(format!("a long joined run to {room} passed it"));
         }
         if room >= 2 && cut.is_empty() {
@@ -1608,6 +1944,26 @@ fn a_cut_keeps_the_longest_start_that_fits_as_measured_whole() {
 }
 
 #[test]
+fn a_long_run_settles_anywhere_but_between_a_selector_and_what_it_selects() {
+    assert!(
+        super::splits(Some('a'), 'b'),
+        "a letter after a letter wasn't a place to settle"
+    );
+    assert!(
+        !super::splits(Some('❤'), '\u{FE0F}'),
+        "a selector was settled apart from the heart it widens"
+    );
+    assert!(
+        !super::splits(Some('\u{1F469}'), '\u{E0100}'),
+        "a supplementary selector was settled apart from what it selects"
+    );
+    assert!(
+        super::splits(Some('\u{FE0F}'), '\u{FE0F}'),
+        "a second selector, selecting nothing, wasn't a place to settle"
+    );
+}
+
+#[test]
 fn a_long_text_costs_what_it_walks_into_a_pipe_or_not_and_a_pile_of_marks_is_cut() {
     use std::{sync::mpsc, thread, time::Duration};
     /// A cut by what it is, and whether it came out right.
@@ -1616,7 +1972,10 @@ fn a_long_text_costs_what_it_walks_into_a_pipe_or_not_and_a_pile_of_marks_is_cut
     // at each start, cutting it takes minutes and wrapping it longer.
     // Into a pipe the room is the whole text, so neither its room nor a
     // cap on steps bounds it there.
-    let budget = Duration::from_secs(5);
+    // The budget is far under that and far over a fair cut's cost on a
+    // loaded machine: 30 s unoptimised, and 5 s as the gate builds it,
+    // optimised, where a cut that walked its text again would fail.
+    let budget = Duration::from_secs(if cfg!(debug_assertions) { 30 } else { 5 });
     // Each cut runs on a thread of its own, so one that costs what its
     // text does fails at the budget rather than holding the run for
     // hours; the test's process ends what it leaves running.
@@ -1668,24 +2027,30 @@ fn a_long_text_costs_what_it_walks_into_a_pipe_or_not_and_a_pile_of_marks_is_cut
             within(&"👩\u{200D}💻".repeat(20_000), 80).chars().count() == 40 * 3
         }),
     ];
-    let slow: Vec<String> = cases
-        .iter()
-        .filter_map(|(what, cut)| match within_budget(*cut) {
-            Ok(true) => None,
-            Ok(false) => Some(format!("{what}: cut wrong")),
+    let mut slow = Vec::new();
+    for (what, cut) in &cases {
+        match within_budget(*cut) {
+            Ok(true) => {}
+            Ok(false) => slow.push(format!("{what}: cut wrong")),
+            // Its thread spins on, so a cut timed beside it would be
+            // timed against it too: the rest aren't timed.
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                Some(format!("{what}: still cutting after {budget:?}"))
+                slow.push(format!(
+                    "{what}: still cutting after {budget:?}, so the rest weren't timed"
+                ));
+                break;
             }
-            Err(mpsc::RecvTimeoutError::Disconnected) => Some(format!("{what}: panicked")),
-        })
-        .collect();
+            Err(mpsc::RecvTimeoutError::Disconnected) => slow.push(format!("{what}: panicked")),
+        }
+    }
     assert!(
         slow.is_empty(),
         "cuts that cost what their text does: {slow:#?}"
     );
     // A name buried in marks or joiners that draw nothing measures one
     // cell, so only the cap on steps keeps it from putting them all on
-    // the line.
+    // the line: eight steps to a cell, for a room of nine and one more,
+    // and the ellipsis. Written out, so a looser cap fails here.
     for buried in [
         format!("a{}", "\u{301}".repeat(10_000)),
         format!("a{}", "\u{200D}".repeat(10_000)),
@@ -1693,7 +2058,7 @@ fn a_long_text_costs_what_it_walks_into_a_pipe_or_not_and_a_pile_of_marks_is_cut
         let kept = fit(&buried, 10);
         let count = kept.chars().count();
         assert!(
-            kept.starts_with('a') && count <= most_steps(10 - 1) + 1,
+            kept.starts_with('a') && count <= 81,
             "a pile passed a cut whole, or its name went: {count} characters kept"
         );
     }
@@ -1735,12 +2100,11 @@ fn a_pile_of_marks_on_a_later_word_is_cut_as_one_on_the_first_is() {
     // is, so a pile joined whole to the line before it would bury what
     // is beside it, as a pile on the text's first word can't.
     let wrap = wrapped(&format!("x Reef{} b", "\u{301}".repeat(10_000)), "", "", 80);
+    // Eight steps to a cell, for a line of 80 and one more, written out
+    // so a looser cap fails here.
     let marks = wrap.matches('\u{301}').count();
     assert!(
-        marks < most_steps(80)
-            && wrap.starts_with('x')
-            && wrap.contains("Reef")
-            && wrap.ends_with("b\n"),
+        marks < 648 && wrap.starts_with('x') && wrap.contains("Reef") && wrap.ends_with("b\n"),
         "a pile after a later word passed whole, or a word went: {marks} marks on {:?}",
         wrap.lines()
             .map(|line| line.chars().count())
@@ -1756,7 +2120,7 @@ fn a_pile_of_marks_on_a_later_word_is_cut_as_one_on_the_first_is() {
     );
     let most = split.lines().map(|line| line.chars().count()).max();
     assert!(
-        split.matches("Reef").count() == 16 && most.is_some_and(|most| most <= most_steps(80)),
+        split.matches("Reef").count() == 16 && most.is_some_and(|most| most <= 648),
         "piles on short words added up on a line past the cap, or a word went: {most:?}"
     );
 }

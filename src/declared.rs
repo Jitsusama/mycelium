@@ -124,9 +124,9 @@ pub struct Declared {
 }
 
 /// The ceiling a machine kept lively ([`Declared::kept_lively`]) holds its
-/// load to: past either part, it counts as past its room, so work goes
-/// to any other machine heard lately before it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// load to: past any part, it counts as past its room, so work goes to
+/// any other machine heard lately before it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Lively {
     /// The processor pressure it stays at or under, in percent of the
     /// last minute in which some work waited on a processor, machine-wide
@@ -137,6 +137,43 @@ pub struct Lively {
     /// keeps no more than any machine does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_available: Option<u64>,
+    /// The memory pressure it stays at or under, in percent of the last
+    /// minute in which all work at once waited on memory, machine-wide
+    /// (its room's `memory_full_minute`), as a whole percent; none where
+    /// it holds to no such ceiling, and where it isn't a whole percent,
+    /// which holds it to the rest of its ceiling rather than to none. A
+    /// room that says no such minute is never past it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "whole_or_none"
+    )]
+    pub memory_full: Option<u32>,
+    /// The disk pressure it stays at or under, in percent of the last
+    /// minute in which all work at once waited on its disks, machine-wide
+    /// or in the groups of `io_full_from` (its room's `io_full_minute`),
+    /// as a whole percent; none where it holds to no such ceiling, and
+    /// where it isn't a whole percent, as [`Lively::memory_full`] is. A
+    /// room that says no such minute is never past it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "whole_or_none"
+    )]
+    pub io_full: Option<u32>,
+    /// The control groups, each a path below the kernel's root of them,
+    /// as `agents.slice`, whose disk pressure its node reads in place of
+    /// the machine's, the worst of them over the last minute; none where
+    /// it reads the machine's. Machine-wide, a task held back by a cap of
+    /// its own counts as waiting on the disks, so a machine whose capped
+    /// survey of its disks stalls alone reads past a ceiling its work
+    /// never feels. A list in another shape is none, spoiling only itself.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "groups_or_none"
+    )]
+    pub io_full_from: Vec<String>,
 }
 
 /// What work begun here needs, wherever placement sends it, where it
@@ -236,17 +273,48 @@ fn lively_or_none<'de, D: serde::Deserializer<'de>>(said: D) -> Result<Option<Li
         .and_then(|lively| serde_json::from_value(lively).ok()))
 }
 
+/// The groups a ceiling's disk pressure is read from as declared, or none
+/// where they aren't a list of names, so the ceiling's other parts stand
+/// and its disk pressure is read machine-wide.
+fn groups_or_none<'de, D: serde::Deserializer<'de>>(said: D) -> Result<Vec<String>, D::Error> {
+    Ok(Option::<serde_json::Value>::deserialize(said)?
+        .and_then(|groups| serde_json::from_value(groups).ok())
+        .unwrap_or_default())
+}
+
+/// A part of a ceiling as declared, or none where it isn't a whole
+/// percent, which spoils only that part: a fraction such as 0.5 is easy to
+/// write for a share the kernel says in hundredths, and dropping the whole
+/// ceiling for it would rank the machine as any machine, ahead of others.
+fn whole_or_none<'de, D: serde::Deserializer<'de>>(said: D) -> Result<Option<u32>, D::Error> {
+    Ok(Option::<serde_json::Value>::deserialize(said)?
+        .and_then(|part| serde_json::from_value(part).ok()))
+}
+
 /// The rules of what work needs as declared, each one not in the shape
 /// this build reads left out, which spoils only that rule, never the
-/// others or the rest of what's declared.
+/// others or the rest of what's declared. Each left out is said on the
+/// node's log with why, so a misspelt rule, whose work would be placed
+/// where it can't be done, is seen rather than dropped without a word.
 fn rules_read<'de, D: serde::Deserializer<'de>>(said: D) -> Result<Vec<NeedsIn>, D::Error> {
     let rules = match serde_json::Value::deserialize(said)? {
         serde_json::Value::Array(rules) => rules,
-        _ => Vec::new(),
+        serde_json::Value::Null => Vec::new(),
+        other => {
+            eprintln!("what's declared of needs_in isn't a list, so it's left out: {other}");
+            Vec::new()
+        }
     };
     Ok(rules
         .into_iter()
-        .filter_map(|rule| serde_json::from_value(rule).ok())
+        .enumerate()
+        .filter_map(|(at, rule)| {
+            serde_json::from_value(rule)
+                .inspect_err(|error| {
+                    eprintln!("needs_in rule {at} isn't read, so it's left out: {error}");
+                })
+                .ok()
+        })
         .collect())
 }
 
@@ -595,18 +663,51 @@ pub fn kit_said_at_start(kit: &Kit) -> String {
     }
 }
 
-/// `text` with each control character escaped, so a name within it can't
-/// start a line of its own, and the rest, such as its apostrophes, as is.
+/// `text` with each control character and line or paragraph separator
+/// escaped, so a name within it can't start a line of its own, and each
+/// format character too, so it can't turn the direction the rest of the
+/// line reads in; the rest, such as its apostrophes, as is.
 pub(crate) fn controls_escaped(text: &str) -> String {
     text.chars()
         .map(|c| {
-            if c.is_control() {
+            if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') || formatting(c) {
                 c.escape_debug().to_string()
             } else {
                 c.to_string()
             }
         })
         .collect()
+}
+
+/// Whether `c` is a format character, Unicode's category Cf: unseen, it
+/// steers how what is around it shows, such as the marks that turn or
+/// isolate a run's direction. The standard library doesn't say, so the
+/// ranges are Unicode 16's.
+fn formatting(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}'
+            | '\u{600}'..='\u{605}'
+            | '\u{61c}'
+            | '\u{6dd}'
+            | '\u{70f}'
+            | '\u{890}'..='\u{891}'
+            | '\u{8e2}'
+            | '\u{180e}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{206f}'
+            | '\u{feff}'
+            | '\u{fff9}'..='\u{fffb}'
+            | '\u{110bd}'
+            | '\u{110cd}'
+            | '\u{13430}'..='\u{1343f}'
+            | '\u{1bca0}'..='\u{1bca3}'
+            | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0001}'
+            | '\u{e0020}'..='\u{e007f}'
+    )
 }
 
 /// How many links a path may pass through before it is taken as a loop,
@@ -701,6 +802,30 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     use super::*;
+
+    #[test]
+    fn a_format_character_is_escaped_and_any_other_kept_as_is() {
+        assert_eq!(
+            controls_escaped("a\u{ad}b\u{feff}c\u{e0041}"),
+            "a\\u{ad}b\\u{feff}c\\u{e0041}",
+            "a soft hyphen, a byte-order mark and a tag, from the table's ends"
+        );
+        assert_eq!(
+            controls_escaped("cafe\u{301}\u{a0}l'\u{e9}t\u{e9}"),
+            "cafe\u{301}\u{a0}l'\u{e9}t\u{e9}",
+            "while an accent, a no-break space and an apostrophe show as they are"
+        );
+    }
+
+    // Our Mac round on #600 (F46): a log reader may break a line at a line
+    // or paragraph separator, so a name holding one could start a line.
+    #[test]
+    fn a_line_or_paragraph_separator_is_escaped() {
+        assert_eq!(
+            controls_escaped("a\u{2028}b\u{2029}c"),
+            "a\\u{2028}b\\u{2029}c"
+        );
+    }
 
     /// The accounts a test trusts to declare: root, its own, and the one a
     /// build's sandbox shows root as.
@@ -1387,13 +1512,34 @@ mod tests {
                     "taints": [], "kept_lively": {lively}}}"#
             )
         };
-        // As core.nix writes it, with and without the memory it keeps.
-        for (said, memory_available) in [
+        // As core.nix writes it, with and without the memory it keeps and
+        // the memory and disk pressure it holds to, and where it reads the
+        // disks'.
+        let (none, from): (&[&str], &[&str]) = (&[], &["agents.slice", "jobs.slice"]);
+        for (said, memory_available, memory_full, io_full, io_full_from) in [
             (
                 r#"{"cpu": 28, "memory_available": 25769803776}"#,
                 Some(24 << 30),
+                None,
+                None,
+                none,
             ),
-            (r#"{"cpu": 28}"#, None),
+            (r#"{"cpu": 28}"#, None, None, None, none),
+            (
+                r#"{"cpu": 28, "memory_available": 25769803776, "memory_full": 3}"#,
+                Some(24 << 30),
+                Some(3),
+                None,
+                none,
+            ),
+            (r#"{"cpu": 28, "io_full": 1}"#, None, None, Some(1), none),
+            (
+                r#"{"cpu": 28, "io_full": 1, "io_full_from": ["agents.slice", "jobs.slice"]}"#,
+                None,
+                None,
+                Some(1),
+                from,
+            ),
         ] {
             fs::write(&file, with(said)).expect("written");
             let declared = read(&file).expect("it reads");
@@ -1401,7 +1547,10 @@ mod tests {
                 declared.kept_lively,
                 Some(Lively {
                     cpu: 28,
-                    memory_available
+                    memory_available,
+                    memory_full,
+                    io_full,
+                    io_full_from: io_full_from.iter().map(ToString::to_string).collect(),
                 }),
                 "{said} reads as declared"
             );
@@ -1431,6 +1580,65 @@ mod tests {
                 ["internet"],
                 "{misshapen} leaves the rest of the declaration standing"
             );
+        }
+    }
+
+    #[test]
+    fn groups_to_read_disk_pressure_from_in_another_shape_spoil_only_themselves() {
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let file = folder.path().join("declared.json");
+        for groups in [r#""agents.slice""#, "[1]", r#"{"agents": 1}"#, "null"] {
+            fs::write(
+                &file,
+                format!(
+                    r#"{{"reach": ["internet"], "outlives": [], "costs_money": false,
+                        "taints": [], "kept_lively": {{"cpu": 28, "io_full": 1,
+                        "io_full_from": {groups}}}}}"#
+                ),
+            )
+            .expect("written");
+            let lively = read(&file)
+                .expect("it reads")
+                .kept_lively
+                .expect("still kept lively");
+            assert_eq!(
+                (lively.cpu, lively.io_full, lively.io_full_from.len()),
+                (28, Some(1), 0),
+                "groups of {groups} read its disks machine-wide, the rest standing"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pressure_ceiling_not_a_whole_percent_spoils_only_itself() {
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let file = folder.path().join("declared.json");
+        for (name, kept) in [("memory_full", "io_full"), ("io_full", "memory_full")] {
+            for part in ["0.5", "3.5", r#""3""#, "-1", "null"] {
+                fs::write(
+                    &file,
+                    format!(
+                        r#"{{"reach": ["internet"], "outlives": [], "costs_money": false,
+                            "taints": [], "kept_lively": {{"cpu": 28,
+                            "memory_available": 1024, "{kept}": 2, "{name}": {part}}}}}"#
+                    ),
+                )
+                .expect("written");
+                let lively = read(&file)
+                    .expect("it reads")
+                    .kept_lively
+                    .expect("still kept lively");
+                let (spoiled, other) = if name == "memory_full" {
+                    (lively.memory_full, lively.io_full)
+                } else {
+                    (lively.io_full, lively.memory_full)
+                };
+                assert_eq!(
+                    (lively.cpu, lively.memory_available, spoiled, other),
+                    (28, Some(1024), None, Some(2)),
+                    "a {name} of {part} holds it to the rest of its ceiling"
+                );
+            }
         }
     }
 

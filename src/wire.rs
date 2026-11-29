@@ -4,6 +4,10 @@
 //! one per line, for as long as the client stays: first the whole state,
 //! then each change. A `Present` connection is held open by its process
 //! for as long as it runs.
+//!
+//! Long because it is the socket's whole vocabulary: every request a
+//! client may send and every reply and event it may read, each said once
+//! here so the node, its clients and PROTOCOL.md hold to one shape.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -71,6 +75,13 @@ pub enum Request {
     /// sprout` says: the node finds its folder as the asker would see it,
     /// and starts it there as a [`Start`] would.
     Sprout(Sprout),
+    /// Start a session anew from another's past, as `mycelium fork` says:
+    /// the node on the machine the session runs on copies its log cut at
+    /// its last finished turn ([`crate::fork`]), and starts pi forking
+    /// that copy in its folder and fence, held, counted as new work.
+    /// Answered once the new session is present, with
+    /// [`Response::Forked`].
+    Fork(Fork),
     /// The places work can begin in on this machine, as the asker sees
     /// its disk: answered with [`Response::Places`].
     Places {},
@@ -84,6 +95,15 @@ pub enum Request {
     /// with no reply first, until it ends. A client that hangs up lets it
     /// go.
     Lend(crate::lend::Lend),
+    /// Lend from now on as `hands` says, as the link reaching `from`, the
+    /// machine this one lends from, carried it: answered
+    /// [`Response::Handed`], or refused where `from` is any other machine.
+    Hands {
+        /// The machine that handed it.
+        from: String,
+        /// What it handed.
+        hands: crate::lend::Hands,
+    },
     /// Put what the person says into a session's steer inbox, on the one
     /// machine running the session that goes by `address`, in the
     /// harness's own shape: text, act, at, from and id.
@@ -100,6 +120,20 @@ pub enum Request {
     End {
         /// Its held id, as `holds` lists it.
         held: String,
+    },
+    /// End the session held here as `held` for good, as the node of the
+    /// linked machine `from` asks for `cell`, whose start it is by that
+    /// node's book: only where this node's own book let that start go
+    /// ahead as an agent's relayed from `from`, and landed here. Only
+    /// this node's own process, or one judged the person's, as a link's
+    /// end is, asks it.
+    EndStart {
+        /// Its held id, as `holds` lists it.
+        held: String,
+        /// The machine whose node asks it.
+        from: String,
+        /// The cell whose start it is, as that node proved it asks.
+        cell: String,
     },
     /// The latest messages to the groups `groups` hears, oldest first.
     Messages {
@@ -145,6 +179,17 @@ pub enum Request {
     Starts {
         /// What to do.
         act: StartsAct,
+    },
+    /// The machines named rooms for agents to share, after naming
+    /// `machine` one or taking it out, as `act` asks: the node writes
+    /// `agent-rooms` so, and names only a machine its own book holds as
+    /// made for an agent, though placement trusts a line put by hand.
+    Rooms {
+        /// What to do.
+        act: RoomsAct,
+        /// The machine named or taken out, which a list needs none of.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        machine: Option<String>,
     },
     /// What the session asking, as the kernel and pi's records prove it,
     /// orchestrates by the node's record, changing nothing. Its own
@@ -251,6 +296,38 @@ pub struct Start {
     /// passes over it and starts each ask.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub once: Option<String>,
+    /// What its cell is called on the map in place of its window's name,
+    /// kept in the book with the start and carried with it as it is
+    /// relayed. A node that knows no title passes over it, and its cell
+    /// goes by its window's name as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// The cell that owns the work, by its address, as the asker names it:
+    /// kept in the book with the start and carried with it as it is
+    /// relayed, so a map says whose work a session does. Its word alone,
+    /// so it proves nothing, unlike the starter the node finds itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+}
+
+/// The longest title a start may name, in characters, so a cell's name
+/// fits a line of the map.
+pub const TITLE_LONGEST: usize = 120;
+
+/// Why `title` can't name a start's cell, if it can't: it is empty, longer
+/// than [`TITLE_LONGEST`] characters, or holds a control character, a line
+/// break among them, which would break the map's one line per cell.
+#[must_use]
+pub fn title_refused(title: &str) -> Option<String> {
+    if title.trim().is_empty() {
+        Some("a title says something".to_owned())
+    } else if title.chars().count() > TITLE_LONGEST {
+        Some(format!("a title is at most {TITLE_LONGEST} characters"))
+    } else if title.chars().any(char::is_control) {
+        Some("a title is one line, with no control characters".to_owned())
+    } else {
+        None
+    }
 }
 
 /// The starts a carry would ask, for [`Request::Takes`]: each session's
@@ -315,7 +392,8 @@ pub struct Run {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<PathBuf>,
     /// The command and its arguments, run through the login shell there,
-    /// with nothing on its standard input.
+    /// or the plain one where `asked_by` says so, with nothing on its
+    /// standard input.
     pub command: Vec<String>,
     /// Who asks it, as the machine it was asked of judged them. A node
     /// takes what is said here only as stricter than what it judges, and
@@ -327,6 +405,13 @@ pub struct Run {
     /// run asked elsewhere is told no session here (`PI_SESSION_ID`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
+    /// The person, where they asked it and their node sent it to a room
+    /// made for agents as an agent's (`by`). It runs there through a
+    /// shell that reads no profile, since the home it runs in is the
+    /// agent's to write, and the record of runs there keeps who asked.
+    /// Only a node says it: one asking here has it cleared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_by: Option<By>,
 }
 
 /// What is asked of a node's book of starts.
@@ -338,6 +423,18 @@ pub enum StartsAct {
     /// Let agents start again, within their limits.
     Resume,
     /// Only say how they stand.
+    List,
+}
+
+/// What is asked of the rooms made for agents to share.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoomsAct {
+    /// Name a machine a room.
+    Add,
+    /// Take a machine out of the rooms.
+    Remove,
+    /// Only say which machines are rooms.
     List,
 }
 
@@ -379,6 +476,29 @@ impl Ran {
     pub fn ends(&self) -> bool {
         matches!(self, Self::Exited(_) | Self::Failed(_))
     }
+}
+
+/// A session to fork, for [`Request::Fork`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fork {
+    /// The session forked, by its address or its id.
+    pub session: String,
+    /// What the new session is told first, as a prompt, where anything.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<String>,
+}
+
+/// A session forked, as [`Response::Forked`] says it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Forked {
+    /// The new session's id.
+    pub session: String,
+    /// The new session's address, as its presence says it.
+    pub address: String,
+    /// The session it was forked from, by its id.
+    pub from: String,
+    /// Its start, held.
+    pub started: Started,
 }
 
 /// A program started held.
@@ -469,6 +589,8 @@ pub enum Response {
     Placement(Placement),
     /// The program asked for, started.
     Started(Started),
+    /// The session asked for, forked, and present.
+    Forked(Box<Forked>),
     /// The command asked for is running on `machine`; [`Ran`] lines follow.
     Running {
         /// The machine it runs on.
@@ -544,6 +666,11 @@ pub enum Response {
         /// The newest starts.
         newest: Vec<serde_json::Value>,
     },
+    /// The machines named rooms for agents to share, after the act asked.
+    Rooms {
+        /// Each, by name, in order.
+        rooms: Vec<String>,
+    },
     /// Events follow, one per line.
     Watching,
     /// The process is counted present until it hangs up.
@@ -552,6 +679,8 @@ pub enum Response {
     Spawned,
     /// Asks follow, one per line, each to be answered on a line back.
     Carrying,
+    /// What was handed is lent from now on.
+    Handed,
     /// This machine's own health, or none while it is unknown: one at
     /// first, and another each time it moves.
     Health(Option<crate::own_health::Health>),
@@ -638,6 +767,37 @@ mod tests {
         );
     }
 
+    // Followup 507(b): a run a node recast, saying who asked it, is read
+    // and written as PROTOCOL.md says, so a node clearing it has it to
+    // clear, and a run that says nothing of it is written as before it was
+    // said.
+    #[test]
+    fn a_run_saying_who_asked_it_reads_and_writes_as_said() {
+        let said = r#"{"Run":{"work":{},"command":["true"],"by":{"Agent":"fence"},"from":"tern","asked_by":"Person"}}"#;
+        let request = serde_json::from_str::<Request>(said).expect("a run reads");
+        let Request::Run(run) = &request else {
+            panic!("a run: {request:?}");
+        };
+        assert_eq!(run.asked_by, Some(By::Person), "{said}");
+        assert_eq!(run.by, Some(By::Agent(Kind::Fence)), "{said}");
+        let written = serde_json::to_string(&request).expect("a run writes");
+        assert!(written.contains(r#""asked_by":"Person""#), "{written}");
+        assert_eq!(
+            serde_json::from_str::<Request>(&written).expect("it reads back"),
+            request
+        );
+        let plain = Run {
+            asked_by: None,
+            ..run.clone()
+        };
+        assert!(
+            !serde_json::to_string(&plain)
+                .expect("a run writes")
+                .contains("asked_by"),
+            "a run no node recast says nothing of it"
+        );
+    }
+
     #[test]
     fn a_spawner_is_said_and_answered_as_the_protocol_writes_it() {
         let said = r#"{"Spawned":{"pid":82,"started":5,"session":"s-one"}}"#;
@@ -655,6 +815,53 @@ mod tests {
             r#""Spawned""#,
             "the answer is the bare word"
         );
+    }
+
+    #[test]
+    fn a_start_with_no_title_says_nothing_of_it_so_an_older_end_reads_it() {
+        let said = r#"{"work":{},"command":["pi"]}"#;
+        let start = serde_json::from_str::<Start>(said).expect("a start from an older end reads");
+        assert_eq!(
+            (&start.title, &start.owner),
+            (&None, &None),
+            "it names neither"
+        );
+        let written = serde_json::to_string(&start).expect("a start writes");
+        assert!(
+            !written.contains("title") && !written.contains("owner"),
+            "{written}"
+        );
+        let titled = Start {
+            title: Some("Draws the lane".to_owned()),
+            owner: Some("OAR001".to_owned()),
+            ..start
+        };
+        let written = serde_json::to_string(&titled).expect("a start writes");
+        assert_eq!(
+            serde_json::from_str::<Start>(&written).expect("a titled start reads"),
+            titled,
+            "the title and owner cross whole, as a relay carries them"
+        );
+    }
+
+    #[test]
+    fn a_title_is_one_short_line() {
+        assert_eq!(title_refused("Draws the lane"), None);
+        assert_eq!(
+            title_refused(&"é".repeat(TITLE_LONGEST)),
+            None,
+            "characters, not bytes"
+        );
+        for refused in [
+            String::new(),
+            "  ".to_owned(),
+            "x".repeat(TITLE_LONGEST + 1),
+            "two\nlines".to_owned(),
+            "a\tgap".to_owned(),
+            "an \u{1b}[31mescape".to_owned(),
+        ] {
+            assert!(title_refused(&refused).is_some(), "{refused:?}");
+        }
     }
 
     #[test]

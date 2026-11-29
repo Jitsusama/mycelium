@@ -434,9 +434,11 @@ pub fn addresses(said: &Value) -> Vec<String> {
 /// The joins `said` lists, as a presence's `serves` or `relies` does,
 /// passing over each entry that names no cell by address, says no need
 /// but blanks, or dates it at no ISO time, and keeping at most
-/// [`LISTED_MOST`]. Each need is kept as [`one_line`] says it, trimmed,
-/// and each time as the node reads it, so two presences dating a join
-/// alike say it alike.
+/// [`LISTED_MOST`]. Each need is kept as [`one_line`] says it, trimmed
+/// and cut, then cleaned again, as a share's `for` is, so a cut leaves
+/// no joiner joining nothing and, by [`cut_ended`], no space or lone
+/// Khmer coeng at its end; and each time as
+/// the node reads it, so two presences dating a join alike say it alike.
 #[must_use]
 pub fn joins(said: &Value) -> Vec<Join> {
     said.as_array()
@@ -444,12 +446,18 @@ pub fn joins(said: &Value) -> Vec<Join> {
         .flatten()
         .filter_map(|join| {
             let cell = join["cell"].as_str().filter(|cell| is_address(cell))?;
-            let need = one_line(join["need"].as_str()?);
-            let need = Some(need.trim()).filter(|need| !need.is_empty())?;
+            let cut: String = one_line(join["need"].as_str()?)
+                .trim()
+                .chars()
+                .take(LONGEST_PURPOSE)
+                .collect();
+            let need = one_line(&cut);
+            let need = Some(cut_ended(need.trim(), char::is_whitespace))
+                .filter(|need| !need.is_empty())?;
             let since = join["since"].as_str()?.parse::<jiff::Timestamp>().ok()?;
             Some(Join {
                 cell: cell.to_owned(),
-                need: need.chars().take(LONGEST_PURPOSE).collect(),
+                need: need.to_owned(),
                 since: since.to_string(),
             })
         })
@@ -457,8 +465,21 @@ pub fn joins(said: &Value) -> Vec<Join> {
         .collect()
 }
 
+/// `cut` without what a cut can leave at its end holding nothing: what
+/// its text counts `blank`, a joiner or non-joiner, or a Khmer coeng
+/// (U+17D2) with no letter after it to subscript. All are trimmed
+/// together, as any could be left last once another after it goes: a
+/// coeng keeps a joiner or a space before it, which its going leaves
+/// last. The swarm's `within` trims only the joiner and the coeng, as a
+/// page it draws ends in nothing a reader sees either way.
+pub(crate) fn cut_ended(cut: &str, blank: fn(char) -> bool) -> &str {
+    cut.trim_end_matches(|each: char| {
+        blank(each) || matches!(each, '\u{200C}' | '\u{200D}' | '\u{17D2}')
+    })
+}
+
 /// The most characters a cell's address holds.
-const ADDRESS_MOST: usize = 32;
+pub const ADDRESS_MOST: usize = 32;
 
 /// Whether `said` could be a cell's address: letters and digits alone,
 /// at most [`ADDRESS_MOST`] of them, so a presence can put nothing else
@@ -1120,19 +1141,20 @@ impl WaitingFolder {
             (Some((_, was)), Some(now)) if *was == now && !self.again => Vec::new(),
             (_, Some(now)) => {
                 self.again = false;
-                // A watch on a folder since removed is gone or stale.
-                let _ = watcher.unwatch(folder);
-                self.deaf = watcher
-                    .watch(folder, notify::RecursiveMode::NonRecursive)
-                    .is_err();
-                let real = fs::canonicalize(folder).unwrap_or_else(|_| folder.clone());
-                self.heard = Some((real, now));
+                // A watch on a folder since removed is gone or stale, so
+                // it's given back and taken again, with the parent that
+                // awaited it, in one batch.
+                let mut gone = vec![folder.clone()];
                 if self.awaited
                     && let Some(parent) = parent
                 {
-                    let _ = watcher.unwatch(parent);
+                    gone.push(parent.to_owned());
                     self.awaited = false;
                 }
+                let new = [(folder.clone(), notify::RecursiveMode::NonRecursive)];
+                self.deaf = crate::watching::watch_all(watcher, &gone, &new) != [true];
+                let real = fs::canonicalize(folder).unwrap_or_else(|_| folder.clone());
+                self.heard = Some((real, now));
                 let files: BTreeSet<PathBuf> = fs::read_dir(folder)
                     .map(|entries| {
                         entries
@@ -1307,10 +1329,9 @@ fn round(
         .round(store, living);
     let keeping: BTreeSet<PathBuf> = kept.iter().flat_map(|id| folders(store, id)).collect();
     if let Some(watcher) = watcher {
-        for gone in listened_to.difference(&keeping) {
-            // A folder already gone is no longer watched.
-            let _ = watcher.unwatch(gone);
-        }
+        // A folder already gone is no longer watched.
+        let gone: Vec<PathBuf> = listened_to.difference(&keeping).cloned().collect();
+        crate::watching::watch_all(watcher, &gone, &[]);
     }
     listened_to.retain(|folder| keeping.contains(folder));
     kept
@@ -1324,13 +1345,19 @@ fn listen_to(
     due: &BTreeSet<String>,
     listened_to: &mut BTreeSet<PathBuf>,
 ) {
-    for folder in due.iter().flat_map(|id| folders(store, id)) {
-        if !listened_to.contains(&folder)
-            && folder.is_dir()
-            && watcher
-                .watch(&folder, notify::RecursiveMode::NonRecursive)
-                .is_ok()
-        {
+    // In one batch, so macOS's stream starts once, not once a folder.
+    let new: BTreeSet<PathBuf> = due
+        .iter()
+        .flat_map(|id| folders(store, id))
+        .filter(|folder| !listened_to.contains(folder) && folder.is_dir())
+        .collect();
+    let modes: Vec<(PathBuf, notify::RecursiveMode)> = new
+        .iter()
+        .map(|folder| (folder.clone(), notify::RecursiveMode::NonRecursive))
+        .collect();
+    let answers = crate::watching::watch_all(watcher, &[], &modes);
+    for (folder, took) in new.into_iter().zip(answers) {
+        if took {
             listened_to.insert(folder);
         }
     }
@@ -1373,7 +1400,16 @@ pub fn chosen(records: Vec<Value>, named: Option<&str>) -> Vec<Value> {
 /// can. Each is judged by what is left once direction marks and controls
 /// are gone, in one pass, so no mark beside it can vouch for it. A run of
 /// emoji keeps at most [`MOST_JOINED`] joiners, so a name chained from
-/// dozens can't count as the two cells one emoji takes.
+/// dozens can't count as the two cells one emoji takes; a joiner before a
+/// letter, as in Devanagari's half forms or Sinhala's yansaya, joins no
+/// emoji, since the swarm's measure gives that letter a cell of its own,
+/// so it is never counted. A letter is what [`char::is_alphabetic`]
+/// says, by the tables the Rust toolchain carries, which take in a few
+/// emoji such as the blood types; a chain of those keeps its joiners,
+/// and the measure counts each of them a cell all the same. They take in
+/// combining vowel signs too, which take no cell, so a joiner before one
+/// is kept uncounted; a mark never ends a run, so the emoji a run holds
+/// are capped all the same.
 pub(crate) fn one_line(text: &str) -> String {
     let plain: Vec<char> = text
         .chars()
@@ -1394,22 +1430,25 @@ pub(crate) fn one_line(text: &str) -> String {
     // though a spacing mark can where unicode-width gives it a cell (not
     // one extending a grapheme), nor can any regional indicator, paired
     // as a flag or not, a flag's second half following its first rather
-    // than a joiner. A non-joiner is never counted, as it joins no emoji.
+    // than a joiner. A non-joiner is never counted, nor a joiner before a
+    // letter, as neither joins an emoji.
     let mut joined = 0;
     for (at, &each) in plain.iter().enumerate() {
         let before = kept.last().copied();
+        let after = plain.get(at + 1).copied();
+        let counted = each == '\u{200D}' && !after.is_some_and(char::is_alphabetic);
         let keep = match each {
             '\u{200C}' | '\u{200D}' => {
                 before.is_some_and(|before| spells(before) || selects(before))
-                    && plain.get(at + 1).is_some_and(|after| spells(*after))
-                    && (each == '\u{200C}' || joined < MOST_JOINED)
+                    && after.is_some_and(spells)
+                    && (!counted || joined < MOST_JOINED)
             }
             each if selects(each) => before.is_some_and(spells),
             each => !unseen(each),
         };
         if keep {
             kept.push(each);
-            if each == '\u{200D}' {
+            if counted {
                 joined += 1;
             } else if before != Some('\u{200D}')
                 && !selects(each)
@@ -1428,11 +1467,12 @@ pub(crate) fn one_line(text: &str) -> String {
 /// four, or a kiss between two with their skin tones. A terminal draws
 /// only a sequence it knows as one glyph, yet Unicode's widths count a
 /// joined run of any length as two cells. This bounds that, not closes
-/// it: four emoji joined as no sequence is still count two cells and draw
+/// it: four emoji joined as no sequence still count two cells and draw
 /// eight, so a chain of them draws at most four times what it counts.
-/// A chain of Khmer subscripts (coeng, U+17D2) isn't capped: Unicode's
-/// widths count it as one cell, which a terminal drawing per code point
-/// draws wider; capping it as emoji chains are is still to do.
+/// A chain of Khmer subscripts (coeng, U+17D2) needs no cap: Unicode's
+/// widths count it as one cell, but the swarm's measure counts each
+/// subscript letter a cell of its own, as a terminal drawing per code
+/// point does.
 const MOST_JOINED: usize = 3;
 
 /// Whether `each` is an emoji modifier, a skin tone, which is drawn as
@@ -2440,6 +2480,51 @@ mod tests {
     }
 
     #[test]
+    fn a_need_cut_beside_a_joiner_a_space_or_a_coeng_ends_on_none() {
+        let letters = "\u{915}".repeat(LONGEST_PURPOSE - 1);
+        let khmer = "\u{1780}".repeat(LONGEST_PURPOSE - 1);
+        let shorter = "\u{1780}".repeat(LONGEST_PURPOSE - 2);
+        let joins = joins(&json!([
+            {"cell": "OSPREY", "need": format!("{letters}\u{200D}\u{915}"), "since": "2026-11-16T09:00:00Z"},
+            {"cell": "TERNSS", "need": format!("{} y", "x".repeat(LONGEST_PURPOSE - 1)), "since": "2026-11-16T09:00:00Z"},
+            {"cell": "HERONS", "need": format!("{khmer}\u{17D2}\u{1780}"), "since": "2026-11-16T09:00:00Z"},
+            {"cell": "EGRETS", "need": format!("{shorter}\u{200C}\u{17D2}\u{1780}"), "since": "2026-11-16T09:00:00Z"},
+            {"cell": "WRENSS", "need": format!("{shorter}\u{200D}\u{17D2}\u{1780}"), "since": "2026-11-16T09:00:00Z"},
+            {"cell": "SKIFFS", "need": format!("{shorter} \u{17D2}\u{1780}"), "since": "2026-11-16T09:00:00Z"},
+            {"cell": "KESTRL", "need": "\u{1780}\u{17D2}", "since": "2026-11-16T09:00:00Z"},
+            {"cell": "PIPITS", "need": "\u{17D2}", "since": "2026-11-16T09:00:00Z"},
+        ]));
+        assert_eq!(
+            joins.len(),
+            7,
+            "a need of a lone coeng, left with nothing, passes its join over: {joins:?}"
+        );
+        assert_eq!(
+            joins[0].need, letters,
+            "a joiner the cut parts from its letter joins nothing, so it goes"
+        );
+        assert_eq!(
+            joins[1].need,
+            "x".repeat(LONGEST_PURPOSE - 1),
+            "a space the cut leaves at the end goes"
+        );
+        assert_eq!(
+            joins[2].need, khmer,
+            "a Khmer coeng the cut parts from the letter it subscripts goes"
+        );
+        for (at, what) in [(3, "a non-joiner"), (4, "a joiner"), (5, "a space")] {
+            assert_eq!(
+                joins[at].need, shorter,
+                "{what} a cut coeng leaves last goes with it"
+            );
+        }
+        assert_eq!(
+            joins[6].need, "\u{1780}",
+            "a need ends in no lone coeng, cut or not"
+        );
+    }
+
+    #[test]
     fn an_unchanged_document_is_not_read_again() {
         let store = Store::new("unchanged");
         store.write("QEST-20261116-KESTRL/README.md", README);
@@ -2714,7 +2799,9 @@ mod tests {
             "KESTRL  on kestrel  QEST-1\n  Kestrel learns to hover over one\n  field.\n  plan  build  2 of 4 ticked     Hover…\n"
         );
         assert!(
-            drawn.lines().all(|line| line.chars().count() <= 40),
+            drawn
+                .lines()
+                .all(|line| crate::swarm::drawn_width(line) <= 40),
             "no line passes the terminal's width"
         );
     }
@@ -2936,7 +3023,9 @@ mod tests {
         let drawn = draw(std::slice::from_ref(&cell), Some("KESTRL"), 12);
         assert!(
             drawn.contains("\n  abcd abcd\n  \u{2026}\n")
-                && drawn.lines().all(|line| line.chars().count() <= 12),
+                && drawn
+                    .lines()
+                    .all(|line| crate::swarm::drawn_width(line) <= 12),
             "the mark didn't take a line of its own: {drawn}"
         );
     }
@@ -3646,6 +3735,43 @@ mod tests {
             one_line(&joined(7)),
             format!("{}{}", joined(4), joined(3)),
             "a joiner past three in a run was kept"
+        );
+    }
+
+    #[test]
+    fn a_joiner_before_a_letter_joins_no_emoji_so_is_never_counted() {
+        // Four of Devanagari's half forms, each a consonant, a virama and
+        // a joiner, before a last consonant, and a chain of four of
+        // Sinhala's yansaya, each a virama and a joiner before ya.
+        let half_forms = format!("{}\u{915}", "\u{915}\u{94D}\u{200D}".repeat(4));
+        let yansaya = "\u{D9A}\u{DCA}\u{200D}\u{DBA}\u{DCA}\u{200D}\u{DBA}\u{DCA}\u{200D}\u{DBA}\u{DCA}\u{200D}\u{DBA}";
+        for spelt in [half_forms.as_str(), yansaya] {
+            assert_eq!(
+                one_line(spelt),
+                spelt,
+                "a joiner before a letter was capped"
+            );
+        }
+        let (woman, joiner, letter) = ("\u{1F469}", "\u{200D}", "\u{E9}");
+        let said = format!("{}{joiner}{letter}{joiner}{woman}", [woman; 4].join(joiner));
+        assert_eq!(
+            one_line(&said),
+            format!("{}{joiner}{letter}{woman}", [woman; 4].join(joiner)),
+            "the joiner before a letter went, or the letter began the emoji's count afresh"
+        );
+        // Unicode gives a few emoji letters, such as the blood types,
+        // Alphabetic, so a chain of them keeps every joiner; the swarm's
+        // measure starts each afresh too, so the chain still counts a
+        // cell or more for every letter in it.
+        let blood = ["\u{1F170}\u{FE0F}"; 8].join(joiner);
+        assert_eq!(
+            one_line(&blood),
+            blood,
+            "a joiner before a blood type was capped"
+        );
+        assert!(
+            crate::swarm::drawn_width(&blood) >= 16,
+            "a chain of blood types counted fewer than the two cells each draws"
         );
     }
 

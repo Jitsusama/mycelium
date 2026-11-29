@@ -377,6 +377,68 @@ const YIELDING_ON_A_MAC: [&str; 3] = ["/usr/sbin/taskpolicy", "-c", "utility"];
 /// program.
 const IN_ITS_REALM: &str = r#"export MYCELIUM_REALM="$1"; if [ -n "$2" ]; then PATH="$2/bin${PATH:+:$PATH}"; export PATH; fi; if [ "${MYCELIUM_AGENT+said}" = said ]; then if [ -n "$MYCELIUM_AGENT" ]; then SSH_AUTH_SOCK="$MYCELIUM_AGENT"; export SSH_AUTH_SOCK; else unset SSH_AUTH_SOCK; fi; unset SSH_TPM_AUTH_SOCK MYCELIUM_AGENT; fi; shift 2; exec "$@""#;
 
+/// The shell's script that takes off its path, before [`IN_ITS_REALM`],
+/// every folder its user could plant a program in, as this machine's own
+/// mycelium judges it ([`super::kept_path`]): its first word names that
+/// program, by where it is, so the path it judges never finds it, and its
+/// second the home the run is in. A service's path may name the home's
+/// own tools (`~/.local/bin`, a profile's `bin`), which whoever wrote the
+/// home could make shadow a command, and the agents that wrote it run as
+/// that same user, who can write folders outside it too (`/tmp`,
+/// `/run/user/UID`, one it made anywhere). So a folder goes that is in
+/// the home, by name or by where it leads, or named relatively, which the
+/// run's folder in that home would hold, or that the user owns or could
+/// write, or that lies under one it owns, or could write without the
+/// sticky bit, up to `/`: the owner of a folder above could rename the
+/// one below away and put its own in its place, though a sticky one, as
+/// `/tmp` is, lets it rename only its own entries. Whether the user could
+/// write a folder is read from the folder's owner, group and mode, and
+/// from access(2) besides, never from access(2) alone, which a fence
+/// binding the folder read-only answers no though the same user writes
+/// it outside the fence: a fence can only ever take more off the path,
+/// never less. Each folder it keeps it names by where it leads, so no
+/// link along the way can be pointed elsewhere before the command is
+/// looked up, and one it can't enter, which may not be there yet, goes
+/// too. A path left with nothing is `/usr/bin:/bin`, never empty, which a
+/// shell reads as the run's folder; that and the kit's bin, put first
+/// after, are trusted as given. Only folders are judged, never the
+/// entries in one, nor where a link among them leads, so a link in a kept
+/// folder that points into the home still finds what is there. The home
+/// is the one its second word names, the node's own, and the `HOME` it is
+/// given as well, so a launcher that takes `HOME` away or points it
+/// elsewhere leaves none of either on the path. With no home, or `/` for
+/// one, only the relative, the missing and the ones its user could write
+/// or replace go. The judge answers two lines, the folders kept and those
+/// dropped, each joined by colons, which the script reads with no eval;
+/// where it can't run, fails, or answers anything else, the run doesn't
+/// start, ending 126 and saying so, rather than running on a path no one
+/// judged. It shifts both words off.
+const OUT_OF_ITS_HOME: &str = r#"nl=$(printf '\n.'); nl=${nl%.}; judged=$("$1" kept-path -- "$2" "${HOME-}" "${PATH-}" && printf .) && kept=${judged%%"$nl"*} && dropped=${judged#*"$nl"} && dropped=${dropped%"$nl".} && [ "$judged" = "$kept$nl$dropped$nl." ] && case $dropped in *"$nl"*) false;; esac || { printf 'mycelium: this run'\''s path went unjudged, as %s didn'\''t judge it, so it doesn'\''t run\n' "$1" >&2; exit 126; }; shift 2; PATH=${kept:-/usr/bin:/bin}; export PATH; "#;
+
+/// How [`IN_ITS_REALM`] ends: by running the program it was given.
+const RUNS: &str = r#"exec "$@""#;
+
+/// How a plain run ends, in place of [`RUNS`]: by running the program it
+/// was given, as [`RUNS`] does where [`OUT_OF_ITS_HOME`] dropped nothing.
+/// Where it dropped a folder, the shell waits on the program instead, and
+/// where that ends with 127, as a shell does for a command it doesn't
+/// find, it says the path the program ran with and the folders dropped
+/// from it, since what the program ran may have been a tool only those
+/// held. It ends as the program did. The program still stops with the
+/// shell, since a run is stopped by its process group.
+const PLAIN_RUNS: &str = r#"if [ -z "$dropped" ]; then exec "$@"; fi; "$@"; ended=$?; if [ "$ended" -eq 127 ]; then printf 'mycelium: %s ended 127, as a program not found does, on this run'\''s path, %s, which holds no folder its user could write; it dropped %s\n' "$1" "$PATH" "$dropped" >&2; fi; exit "$ended""#;
+
+/// The shell's script that, before a plain run's program runs, says
+/// where a program named bare wasn't found, rather than the shell's bare
+/// `not found`: on a path holding no folder of its home
+/// ([`OUT_OF_ITS_HOME`]), so a tool there alone isn't one it finds. It
+/// says only that, since a name mistyped or missing everywhere isn't
+/// found either, and ends as the shell would, with 127, naming the
+/// folders [`OUT_OF_ITS_HOME`] dropped, as they were on the path it was
+/// given, where it dropped any. A name with a slash is looked for by no
+/// path, so the shell says its own.
+const FOUND_OR_SAID: &str = r#"case $1 in */*) ;; *) command -v "$1" >/dev/null 2>&1 || { printf 'mycelium: %s is not found on this run'\''s path, %s, which holds no folder its user could write%s\n' "$1" "$PATH" "${dropped:+; it dropped $dropped}" >&2; exit 127; };; esac; "#;
+
 /// The words that run a program held in `realm` through the person's
 /// login shell, as a terminal would run it, so it has their environment
 /// rather than a service's: a pi started without it has no model token
@@ -397,17 +459,74 @@ pub fn login_shell(realm: &str, kit: Option<&Path>) -> Vec<String> {
     } else {
         Vec::new()
     };
-    through.extend([
+    through.extend(in_its_realm(
         shell,
-        "-lic".to_owned(),
+        "-lic",
         IN_ITS_REALM.to_owned(),
+        realm,
+        kit,
+    ));
+    through
+}
+
+/// The words that run a program in `realm` through `shell` with `flags`
+/// and `script`, which ends as [`IN_ITS_REALM`] does, with the `kit`'s
+/// tools first on its path.
+fn in_its_realm(
+    shell: String,
+    flags: &str,
+    script: String,
+    realm: &str,
+    kit: Option<&Path>,
+) -> [String; 6] {
+    [
+        shell,
+        flags.to_owned(),
+        script,
         "mycelium".to_owned(),
         realm.to_owned(),
         // Always a word, empty for none, so the program's own start where
         // the script shifts to.
         kit.map(|kit| kit.display().to_string()).unwrap_or_default(),
-    ]);
-    through
+    ]
+}
+
+/// The words that run a command in `realm` as [`login_run`] does, but
+/// through `/bin/sh`, which run so reads no profile, for a run whose
+/// home another may have written: the person's run sent to a room an
+/// agent's make booked, whose profile that agent could make shadow the
+/// command or fake its end. It has the environment its launcher gives
+/// it, but with no folder of `home`, the home it runs in, nor of the
+/// `HOME` it is given, nor one its user could write or replace, on its
+/// path, and the kit's tools first. This program judges that path, named
+/// by where it is ([`super::kept_path::judge`]), reading whether the user
+/// could write a folder from its owner, group and mode as well as from
+/// access(2), so a fence binding a folder read-only can't keep it there
+/// ([`OUT_OF_ITS_HOME`], which judges folders, not their entries); where
+/// this program can't say where it is, the run refuses to start. A
+/// command found only in the home isn't found, rather than found as the
+/// home's writer left it, and the run says where it looked
+/// ([`FOUND_OR_SAID`]). The node starts it with no variable that loads
+/// code ([`crate::run::Shell::unsets`]). `HOME` still names the home,
+/// though, so a program that reads its own files from there, as an
+/// interpreter may, reads what that writer left.
+#[must_use]
+pub fn plain_run(realm: &str, kit: Option<&Path>, home: &Path) -> Vec<String> {
+    // No program named is one the script can't run, so it refuses.
+    let judge = super::kept_path::judge().unwrap_or_default();
+    plain_run_judged_by(realm, kit, home, &judge)
+}
+
+/// The words of [`plain_run`], its path judged by the program `judge`.
+fn plain_run_judged_by(realm: &str, kit: Option<&Path>, home: &Path, judge: &Path) -> Vec<String> {
+    let realmed = IN_ITS_REALM
+        .strip_suffix(RUNS)
+        .expect("the realm's script ends by running the program");
+    let script = format!("{OUT_OF_ITS_HOME}{realmed}{FOUND_OR_SAID}{PLAIN_RUNS}");
+    let mut words = in_its_realm("/bin/sh".to_owned(), "-c", script, realm, kit).to_vec();
+    // After the shell's own name, as the script's first two words.
+    words.splice(4..4, [judge, home].map(|named| named.display().to_string()));
+    words
 }
 
 /// The words that run a command in `realm` through the person's login
@@ -580,24 +699,123 @@ mod tests {
         );
     }
 
+    /// The program `name` on this test's own path, by where it is, since a
+    /// `PATH` a test gives its child is where a bare name would be looked
+    /// for; none where the path holds no such program.
+    fn on_the_path(name: &str) -> Option<PathBuf> {
+        std::env::split_paths(&std::env::var_os("PATH")?)
+            .map(|folder| folder.join(name))
+            .find(|program| program.is_file())
+    }
+
+    /// The `sh` on this test's own path ([`on_the_path`]).
+    fn the_shell() -> PathBuf {
+        on_the_path("sh").expect("sh is on the PATH")
+    }
+
+    /// Two folders a plain run keeps, by where they lead: the one holding
+    /// [`the_shell`] and the one above it, which only the system can write
+    /// (a store's, in a build's sandbox). Read from this test's own
+    /// environment, since where they are differs by build.
+    fn the_systems_folders() -> (PathBuf, PathBuf) {
+        let shell = the_shell();
+        let folder = shell.parent().expect("the shell's folder");
+        let system = fs::canonicalize(folder).expect("the shell's folder's place");
+        let above = system
+            .parent()
+            .expect("a folder above the shell's")
+            .to_path_buf();
+        (system, above)
+    }
+
     /// What `program`, given to `sh -c`, prints when run through `words`
     /// by `sh` standing for the person's shell, with `profile`'s
     /// variables standing for what a profile sets before the script runs.
+    /// Both shells are named by where they are, so a `PATH` the profile
+    /// gives, which may hold no `sh`, finds neither.
     fn run_through(words: &[String], program: &str, profile: &[(&str, &str)]) -> String {
-        let script = words
-            .iter()
-            .position(|word| word == "-lic" || word == "-lc")
-            .expect("the words run a login shell");
-        let said = Command::new("sh")
-            .arg("-c")
-            .args(&words[script + 1..])
-            .args(["sh", "-c", program])
-            // Whatever this test runs in, only the profile says an agent.
-            .env_remove("MYCELIUM_AGENT")
-            .envs(profile.iter().copied())
+        let said = stand_in(words, program, profile)
             .output()
             .expect("the stand-in shell runs");
         String::from_utf8_lossy(&said.stdout).into_owned()
+    }
+
+    /// The stand-in shell that [`run_through`] runs, not yet started.
+    fn stand_in(words: &[String], program: &str, profile: &[(&str, &str)]) -> Command {
+        let sh = the_shell();
+        // A login shell's flags first, since a Mac's yielding words hold
+        // a `-c` of their own before them.
+        let script = words
+            .iter()
+            .position(|word| word == "-lic" || word == "-lc")
+            .or_else(|| words.iter().position(|word| word == "-c"))
+            .expect("the words run a shell");
+        let mut command = Command::new(&sh);
+        command
+            .arg("-c")
+            .args(&words[script + 1..])
+            .arg(&sh)
+            .args(["-c", program])
+            // Whatever this test runs in, only the profile says an agent.
+            .env_remove("MYCELIUM_AGENT")
+            .envs(profile.iter().copied());
+        command
+    }
+
+    /// What [`run_through`] prints with `folder` standing at `onto`, in a
+    /// user namespace in which this test's user is itself and a file
+    /// another owns reads as no one's, so a folder it doesn't own lies
+    /// under one it does, as only root could lay it out otherwise. None
+    /// where this machine has no `unshare` or `mount` on the path, or
+    /// makes no user namespace.
+    #[cfg(target_os = "linux")]
+    fn run_with_a_folder_standing(
+        (folder, onto): (&Path, &Path),
+        words: &[String],
+        program: &str,
+        profile: &[(&str, &str)],
+    ) -> Option<String> {
+        let (unshare, mount) = (on_the_path("unshare")?, on_the_path("mount")?);
+        let outer = ["--user", "--map-root-user", "--mount"];
+        let made = Command::new(&unshare).args(outer).arg("true").status();
+        if !made.is_ok_and(|status| status.success()) {
+            return None;
+        }
+        // Root in an outer namespace, which alone may bind a folder, then
+        // this test's own user again in an inner one, so the run reads
+        // owners as it would outside. Each program by where it is, since
+        // the profile's path may hold none of them.
+        let standing = concat!(
+            r#"mount=$1 unshare=$2; "$mount" --bind "$3" "$4" || exit 125; "#,
+            r#"user=$5 group=$6; shift 6; "#,
+            r#"exec "$unshare" --user --map-user="$user" --map-group="$group" "$@""#,
+        );
+        let run = stand_in(words, program, profile);
+        let mut namespaced = Command::new(&unshare);
+        namespaced
+            .args(outer)
+            .arg(the_shell())
+            .args(["-c", standing, "sh"])
+            .args([&mount, &unshare])
+            .args([folder, onto])
+            .arg(rustix::process::getuid().as_raw().to_string())
+            .arg(rustix::process::getgid().as_raw().to_string())
+            .arg(run.get_program())
+            .args(run.get_args());
+        for (name, value) in run.get_envs() {
+            if let Some(value) = value {
+                namespaced.env(name, value);
+            } else {
+                namespaced.env_remove(name);
+            }
+        }
+        let said = namespaced.output().expect("the namespaced run starts");
+        assert!(
+            said.status.success(),
+            "the folder stood and the run ended well: {}",
+            String::from_utf8_lossy(&said.stderr)
+        );
+        Some(String::from_utf8_lossy(&said.stdout).into_owned())
     }
 
     #[test]
@@ -633,10 +851,7 @@ mod tests {
         let kit = tempfile::tempdir().expect("a temporary kit");
         let bin = kit.path().join("bin");
         fs::create_dir(&bin).expect("the kit's bin");
-        let sh = std::env::split_paths(&std::env::var_os("PATH").expect("a PATH"))
-            .map(|folder| folder.join("sh"))
-            .find(|sh| sh.is_file())
-            .expect("sh is on the PATH");
+        let sh = the_shell();
         // The kit holds the shell the run starts, since nothing else is on
         // an empty path.
         std::os::unix::fs::symlink(&sh, bin.join("sh")).expect("the kit's shell");
@@ -712,6 +927,481 @@ mod tests {
         }
     }
 
+    // Followup 487: the person's run sent to a room an agent wrote the
+    // home of runs through a shell reading no profile there, yet in its
+    // realm with the kit's tools first, as a login run is.
+    #[test]
+    fn a_plain_run_reads_no_profile_and_keeps_its_realm_and_kit() {
+        let words = plain_run(
+            "harbour",
+            Some(Path::new("/nix/store/kit")),
+            Path::new("/home/kestrel"),
+        );
+        assert_eq!(
+            words[..2],
+            ["/bin/sh".to_owned(), "-c".to_owned()],
+            "a plain shell, never a login one, whatever this login's shell is"
+        );
+        assert!(
+            !words.iter().any(|word| word == "-lc" || word == "-lic"),
+            "{words:?}"
+        );
+        assert_eq!(
+            run_through(
+                &words,
+                r#"printf '%s|%s' "$MYCELIUM_REALM" "${PATH%%:*}""#,
+                &[("MYCELIUM_REALM", "lighthouse")]
+            ),
+            "harbour|/nix/store/kit/bin",
+            "in the realm it runs in, with the kit's tools first"
+        );
+    }
+
+    #[test]
+    fn a_plain_run_finds_nothing_in_its_home() {
+        let made = tempfile::tempdir().expect("a temporary folder");
+        // Where it leads, as a Mac's temporary folder is behind a link.
+        let at = fs::canonicalize(made.path()).expect("the folder's place");
+        let real = at.join("real");
+        let tools = real.join(".local/bin");
+        fs::create_dir_all(&tools).expect("the home's tools");
+        // The home by a link to it, as a service may be told it, and a
+        // folder outside that leads into it.
+        let home = at.join("home");
+        std::os::unix::fs::symlink(&real, &home).expect("a home by a link");
+        let leads = at.join("leads");
+        std::os::unix::fs::symlink(&tools, &leads).expect("a folder leading in");
+        // The folders kept are the system's, since one made here is this
+        // test's own user's, and goes for that
+        // (`a_plain_run_keeps_no_folder_its_user_could_write`). Outside
+        // the home: a folder by a link, kept by where it leads, and one
+        // whose way runs through a link in the home, which the home's
+        // writer could point elsewhere, kept only where it leads now.
+        let (system, above) = the_systems_folders();
+        let named = at.join("named");
+        std::os::unix::fs::symlink(&above, &named).expect("a folder by a link");
+        std::os::unix::fs::symlink(&above, real.join(".nix-profile")).expect("a profile");
+        let through = at.join("through");
+        std::os::unix::fs::symlink(home.join(".nix-profile"), &through).expect("a way in");
+        let through = through.join(system.file_name().expect("the system's folder's name"));
+        let shown = |folder: &PathBuf| folder.display().to_string();
+        let [system, above] = [&system, &above].map(shown);
+        let [home, real, leads] = [&home, &real, &leads].map(shown);
+        let path = [
+            format!("{home}/.local/bin"),
+            system.clone(),
+            format!("{real}/.nix-profile/bin"),
+            "bin".to_owned(),
+            String::new(),
+            leads,
+            home.clone(),
+            shown(&named),
+            shown(&through),
+            // Not there yet, so it may yet be made a way in.
+            shown(&at.join("missing")),
+            above.clone(),
+        ]
+        .join(":");
+        let print = r#"printf %s "$PATH""#;
+        let kept = format!("/nix/store/kit/bin:{system}:{above}:{system}:{above}");
+        let plain = plain_run(
+            "harbour",
+            Some(Path::new("/nix/store/kit")),
+            Path::new(&format!("{home}/")),
+        );
+        assert_eq!(
+            run_through(
+                &plain,
+                print,
+                &[("HOME", &format!("{home}/")), ("PATH", &path)]
+            ),
+            kept,
+            "the home's folders go, by name or by where they lead, and relative and missing \
+             ones, and each kept is named by where it leads"
+        );
+        // A launcher may point HOME elsewhere; the home the run is in
+        // still goes, by name or by where it leads.
+        let elsewhere = at.join("elsewhere").display().to_string();
+        for given in [&home, &real] {
+            let plain = plain_run(
+                "harbour",
+                Some(Path::new("/nix/store/kit")),
+                Path::new(given),
+            );
+            assert_eq!(
+                run_through(&plain, print, &[("HOME", &elsewhere), ("PATH", &path)]),
+                kept,
+                "the home it runs in, {given}, goes whatever HOME says"
+            );
+        }
+        // And the HOME it is given goes too, though the node's is another.
+        let plain = plain_run(
+            "harbour",
+            Some(Path::new("/nix/store/kit")),
+            Path::new(&elsewhere),
+        );
+        assert_eq!(
+            run_through(&plain, print, &[("HOME", &home), ("PATH", &path)]),
+            kept,
+            "the home HOME names goes as well"
+        );
+        assert_eq!(
+            run_through(
+                &login_run("harbour", None),
+                print,
+                &[("HOME", &home), ("PATH", &path)]
+            ),
+            path,
+            "the person's own run keeps its path"
+        );
+    }
+
+    #[test]
+    fn a_plain_run_left_with_no_folder_has_the_systems_alone() {
+        let made = tempfile::tempdir().expect("a temporary folder");
+        let at = fs::canonicalize(made.path()).expect("the folder's place");
+        let home = at.join("home");
+        fs::create_dir_all(home.join(".local/bin")).expect("the home's tools");
+        // The folders kept are the system's, since one made here is this
+        // test's own user's, and goes for that.
+        let (first, last) = the_systems_folders();
+        let shown = |folder: &Path| folder.display().to_string();
+        let (home, first, last) = (shown(&home), shown(&first), shown(&last));
+        let print = r#"printf %s "$PATH""#;
+        let plain = plain_run("harbour", None, Path::new("/"));
+        assert_eq!(
+            run_through(
+                &plain,
+                print,
+                &[
+                    ("HOME", "/"),
+                    ("PATH", &format!("{first}:.:{first}/missing:{last}"))
+                ]
+            ),
+            format!("{first}:{last}"),
+            "a home of / takes off only the relative and the missing"
+        );
+        // A folder named with a pattern is that name alone, never the
+        // folders it would match, such as the kept one it begins with, so
+        // it is missing, and goes.
+        let pattern = format!("{first}*");
+        assert_eq!(
+            run_through(
+                &plain,
+                print,
+                &[("HOME", "/"), ("PATH", &format!("{pattern}:{last}"))]
+            ),
+            last,
+            "a folder named {pattern} matches nothing"
+        );
+        // A path left with nothing, and no kit, is never empty, which a
+        // shell would read as the run's folder, in the home.
+        let plain = plain_run("harbour", None, Path::new(&home));
+        for given in [
+            format!("{home}/.local/bin"),
+            String::new(),
+            ":bin:".to_owned(),
+        ] {
+            assert_eq!(
+                run_through(&plain, print, &[("HOME", &home), ("PATH", &given)]),
+                "/usr/bin:/bin",
+                "a path of {given:?} left with nothing is the system's alone"
+            );
+        }
+    }
+
+    // Followup 541: the agents that wrote the home run as the run's own
+    // user, who can write folders outside the home as well, so a folder
+    // there is the same shadowing by another door.
+    #[test]
+    fn a_plain_run_keeps_no_folder_its_user_could_write() {
+        let made = tempfile::tempdir().expect("a temporary folder");
+        let at = fs::canonicalize(made.path()).expect("the folder's place");
+        let home = at.join("home");
+        let (owned, under) = (at.join("owned"), at.join("held/sealed"));
+        for folder in [&home, &owned, &under] {
+            fs::create_dir_all(folder).expect("a folder outside the home");
+        }
+        // Made read-only, it is still its owner's, under a folder that
+        // owner could rename it out of and put another in its place.
+        fs::set_permissions(&under, std::os::unix::fs::PermissionsExt::from_mode(0o555))
+            .expect("a folder made read-only");
+        let (system, above) = the_systems_folders();
+        let shown = |folder: &Path| folder.display().to_string();
+        // The temporary folder this test is given, which its user can
+        // write, whether it owns it or it is shared, as `/tmp` is.
+        let temporary = shown(&std::env::temp_dir());
+        let path = [
+            shown(&owned),
+            shown(&system),
+            temporary,
+            shown(&under),
+            shown(&above),
+        ]
+        .join(":");
+        let plain = plain_run("harbour", None, &home);
+        assert_eq!(
+            run_through(
+                &plain,
+                r#"printf %s "$PATH""#,
+                &[("HOME", &shown(&home)), ("PATH", &path)]
+            ),
+            format!("{}:{}", shown(&system), shown(&above)),
+            "a folder outside the home its user owns or could replace goes, as the home's do"
+        );
+    }
+
+    // Followup 567: a folder its user neither owns nor could write goes too
+    // where it lies under one the user owns, who could rename it away.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_plain_run_keeps_no_folder_under_one_its_user_owns_whoever_owns_it() {
+        let made = tempfile::tempdir().expect("a temporary folder");
+        let at = fs::canonicalize(made.path()).expect("the folder's place");
+        let (home, sealed) = (at.join("home"), at.join("held/sealed"));
+        for folder in [&home, &sealed] {
+            fs::create_dir_all(folder).expect("a folder outside the home");
+        }
+        // The system's folder stands at `sealed`, so the folder there is
+        // one only the system could write, under `held`, this test's
+        // user's own; one made there would go for being its user's
+        // (`a_plain_run_keeps_no_folder_its_user_could_write`).
+        let (system, above) = the_systems_folders();
+        let standing = (system.as_path(), sealed.as_path());
+        let shown = |folder: &Path| folder.display().to_string();
+        let path = format!("{}:{}", shown(&sealed), shown(&above));
+        let profile = [("HOME", shown(&home)), ("PATH", path)];
+        let profile = profile
+            .each_ref()
+            .map(|(name, value)| (*name, value.as_str()));
+        let plain = plain_run("harbour", None, &home);
+        let sealed = shown(&sealed);
+        let neither = format!(r#"[ -O "{sealed}" ] || [ -w "{sealed}" ] || printf neither"#);
+        let Some(owned) = run_with_a_folder_standing(standing, &plain, &neither, &profile) else {
+            eprintln!(
+                "skipped: this machine makes no user namespace, in which alone a test \
+                 without root can lay a folder another owns under one its user owns"
+            );
+            return;
+        };
+        assert_eq!(
+            owned, "neither",
+            "the folder at {sealed} is one its user neither owns nor could write"
+        );
+        assert_eq!(
+            run_with_a_folder_standing(standing, &plain, r#"printf %s "$PATH""#, &profile),
+            Some(shown(&above)),
+            "the folder at {sealed} goes, since its user owns the one above it"
+        );
+    }
+
+    // Followup 567: a folder outside the home that leads into it goes for
+    // where it leads alone, though only the system could write it.
+    #[test]
+    fn a_plain_run_keeps_no_folder_that_leads_into_its_home_whoever_could_write_it() {
+        let made = tempfile::tempdir().expect("a temporary folder");
+        let at = fs::canonicalize(made.path()).expect("the folder's place");
+        // The home is the system's folder, which this test's user neither
+        // owns nor could write, nor any above it, so where a folder leads
+        // is all that can take it off; a folder made here would go for
+        // being its user's (`a_plain_run_keeps_no_folder_its_user_could_write`).
+        let (system, above) = the_systems_folders();
+        let leads = at.join("leads");
+        std::os::unix::fs::symlink(&system, &leads).expect("a folder leading into the home");
+        let shown = |folder: &Path| folder.display().to_string();
+        let path = format!("{}:{}", shown(&leads), shown(&above));
+        let elsewhere = at.join("elsewhere");
+        for (home, kept) in [
+            (&system, shown(&above)),
+            // Another home keeps it, by where it leads, so it is the home
+            // that took it off above.
+            (&elsewhere, format!("{}:{}", shown(&system), shown(&above))),
+        ] {
+            let plain = plain_run("harbour", None, home);
+            assert_eq!(
+                run_through(
+                    &plain,
+                    r#"printf %s "$PATH""#,
+                    &[("HOME", &shown(home)), ("PATH", &path)]
+                ),
+                kept,
+                "a folder leading into the home {} goes, whoever could write it",
+                home.display()
+            );
+        }
+    }
+
+    // Its case of the home moved here from
+    // `a_plain_run_finds_nothing_in_its_home`, since a folder that test
+    // makes is its own user's, and goes whatever its name.
+    #[test]
+    fn a_plain_run_keeps_a_folder_whose_name_only_begins_with_its_homes() {
+        let (system, _) = the_systems_folders();
+        let kept = system.display().to_string();
+        // As `/home/kestrelx/bin` is beside `/home/kestrel`, not in it.
+        let home = &kept[..kept.len() - 1];
+        let plain = plain_run("harbour", None, Path::new(home));
+        assert_eq!(
+            run_through(
+                &plain,
+                r#"printf %s "$PATH""#,
+                &[("HOME", home), ("PATH", &kept)]
+            ),
+            kept,
+            "{kept} is beside the home {home}, not in it"
+        );
+    }
+
+    /// A plain run's program found only in its home isn't found, and the
+    /// run says where it looked and what it dropped, rather than the
+    /// shell's bare `not found`; one its kit holds, named bare, runs as
+    /// before, and one that ends as a program not found does is told of
+    /// what was dropped too (followup 536).
+    #[test]
+    fn a_plain_run_says_why_a_program_only_its_home_holds_isnt_found() {
+        let made = tempfile::tempdir().expect("a temporary folder");
+        let home = fs::canonicalize(made.path()).expect("the folder's place");
+        let tool_ending = |folder: &Path, ended: u8| {
+            fs::create_dir_all(folder).expect("a folder of tools");
+            let tool = folder.join("tide-gauge");
+            let script = format!("#!{}\nexit {ended}\n", the_shell().display());
+            fs::write(&tool, script).expect("a tool");
+            fs::set_permissions(&tool, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+                .expect("a tool that runs");
+        };
+        let tool = |folder: &Path| tool_ending(folder, 0);
+        let tools = home.join(".local/bin");
+        tool(&tools);
+        let run = |kit: Option<&Path>, program: &str| {
+            let words = plain_run("harbour", kit, &home);
+            Command::new(the_shell())
+                .arg("-c")
+                .args(&words[2..])
+                .arg(program)
+                .env_remove("MYCELIUM_AGENT")
+                .env("HOME", &home)
+                .env("PATH", &tools)
+                .output()
+                .expect("the stand-in shell runs")
+        };
+        let said = run(None, "tide-gauge");
+        assert_eq!(
+            said.status.code(),
+            Some(127),
+            "not found, as the shell says it"
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&said.stderr),
+            format!(
+                "mycelium: tide-gauge is not found on this run's path, /usr/bin:/bin, \
+                 which holds no folder its user could write; it dropped {}\n",
+                tools.display()
+            ),
+            "it says where it looked, and what it took off the path it was given"
+        );
+        // A kit outside the home, holding the tool, goes first on the path,
+        // so the tool named bare is found there and runs.
+        let kit = tempfile::tempdir().expect("a kit");
+        tool(&kit.path().join("bin"));
+        let said = run(Some(kit.path()), "tide-gauge");
+        assert!(
+            said.status.success() && said.stderr.is_empty(),
+            "a tool the kit holds runs: {}",
+            String::from_utf8_lossy(&said.stderr)
+        );
+        // A tool found that ends with 127, as one running a program it
+        // doesn't find does, may have looked for one only the home held.
+        let missing = tempfile::tempdir().expect("a kit");
+        tool_ending(&missing.path().join("bin"), 127);
+        let said = run(Some(missing.path()), "tide-gauge");
+        let path = format!("{}/bin:/usr/bin:/bin", missing.path().display());
+        assert_eq!(
+            (
+                said.status.code(),
+                String::from_utf8_lossy(&said.stderr).into_owned()
+            ),
+            (
+                Some(127),
+                format!(
+                    "mycelium: tide-gauge ended 127, as a program not found does, on this \
+                     run's path, {path}, which holds no folder its user could write; \
+                     it dropped {}\n",
+                    tools.display()
+                )
+            ),
+            "it ends as the tool did, saying what was taken off the path"
+        );
+        let ending = tempfile::tempdir().expect("a kit");
+        tool_ending(&ending.path().join("bin"), 3);
+        let said = run(Some(ending.path()), "tide-gauge");
+        assert!(
+            said.status.code() == Some(3) && said.stderr.is_empty(),
+            "any other end is the tool's own, said as it ended: {}",
+            String::from_utf8_lossy(&said.stderr)
+        );
+        // A name with a slash is looked for by no path, so the run says
+        // nothing of one, and the shell says its own, under the script's
+        // name, `mycelium`, as its $0.
+        let said = run(None, "./tide-gauge");
+        assert!(
+            !said.status.success()
+                && !String::from_utf8_lossy(&said.stderr).contains("not found on this run's path"),
+            "a missing ./tide-gauge is the shell's to say: {}",
+            String::from_utf8_lossy(&said.stderr)
+        );
+    }
+
+    // Followup 566: this machine's own mycelium judges the path, so where
+    // it can't run, or answers what isn't two lines, the run refuses to
+    // start rather than run on a path nobody judged.
+    #[test]
+    fn a_plain_run_whose_path_goes_unjudged_refuses_to_start() {
+        let made = tempfile::tempdir().expect("a temporary home");
+        let home = fs::canonicalize(made.path()).expect("the home's place");
+        let answering = |name: &str, answer: &str| {
+            let judge = home.join(name);
+            let script = format!("#!{}\nprintf '{answer}'\n", the_shell().display());
+            fs::write(&judge, script).expect("a judge");
+            fs::set_permissions(&judge, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+                .expect("a judge that runs");
+            judge
+        };
+        for judge in [
+            home.join("missing/mycelium"),
+            PathBuf::new(),
+            answering("one-line", r"/usr/bin\n"),
+            answering("three-lines", r"/usr/bin\n\n/bin\n"),
+        ] {
+            let words = plain_run_judged_by("harbour", None, &home, &judge);
+            let said = Command::new(the_shell())
+                .arg("-c")
+                .args(&words[2..])
+                .arg(the_shell())
+                .args(["-c", "printf ran"])
+                .env_remove("MYCELIUM_AGENT")
+                .env("HOME", &home)
+                .env("PATH", "/usr/bin:/bin")
+                .output()
+                .expect("the stand-in shell runs");
+            let refused = format!(
+                "mycelium: this run's path went unjudged, as {} didn't judge it, so it \
+                 doesn't run\n",
+                judge.display()
+            );
+            assert_eq!(
+                (said.status.code(), said.stdout.is_empty()),
+                (Some(126), true),
+                "judged by {judge:?}, the program never runs: {}",
+                String::from_utf8_lossy(&said.stderr)
+            );
+            assert!(
+                String::from_utf8_lossy(&said.stderr).ends_with(&refused),
+                "it says why: {}",
+                String::from_utf8_lossy(&said.stderr)
+            );
+        }
+    }
+
     #[test]
     fn a_program_given_no_kit_keeps_the_path_the_profile_set() {
         let profile = [("PATH", "/usr/bin:/bin")];
@@ -768,6 +1458,81 @@ mod tests {
             !words.contains(&kit[0]),
             "a refused kit is named to no holder: {words:?}"
         );
+    }
+
+    // Followup 507(c): a plain run is for a home another may have written,
+    // so no shell start file there may run before its command: not the
+    // home's .profile, nor a file ENV or BASH_ENV names.
+    #[test]
+    fn a_plain_run_reads_no_start_file_in_its_home() {
+        let made = tempfile::tempdir().expect("a temporary home");
+        // Where it leads, as a Mac's temporary folder is behind a link.
+        let home = fs::canonicalize(made.path()).expect("the home's place");
+        let marker = |file: &str| home.join(format!("{file}.read"));
+        // Each start file, if read, leaves a marker of its own in the home.
+        let start_files = [
+            (".profile", "the home's .profile"),
+            ("env.sh", "the file ENV names"),
+            ("bash_env.sh", "the file BASH_ENV names"),
+        ];
+        for (file, _) in start_files {
+            let leave = format!(": > '{}'\n", marker(file).display());
+            fs::write(home.join(file), leave).expect("a start file");
+        }
+        let run = |words: &[String]| {
+            Command::new(&words[0])
+                .args(&words[1..])
+                .arg("true")
+                .env("HOME", &home)
+                .env("ENV", home.join("env.sh"))
+                .env("BASH_ENV", home.join("bash_env.sh"))
+                .output()
+                .expect("the plain run starts")
+        };
+        let plain = plain_run("harbour", None, &home);
+        let ran = run(&plain);
+        assert!(
+            ran.status.success(),
+            "the plain run of true ends well: {}",
+            String::from_utf8_lossy(&ran.stderr)
+        );
+        for (file, named) in start_files {
+            assert!(!marker(file).exists(), "a plain run read {named}");
+        }
+        // The same run, its shell's flags turned to the held session's
+        // (`login_shell`'s, `-lic`), reads the home's .profile
+        // and the file ENV names, so the markers missing above are the
+        // plain run's doing, not a shell's that reads nothing whatever it
+        // is told.
+        let mut as_a_login = plain;
+        let flags = as_a_login
+            .iter()
+            .position(|word| word == "-c")
+            .expect("the plain run's flags");
+        "-lic".clone_into(&mut as_a_login[flags]);
+        let ran = run(&as_a_login);
+        for &(file, named) in &start_files[..2] {
+            assert!(
+                marker(file).exists(),
+                "a login shell's run reads {named}: {}",
+                String::from_utf8_lossy(&ran.stderr)
+            );
+        }
+        // No shell named sh reads the file BASH_ENV names, whatever its
+        // flags, so no run can show that file passed over: its case guards
+        // only a plain run's shell turned to bash by name, and its marker
+        // is shown to be left when read, as no run of sh would read it.
+        for &(file, named) in &start_files[2..] {
+            let read = Command::new(the_shell())
+                .args(["-c", r#". "$1""#, "sh"])
+                .arg(home.join(file))
+                .status()
+                .expect("a shell reads the start file");
+            assert!(
+                read.success() && marker(file).exists(),
+                "{named} leaves its marker when read"
+            );
+        }
     }
 
     #[test]

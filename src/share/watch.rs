@@ -5,6 +5,15 @@
 //! A record or folder that can't be watched, one newly named, and every one
 //! after the watch fails or overflows, is walked anyway, so a watch that
 //! misses something costs a walk, never a change.
+//!
+//! A quest's record and folders are watched in one batch as it's looked
+//! at, and only those there to watch, so macOS's watcher, which starts its
+//! stream again for each change, starts it once a quest newly looked at
+//! rather than once a path, and not at all at a look that starts nothing
+//! (see [`crate::watching`]).
+//!
+//! Long because its tests sit beside it: each case drives a watch through
+//! looks and forgets with a counting watcher, and they share its helpers.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -14,9 +23,10 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use notify::event::ModifyKind;
-use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{EventKind, RecursiveMode, Watcher};
 
 use super::tree::{Place, Shared, crosses};
+use crate::watching::Answer;
 
 /// A quest's scratch folder, by the quest's id and the folder's name.
 pub type Folder = (String, String);
@@ -29,11 +39,20 @@ pub struct Watch {
     records: Root,
     /// The watcher, unless one couldn't be made, when every record and
     /// folder is walked at every look.
-    watcher: Option<RecommendedWatcher>,
+    watcher: Option<Box<dyn Watcher + Send>>,
     /// The folders watched.
     watched: BTreeSet<Folder>,
     /// The records watched, by their quests' ids.
     records_watched: BTreeSet<String>,
+    /// The folders the watcher may hold though they aren't watched: one
+    /// heard gone or made anew, or one a batch failed to start. Each is
+    /// given back when its quest is forgotten, unless watched again first.
+    /// One whose watch the watcher refused isn't among them unless it was
+    /// before, as the watcher never held it, and giving back a path it
+    /// doesn't hold would split the forget's batch in two.
+    stale: BTreeSet<Folder>,
+    /// The records it may hold though they aren't watched, likewise.
+    records_stale: BTreeSet<String>,
     /// What the watcher heard, not yet taken.
     heard: mpsc::Receiver<Heard>,
     /// What was taken from `heard` early, by a wait, to be taken again.
@@ -92,32 +111,33 @@ impl Watch {
     /// records in `records`, watching none until a look names them.
     #[must_use]
     pub fn new(scratch: PathBuf, records: PathBuf) -> Self {
+        Self::watched_by(scratch, records, |hears| {
+            let watcher: Box<dyn Watcher + Send> = Box::new(crate::watching::watcher(hears)?);
+            Ok(watcher)
+        })
+    }
+
+    /// A watch of `scratch` and `records` by the watcher `make` makes,
+    /// telling what it hears to `hears`.
+    fn watched_by(
+        scratch: PathBuf,
+        records: PathBuf,
+        make: impl FnOnce(Hears) -> notify::Result<Box<dyn Watcher + Send>>,
+    ) -> Self {
         let (sender, heard) = mpsc::channel();
-        let watcher = crate::watching::watcher(move |event: notify::Result<notify::Event>| {
-            let heard = match event {
-                Err(_) => vec![Heard::Anything],
-                Ok(event) if event.need_rescan() => vec![Heard::Anything],
-                // A file opened or read holds nothing new; a look's own
-                // reads would otherwise bring another look.
-                Ok(event) if !alters(event.kind) => Vec::new(),
-                Ok(event) => event.paths.into_iter().map(Heard::At).collect(),
-            };
-            for heard in heard {
-                // Nobody hears once the link has gone; the watcher goes
-                // with it.
-                let _ = sender.send(heard);
-            }
-        })
-        .inspect_err(|error| {
-            eprintln!("shared scratch folders are walked at every look, unwatched: {error}");
-        })
-        .ok();
+        let watcher = make(Hears(sender))
+            .inspect_err(|error| {
+                eprintln!("shared scratch folders are walked at every look, unwatched: {error}");
+            })
+            .ok();
         Self {
             scratch: Root::new(scratch),
             records: Root::new(records),
             watcher,
             watched: BTreeSet::new(),
             records_watched: BTreeSet::new(),
+            stale: BTreeSet::new(),
+            records_stale: BTreeSet::new(),
             heard,
             early: Vec::new(),
             changed: BTreeSet::new(),
@@ -125,70 +145,77 @@ impl Watch {
         }
     }
 
-    /// Whether quest `id`'s record is to be walked at this look: when it
-    /// changed since the last, or isn't watched yet, which it is from now
-    /// on where it can be.
-    pub fn record_to_walk(&mut self, id: &str) -> bool {
-        self.take_heard();
-        let changed = self.records_changed.remove(id);
-        if self.records_watched.contains(id) {
-            return changed;
-        }
-        self.records.resolve();
-        let at = self.records.path.join(id);
-        let watched = self
-            .watcher
-            .as_mut()
-            .is_some_and(|watcher| watcher.watch(&at, RecursiveMode::Recursive).is_ok());
-        if watched {
-            self.records_watched.insert(id.to_owned());
-        }
-        true
+    /// What of quest `id` to walk at this look: the folders among
+    /// `folders`, those it shares, that changed since the last or aren't
+    /// watched yet, and whether its record did or isn't. Those not watched
+    /// yet are watched from now on, in one batch, where they can be.
+    pub fn to_look_at(&mut self, id: &str, folders: &BTreeSet<String>) -> (BTreeSet<String>, bool) {
+        self.look(id, folders, true)
     }
 
-    /// The folders among `folders`, those of quest `id` it shares, to walk
-    /// at this look: those that changed since the last, and those not
-    /// watched yet, which are watched from now on where they can be.
+    /// Whether quest `id`'s record is to be walked, as
+    /// [`Self::to_look_at`] says, for a test of the record alone.
+    #[cfg(test)]
+    pub fn record_to_walk(&mut self, id: &str) -> bool {
+        self.look(id, &BTreeSet::new(), true).1
+    }
+
+    /// The folders of quest `id` to walk, as [`Self::to_look_at`] says,
+    /// for a test of its folders alone.
+    #[cfg(test)]
     pub fn to_walk(&mut self, id: &str, folders: &BTreeSet<String>) -> BTreeSet<String> {
+        self.look(id, folders, false).0
+    }
+
+    /// What of quest `id` to walk, its record too when `with_record`.
+    fn look(
+        &mut self,
+        id: &str,
+        folders: &BTreeSet<String>,
+        with_record: bool,
+    ) -> (BTreeSet<String>, bool) {
         self.take_heard();
         let mut walk = BTreeSet::new();
+        let mut new = Vec::new();
         for folder in folders {
             let named = (id.to_owned(), folder.clone());
             if self.changed.remove(&named) {
                 walk.insert(folder.clone());
             }
             if !self.watched.contains(&named) {
-                if self.start(&named) {
-                    self.watched.insert(named);
-                }
+                new.push(named);
                 walk.insert(folder.clone());
             }
         }
-        walk
+        let unwatched = with_record && !self.records_watched.contains(id);
+        let record = with_record && (self.records_changed.remove(id) || unwatched);
+        self.start(&new, unwatched.then_some(id));
+        (walk, record)
     }
 
-    /// Stops watching quest `id`'s folders, once it is shared no longer.
+    /// Stops watching quest `id`'s record and folders, once it is shared
+    /// no longer, giving back in one batch every one the watcher holds,
+    /// watched or stale.
     pub fn forget(&mut self, id: &str) {
-        let gone: Vec<Folder> = self
+        let ours = |(quest, _): &Folder| quest == id;
+        let mut gone: Vec<PathBuf> = self
             .watched
             .iter()
-            .filter(|(quest, _)| quest == id)
-            .cloned()
+            .chain(&self.stale)
+            .filter(|folder| ours(folder))
+            .map(|folder| self.folder_path(folder))
             .collect();
-        for folder in gone {
-            if let Some(watcher) = self.watcher.as_mut() {
-                // A folder already gone is no longer watched anyway.
-                let _ = watcher.unwatch(&self.scratch.path.join(&folder.0).join(&folder.1));
-            }
-            self.watched.remove(&folder);
+        let held = self.records_watched.remove(id);
+        if self.records_stale.remove(id) || held {
+            gone.push(self.records.path.join(id));
         }
-        self.changed.retain(|(quest, _)| quest != id);
-        if self.records_watched.remove(id)
-            && let Some(watcher) = self.watcher.as_mut()
-        {
-            // A record already gone is no longer watched anyway.
-            let _ = watcher.unwatch(&self.records.path.join(id));
+        if let Some(watcher) = self.watcher.as_mut() {
+            // What's already gone is no longer watched anyway.
+            crate::watching::watch_all(watcher.as_mut(), &gone, &[]);
         }
+        self.watched.retain(|folder| !ours(folder));
+        self.stale.retain(|folder| !ours(folder));
+        self.changed.retain(|folder| !ours(folder));
         self.records_changed.remove(id);
     }
 
@@ -236,20 +263,55 @@ impl Watch {
         }
     }
 
-    /// Starts watching `folder`, answering whether it is watched.
-    fn start(&mut self, (id, folder): &Folder) -> bool {
-        let at = self.scratch.path.join(id).join(folder);
+    /// Where `folder` is.
+    fn folder_path(&self, (id, folder): &Folder) -> PathBuf {
+        self.scratch.path.join(id).join(folder)
+    }
+
+    /// Starts watching each of `folders`, and quest `record`'s record if
+    /// named, in one batch, where they can be.
+    fn start(&mut self, folders: &[Folder], record: Option<&str>) {
+        if !folders.is_empty() {
+            self.scratch.resolve();
+        }
+        if record.is_some() {
+            self.records.resolve();
+        }
         // A folder that is a git clone crosses as its remote, and walking it
         // only finds its `.git`, where watching it whole could spend the
-        // watches a machine has on a large clone's every folder.
-        if at.join(".git").exists() {
-            return false;
+        // watches a machine has on a large clone's every folder. One not
+        // there yet is walked until it is, then watched.
+        let folders: Vec<&Folder> = folders
+            .iter()
+            .filter(|folder| {
+                let at = self.folder_path(folder);
+                at.exists() && !at.join(".git").exists()
+            })
+            .collect();
+        let record = record.filter(|id| self.records.path.join(id).exists());
+        // A path watched again replaces what the watcher held for it.
+        let mut new: Vec<(PathBuf, RecursiveMode)> = folders
+            .iter()
+            .map(|folder| (self.folder_path(folder), RecursiveMode::Recursive))
+            .collect();
+        if let Some(id) = record {
+            new.push((self.records.path.join(id), RecursiveMode::Recursive));
         }
-        self.scratch.resolve();
-        self.watcher.as_mut().is_some_and(|watcher| {
-            // A folder not there yet is walked until it is, then watched.
-            watcher.watch(&at, RecursiveMode::Recursive).is_ok()
-        })
+        let Some(watcher) = self.watcher.as_mut() else {
+            return;
+        };
+        let mut answers = crate::watching::answer_all(watcher.as_mut(), &[], &new).into_iter();
+        for (folder, answer) in folders.into_iter().zip(answers.by_ref()) {
+            keep(answer, folder.clone(), &mut self.watched, &mut self.stale);
+        }
+        if let (Some(id), Some(answer)) = (record, answers.next()) {
+            keep(
+                answer,
+                id.to_owned(),
+                &mut self.records_watched,
+                &mut self.records_stale,
+            );
+        }
     }
 
     /// Takes what the watcher heard into the folders changed. A folder
@@ -273,8 +335,8 @@ impl Watch {
                         .names_of(&path)
                         .and_then(|names| folder_of(&names))
                     {
-                        if whole {
-                            self.watched.remove(&folder);
+                        if whole && self.watched.remove(&folder) {
+                            self.stale.insert(folder.clone());
                         }
                         self.changed.insert(folder);
                     } else if let Some((id, whole)) = self
@@ -282,13 +344,54 @@ impl Watch {
                         .names_of(&path)
                         .and_then(|names| record_of(&names))
                     {
-                        if whole {
-                            self.records_watched.remove(&id);
+                        if whole && self.records_watched.remove(&id) {
+                            self.records_stale.insert(id.clone());
                         }
                         self.records_changed.insert(id);
                     }
                 }
             }
+        }
+    }
+}
+
+/// Keeps `path`, a folder or record a batch asked to watch, as watched or
+/// stale by the watcher's `answer`. One refused that the watcher holds
+/// nothing of is neither, so a forget gives back only what it holds; one
+/// it holds still is answered held and goes stale. Either way it is
+/// walked, and watched again at its next look.
+fn keep<T: Ord>(answer: Answer, path: T, watched: &mut BTreeSet<T>, stale: &mut BTreeSet<T>) {
+    match answer {
+        Answer::Watched => {
+            stale.remove(&path);
+            watched.insert(path);
+        }
+        Answer::Held => {
+            stale.insert(path);
+        }
+        Answer::Refused => {
+            stale.remove(&path);
+        }
+    }
+}
+
+/// What a watcher tells a [`Watch`].
+struct Hears(mpsc::Sender<Heard>);
+
+impl notify::EventHandler for Hears {
+    fn handle_event(&mut self, event: notify::Result<notify::Event>) {
+        let heard = match event {
+            Err(_) => vec![Heard::Anything],
+            Ok(event) if event.need_rescan() => vec![Heard::Anything],
+            // A file opened or read holds nothing new; a look's own reads
+            // would otherwise bring another look.
+            Ok(event) if !alters(event.kind) => Vec::new(),
+            Ok(event) => event.paths.into_iter().map(Heard::At).collect(),
+        };
+        for heard in heard {
+            // Nobody hears once the link has gone; the watcher goes with
+            // it.
+            let _ = self.0.send(heard);
         }
     }
 }
@@ -344,6 +447,7 @@ mod tests {
     use std::fs;
 
     use super::*;
+    use crate::watching::counting::Counting;
 
     const QUEST: &str = "QEST-20261013-4UHC5Q";
 
@@ -353,6 +457,28 @@ mod tests {
 
     fn named(folder: &str) -> String {
         folder.to_owned()
+    }
+
+    /// A watch of `scratch` and `records` by the counting watcher
+    /// `counting`.
+    fn counted(scratch: &Path, records: &Path, counting: Counting) -> Watch {
+        Watch::watched_by(scratch.to_owned(), records.to_owned(), |_| {
+            let watcher: Box<dyn Watcher + Send> = Box::new(counting);
+            Ok(watcher)
+        })
+    }
+
+    /// The paths `watch`'s watcher holds.
+    fn held_by(watch: &Watch) -> BTreeSet<PathBuf> {
+        watch
+            .watcher
+            .as_ref()
+            .expect("a watcher")
+            .watched_paths()
+            .expect("its paths listed")
+            .into_iter()
+            .map(|(path, _)| path)
+            .collect()
     }
 
     /// Takes what the watcher has yet to tell of before the test, such as
@@ -496,6 +622,206 @@ mod tests {
         assert!(
             watch.to_walk(QUEST, &notes).is_empty(),
             "and then watched instead"
+        );
+    }
+
+    #[test]
+    fn a_quest_newly_looked_at_starts_the_stream_once_and_a_look_after_none() {
+        use std::sync::atomic::Ordering;
+
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let (scratch, records) = (dir.path().join("scratch"), dir.path().join("records"));
+        for folder in ["notes", "bench", "logs"] {
+            fs::create_dir_all(scratch.join(QUEST).join(folder)).expect("made");
+        }
+        fs::create_dir_all(records.join(QUEST)).expect("made");
+        let (counting, starts) = Counting::made();
+        let mut watch = counted(&scratch, &records, counting);
+        let all = shared(&["notes", "bench", "logs", "not-yet"]);
+        let (walk, record) = watch.to_look_at(QUEST, &all);
+        assert_eq!((walk.len(), record), (4, true), "{walk:?}");
+        assert_eq!(
+            starts.load(Ordering::SeqCst),
+            1,
+            "three folders and a record start it once"
+        );
+        for look in 0..3 {
+            assert_eq!(
+                watch.to_look_at(QUEST, &all),
+                (BTreeSet::from([named("not-yet")]), false),
+                "look {look}"
+            );
+        }
+        assert_eq!(
+            starts.load(Ordering::SeqCst),
+            1,
+            "a folder not there yet is walked, never started again and again"
+        );
+
+        // A folder made anew, as another file while the old one lingers,
+        // is watched again.
+        let notes = scratch.join(QUEST).join("notes");
+        let old = dir.path().join("old-notes");
+        fs::rename(&notes, &old).expect("moved");
+        fs::create_dir(&notes).expect("made anew");
+        fs::remove_dir(&old).expect("removed");
+        watch.early.push(Heard::At(notes));
+        let (walk, _) = watch.to_look_at(QUEST, &all);
+        assert_eq!(walk, BTreeSet::from([named("not-yet"), named("notes")]));
+        assert_eq!(starts.load(Ordering::SeqCst), 2, "once, for the new notes");
+        assert!(watch.stale.is_empty(), "{:?}", watch.stale);
+
+        watch.forget(QUEST);
+        assert_eq!(starts.load(Ordering::SeqCst), 3, "and given back at once");
+        let held = held_by(&watch);
+        assert!(held.is_empty(), "forget kept some paths watched: {held:?}");
+        let (walk, record) = watch.to_look_at(QUEST, &all);
+        assert_eq!((walk.len(), record), (4, true), "{walk:?}");
+        assert_eq!(
+            starts.load(Ordering::SeqCst),
+            4,
+            "a look after watches them anew"
+        );
+    }
+
+    #[test]
+    fn a_quest_forgotten_while_a_folder_and_its_record_are_stale_gives_all_back_at_once() {
+        use std::sync::atomic::Ordering;
+
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let (scratch, records) = (dir.path().join("scratch"), dir.path().join("records"));
+        for folder in ["notes", "bench"] {
+            fs::create_dir_all(scratch.join(QUEST).join(folder)).expect("made");
+        }
+        fs::create_dir_all(records.join(QUEST)).expect("made");
+        let (counting, starts) = Counting::made();
+        let mut watch = counted(&scratch, &records, counting);
+        watch.to_look_at(QUEST, &shared(&["notes", "bench"]));
+
+        // Heard of whole, the folder and the record go stale, held by the
+        // watcher still; a look naming neither watches neither again.
+        watch
+            .early
+            .push(Heard::At(scratch.join(QUEST).join("notes")));
+        watch.early.push(Heard::At(records.join(QUEST)));
+        watch.to_walk(QUEST, &BTreeSet::new());
+        assert_eq!(
+            (watch.stale.len(), watch.records_stale.len()),
+            (1, 1),
+            "the folder and the record went stale: {:?} {:?}",
+            watch.stale,
+            watch.records_stale
+        );
+        assert_eq!(
+            held_by(&watch),
+            BTreeSet::from([
+                scratch.join(QUEST).join("bench"),
+                scratch.join(QUEST).join("notes"),
+                records.join(QUEST),
+            ]),
+            "stale or not, the watcher holds both folders and the record"
+        );
+
+        let before = starts.load(Ordering::SeqCst);
+        watch.forget(QUEST);
+        let held = held_by(&watch);
+        assert!(
+            held.is_empty(),
+            "forget kept a stale path watched: {held:?}"
+        );
+        assert_eq!(
+            starts.load(Ordering::SeqCst) - before,
+            1,
+            "forget gave its three paths back in more than one batch"
+        );
+        assert!(
+            watch.stale.is_empty() && watch.records_stale.is_empty(),
+            "forget kept the quest stale: {:?} {:?}",
+            watch.stale,
+            watch.records_stale
+        );
+    }
+
+    #[test]
+    fn a_quest_forgotten_after_a_folder_s_watch_was_refused_gives_all_back_at_once() {
+        use std::sync::atomic::Ordering;
+
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let (scratch, records) = (dir.path().join("scratch"), dir.path().join("records"));
+        for folder in ["notes", "bench"] {
+            fs::create_dir_all(scratch.join(QUEST).join(folder)).expect("made");
+        }
+        fs::create_dir_all(records.join(QUEST)).expect("made");
+        let (counting, starts) = Counting::refusing(scratch.join(QUEST).join("bench"));
+        let mut watch = counted(&scratch, &records, counting);
+        let both = shared(&["notes", "bench"]);
+        assert_eq!(watch.to_look_at(QUEST, &both), (both.clone(), true));
+        assert_eq!(
+            watch.to_look_at(QUEST, &both),
+            (BTreeSet::from([named("bench")]), false),
+            "the refused folder is walked again at a later look, and only it"
+        );
+        assert!(
+            watch.stale.is_empty(),
+            "a folder the watcher holds nothing of went stale: {:?}",
+            watch.stale
+        );
+        assert_eq!(
+            held_by(&watch),
+            BTreeSet::from([scratch.join(QUEST).join("notes"), records.join(QUEST)]),
+            "the watcher holds all but the folder it refused"
+        );
+
+        let before = starts.load(Ordering::SeqCst);
+        watch.forget(QUEST);
+        let held = held_by(&watch);
+        assert!(held.is_empty(), "forget kept a path watched: {held:?}");
+        assert_eq!(
+            starts.load(Ordering::SeqCst) - before,
+            1,
+            "forget gave its paths back in more than one batch"
+        );
+        assert!(
+            watch.stale.is_empty() && watch.records_stale.is_empty(),
+            "forget kept the quest stale: {:?} {:?}",
+            watch.stale,
+            watch.records_stale
+        );
+    }
+
+    #[test]
+    fn a_quest_forgotten_after_a_folder_was_refused_partway_gives_it_back_too() {
+        use std::sync::atomic::Ordering;
+
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let (scratch, records) = (dir.path().join("scratch"), dir.path().join("records"));
+        for folder in ["notes", "bench"] {
+            fs::create_dir_all(scratch.join(QUEST).join(folder)).expect("made");
+        }
+        fs::create_dir_all(records.join(QUEST)).expect("made");
+        // Linux's watcher, out of watches partway down a folder, keeps what
+        // it took of it, so the folder is held though refused.
+        let (counting, starts) = Counting::refusing_partway(scratch.join(QUEST).join("bench"));
+        let mut watch = counted(&scratch, &records, counting);
+        let both = shared(&["notes", "bench"]);
+        assert_eq!(watch.to_look_at(QUEST, &both), (both.clone(), true));
+        assert_eq!(
+            watch.stale,
+            BTreeSet::from([(QUEST.to_owned(), named("bench"))]),
+            "a folder refused but held didn't go stale"
+        );
+
+        let before = starts.load(Ordering::SeqCst);
+        watch.forget(QUEST);
+        let held = held_by(&watch);
+        assert!(
+            held.is_empty(),
+            "forget kept a folder refused partway watched: {held:?}"
+        );
+        assert_eq!(
+            starts.load(Ordering::SeqCst) - before,
+            1,
+            "forget gave its paths back in more than one batch"
         );
     }
 }

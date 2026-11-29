@@ -6,8 +6,9 @@ use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs;
 use std::io;
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, ExitStatus};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -30,8 +31,17 @@ const LOOK_EVERY: Duration = Duration::from_secs(2);
 const TIES_WITHIN: Duration = Duration::from_secs(30);
 
 /// How long a carry waits, all told, for the sessions to carry and then
-/// to end: time for a busy one to finish its turn and push.
+/// to end: time for a busy one to finish its turn and push. It then
+/// waits `ANSWERED_WITHIN` of its own for each to run there.
 pub const PATIENCE: Duration = Duration::from_secs(15 * 60);
+
+/// How long a carry waits, once the sessions here have ended, for each
+/// started there to run: its own, whatever the waits before it spent,
+/// since a turn that ended late leaves its start no less to do. Time
+/// for each arrival to fetch its trees over a slow link and for pi to
+/// take its session up, while one whose arrival failed is said within
+/// minutes rather than after another quarter of an hour.
+const ANSWERED_WITHIN: Duration = Duration::from_secs(5 * 60);
 
 /// How a carry's hands put a request to the node from within it, rather
 /// than over its socket: answered as the asker the node vouched for.
@@ -60,7 +70,9 @@ pub struct Through {
 
 impl Through {
     /// Hands for carrying `quest` through the node at `socket`, with the
-    /// quest's share in `shares`, waiting no longer than `patience`.
+    /// quest's share in `shares`, waiting no longer than `patience` for
+    /// the sessions to carry and then to end, and `ANSWERED_WITHIN` more
+    /// for each to run there.
     #[must_use]
     pub fn new(socket: PathBuf, shares: Places, quest: &str, patience: Duration) -> Self {
         // The hostname, not the name the machine goes by in the realm:
@@ -118,6 +130,45 @@ impl Through {
             .and_then(|mut client| client.ask(request))
             .map_err(|error| format!("the node didn't answer: {error}"))?
     }
+
+    /// Machine `to` as the node, carrying, knows it, or none where it
+    /// knows of none so named.
+    fn linked(&self, to: &str) -> Result<Option<crate::facts::Machine>, String> {
+        match self.ask(&Request::Machines)? {
+            Response::Machines(machines) => {
+                Ok(machines.into_iter().skip(1).find(|one| one.name == to))
+            }
+            other => Err(format!("the node answered {other:?} for its machines")),
+        }
+    }
+
+    /// Machine `to` as [`Through::linked`] knows it, refused where it is
+    /// out of reach and no link has spoken of it since the node began:
+    /// whether it is a worker is its link's word, which a node opened
+    /// again hasn't heard until it is in reach again, as an eased carry's
+    /// ground holds ([`ground::firm`]). One whose link dropped after it
+    /// spoke this run is known as it was, so the carry goes on, and its
+    /// start waits for the node to dial it again. A node too old to say
+    /// what it heard refuses every machine out of reach, as before.
+    fn reached(&self, to: &str) -> Result<Option<crate::facts::Machine>, String> {
+        let linked = self.linked(to)?;
+        if out_of_reach(linked.as_ref()) {
+            return Err(format!(
+                "{to} is out of reach, so nothing is carried there now"
+            ));
+        }
+        Ok(linked)
+    }
+}
+
+/// Whether `linked`, as [`Through::linked`] gives it, is out of reach with
+/// no link having spoken of it since its node began, so what it is can't
+/// be told; one whose link dropped after it spoke this run is known as it
+/// was.
+fn out_of_reach(linked: Option<&crate::facts::Machine>) -> bool {
+    linked.is_some_and(|one| {
+        one.state == crate::facts::Readiness::Unreachable && one.heard.is_unheard()
+    })
 }
 
 impl Hands for Through {
@@ -132,14 +183,7 @@ impl Hands for Through {
     }
 
     fn lent(&mut self, to: &str) -> Result<Lent, String> {
-        match self.ask(&Request::Machines)? {
-            Response::Machines(machines) => Ok(machines
-                .iter()
-                .skip(1)
-                .find(|one| one.name == to)
-                .map_or(Lent::Not, Lent::of)),
-            other => Err(format!("the node answered {other:?} for its machines")),
-        }
+        Ok(self.reached(to)?.map_or(Lent::Not, |one| Lent::of(&one)))
     }
 
     fn sessions(&mut self) -> Result<Vec<Session>, String> {
@@ -224,7 +268,7 @@ impl Hands for Through {
         } else {
             Err(format!(
                 "{PI_CARRY} failed: {}",
-                failed_why(&ran.stdout, &ran.stderr)
+                failed_why(&ran.stdout, &ran.stderr, ran.status)
             ))
         }
     }
@@ -238,25 +282,49 @@ impl Hands for Through {
     fn share(&mut self, quest: &str, to: &str) -> Result<(), String> {
         debug_assert_eq!(quest, self.quest, "a carry shares its own quest");
         let scratch = ["handover".to_owned()];
-        let shared = match self.lent(to)? {
-            Lent::Not => self.shares.offer(quest, &scratch),
+        // Asked again, since the node may have opened again since the
+        // carry found `to` in reach, and knows no worker till it is back.
+        // Refused in words of its own, since by now the sessions have
+        // carried into the handover, so it says where they wait.
+        let linked = self.linked(to)?;
+        if out_of_reach(linked.as_ref()) {
+            return Err(format!(
+                "{to} went out of reach once the carry found it, so {quest} isn't shared \
+                 there; its sessions wait in the handover here, so carry again once {to} is \
+                 back, or carry to another machine"
+            ));
+        }
+        let shared = match linked.as_ref().map_or(Lent::Not, Lent::of) {
+            // A room is one of the person's own to a carry, but its link is
+            // a worker's, which serves only what it was given.
+            Lent::Not if !linked.as_ref().is_some_and(|one| one.worker) => {
+                self.shares.offer(quest, &scratch)
+            }
             Lent::TakesNone => return Err(ground::takes_none(to)),
-            Lent::TakesCarries => {
-                // The whole handover, every machine's, since a worker is
-                // served all of it.
+            lent @ (Lent::Not | Lent::TakesCarries) => {
+                let what = if lent == Lent::Not {
+                    "a room lent for agents"
+                } else {
+                    "a worker"
+                };
+                // The whole handover, every machine's, since a worker's
+                // link serves all of it. Found only once the sessions have
+                // carried into it, so the refusal says where they wait.
                 let handover = self.shares.scratch.join(quest).join("handover");
                 let found = secrets::first_in(&handover).map_err(|error| {
                     format!("{quest}'s handover can't be told free of secrets: {error}")
                 })?;
                 if let Some(secret) = found {
                     return Err(format!(
-                        "{} names a secret, so {quest} isn't given to {to}, a worker",
+                        "{} names a secret, so {quest} isn't given to {to}, {what}; its \
+                         sessions wait in the handover here, so take the secret out and carry \
+                         again, or carry to a machine of the person's own",
                         secret.display()
                     ));
                 }
                 let given = self.shares.offer_to(to, quest, &scratch);
                 if given.is_ok() {
-                    eprintln!("mycelium: {quest} given to {to}, a worker, for a carry");
+                    eprintln!("mycelium: {quest} given to {to}, {what}, for a carry");
                 }
                 given
             }
@@ -282,16 +350,25 @@ impl Hands for Through {
     }
 
     fn wait(&mut self) -> bool {
-        if Instant::now() >= self.until
-            || self
-                .stopped
-                .as_ref()
-                .is_some_and(|it| it.load(Ordering::Relaxed))
-        {
+        if Instant::now() >= self.until || self.stopped() {
             return false;
         }
         thread::sleep(LOOK_EVERY);
         true
+    }
+
+    fn wait_afresh(&mut self) {
+        self.until = Instant::now() + ANSWERED_WITHIN;
+    }
+
+    fn clock(&self) -> crate::timings::Clock {
+        crate::timings::clock()
+    }
+
+    fn stopped(&self) -> bool {
+        self.stopped
+            .as_ref()
+            .is_some_and(|it| it.load(Ordering::Relaxed))
     }
 }
 
@@ -441,7 +518,8 @@ pub fn refused(
     })
 }
 
-/// The errors of the refusals that couldn't be read, each said once,
+/// The errors of the refusals that couldn't be read, each said once
+/// until what it was about reads again ([`Unreadable::read_again`]),
 /// since the carries are judged again each time they're asked for.
 #[derive(Debug, Default)]
 pub struct Unreadable(Mutex<BTreeSet<String>>);
@@ -453,6 +531,16 @@ impl Unreadable {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(error.to_owned())
+    }
+
+    /// Forgets each error said that begins with `about`, once what it
+    /// was about reads again, so a later failure to read it is said
+    /// again, though its error be the same.
+    pub fn read_again(&self, about: &str) {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|said| !said.starts_with(about));
     }
 }
 
@@ -611,8 +699,10 @@ pub(crate) fn short_host(host: &str) -> &str {
 
 /// Why `pi-carry` failed: what its `{"kind": "failed", "why"}` lines said
 /// on its output, since it says everything there, else what it wrote to
-/// its errors.
-fn failed_why(output: &[u8], errors: &[u8]) -> String {
+/// its errors, else how it `ended` and the last line it printed, so a
+/// failure is never said with no why. Whichever it quotes goes through
+/// [`escaped_and_cut`], since the node's log is where it goes.
+fn failed_why(output: &[u8], errors: &[u8], ended: ExitStatus) -> String {
     let output = String::from_utf8_lossy(output);
     let said: Vec<String> = output
         .lines()
@@ -620,11 +710,75 @@ fn failed_why(output: &[u8], errors: &[u8]) -> String {
         .filter(|line| line["kind"] == "failed")
         .filter_map(|line| line["why"].as_str().map(str::to_owned))
         .collect();
-    if said.is_empty() {
-        String::from_utf8_lossy(errors).trim().to_owned()
-    } else {
-        said.join("; ")
+    if !said.is_empty() {
+        // Joined as they came and escaped whole, which escapes each line
+        // alike, since "; " holds nothing to escape.
+        return escaped_and_cut(&said.join("; "), WHY_SAID);
     }
+    let errors = String::from_utf8_lossy(errors);
+    let errors = errors.trim();
+    if !errors.is_empty() {
+        return escaped_and_cut_between(errors, ERRORS_SAID);
+    }
+    let how = match (ended.code(), ended.signal()) {
+        (Some(code), _) => format!("it exited {code}"),
+        (None, Some(signal)) => format!("it was ended by signal {signal}"),
+        (None, None) => "it ended".to_owned(),
+    };
+    match output.lines().map(str::trim).rfind(|line| !line.is_empty()) {
+        Some(last) => format!(
+            "{how}, saying nothing of why; its last line was {}",
+            escaped_and_cut(last, LAST_SAID)
+        ),
+        None => format!("{how}, saying nothing"),
+    }
+}
+
+/// The most of `pi-carry`'s last line [`failed_why`] quotes: enough for
+/// one of its JSON lines, short of one swamping the node's log.
+const LAST_SAID: usize = 200;
+
+/// The most of `pi-carry`'s failed lines, joined, that [`failed_why`]
+/// quotes: a why is one of its sentences, and a carry held back by a
+/// few trees says one for each, so room for three of [`LAST_SAID`]'s
+/// size, short of a run of them swamping the node's log.
+const WHY_SAID: usize = 600;
+
+/// The most of `pi-carry`'s errors [`failed_why`] quotes: more than one
+/// line's worth, since what fails before it can say why, a shell or the
+/// runtime under it, says so over several lines with the cause rarely
+/// in the first, yet short of a whole trace swamping the node's log.
+/// Cut from the middle ([`escaped_and_cut_between`]), as a trace's
+/// cause is most often at its end.
+const ERRORS_SAID: usize = 1000;
+
+/// `text`, something `pi-carry` said, as [`failed_why`] quotes it: its
+/// control characters escaped, its newlines among them, so it can't pass
+/// as the node's own words or break the log's one line, then cut to
+/// `most` characters, so it can't swamp the log. Escaped before it is
+/// cut, so the cut counts what the log is given; a cut through an
+/// escape leaves part of it, never the character it stood for.
+fn escaped_and_cut(text: &str, most: usize) -> String {
+    let escaped = crate::declared::controls_escaped(text);
+    if escaped.chars().count() <= most {
+        return escaped;
+    }
+    let cut: String = escaped.chars().take(most).collect();
+    format!("{cut}...")
+}
+
+/// `text` as [`escaped_and_cut`] quotes it, but cut from its middle: the
+/// first half of `most` characters and the last, with `...` between, so
+/// a trace keeps what was running as it began and the cause it ends on.
+fn escaped_and_cut_between(text: &str, most: usize) -> String {
+    let escaped = crate::declared::controls_escaped(text);
+    let count = escaped.chars().count();
+    if count <= most {
+        return escaped;
+    }
+    let head: String = escaped.chars().take(most / 2).collect();
+    let tail: String = escaped.chars().skip(count - (most - most / 2)).collect();
+    format!("{head}...{tail}")
 }
 
 /// Whether the node's `answer` to `"Takes"` finds the starts taken: only
@@ -651,17 +805,20 @@ fn untaken(answer: Reply) -> Result<(), Untaken> {
 mod tests {
     use std::collections::BTreeSet;
     use std::fs;
+    use std::os::unix::process::ExitStatusExt;
     use std::path::Path;
+    use std::process::ExitStatus;
     use std::time::{Duration, SystemTime};
 
     use serde_json::{Value, json};
 
     use super::{
-        UNREADABLE_REFUSAL, Unreadable, failed_why, forget_stale, handover, left, mark_started,
-        put_brought, refusals, refused, short_host, unstarted, untaken,
+        ERRORS_SAID, LAST_SAID, UNREADABLE_REFUSAL, Unreadable, WHY_SAID, failed_why, forget_stale,
+        handover, left, mark_started, put_brought, refusals, refused, short_host, unstarted,
+        untaken,
     };
     use crate::carry::cell::Brought;
-    use crate::carry::{Refused, Untaken};
+    use crate::carry::{Refused, Untaken, ground};
     use crate::placement::Placement;
     use crate::wire::{Request, Response, Taking};
 
@@ -1031,7 +1188,7 @@ mod tests {
     }
 
     #[test]
-    fn a_worker_is_given_a_quest_whose_handover_names_no_secret() {
+    fn a_worker_is_given_a_quest_free_of_secrets_and_the_persons_own_any_quest() {
         use super::{Hands, Places, Through};
         use crate::declared::Declared;
         use crate::facts;
@@ -1055,11 +1212,17 @@ mod tests {
             }),
             ..facts::measure(name, &facts::Sources::nowhere())
         };
+        let mut cloud = machine("kestrel", None);
+        cloud.declared = Some(Declared {
+            costs_money: true,
+            ..Declared::default()
+        });
         let machines = vec![
             machine("skiff", None),
             machine("tern", Some(true)),
             machine("wren", Some(false)),
             machine("osprey", None),
+            cloud,
         ];
         let mut hands = Through::new(
             dir.path().join("work.sock"),
@@ -1076,13 +1239,16 @@ mod tests {
             !places.given("osprey", quest),
             "one of the person's own is given nothing"
         );
+        hands
+            .share(quest, "kestrel")
+            .expect("shared to one of the person's own in the cloud");
+        assert!(
+            !places.given("kestrel", quest),
+            "which, paid for but lent by no provider, is shared as any of theirs"
+        );
         assert_eq!(
             hands.share(quest, "wren"),
-            Err(
-                "wren is a worker that doesn't declare it takes carries, so nothing is carried \
-                 there"
-                    .to_owned()
-            ),
+            Err(ground::takes_none("wren")),
             "a worker taking none is given nothing"
         );
         hands.share(quest, "tern").expect("given");
@@ -1097,12 +1263,236 @@ mod tests {
         assert_eq!(
             hands.share(quest, "tern"),
             Err(format!(
-                "{} names a secret, so {quest} isn't given to tern, a worker",
+                "{} names a secret, so {quest} isn't given to tern, a worker; its sessions wait \
+                 in the handover here, so take the secret out and carry again, or carry to a \
+                 machine of the person's own",
                 login.display()
             )),
             "a handover holding a login is refused, naming it"
         );
         assert!(!places.given("tern", quest), "and nothing is given");
+        assert_eq!(
+            (hands.share(quest, "osprey"), hands.share(quest, "kestrel")),
+            (Ok(()), Ok(())),
+            "while the person's own share it, login and all, in the cloud as on the desk"
+        );
+    }
+
+    /// A node opened again knows a worker only once its link is let in
+    /// again, so a carry ordered to a machine out of reach is refused
+    /// rather than taken as one of the person's own.
+    #[test]
+    fn a_machine_out_of_reach_is_carried_nothing() {
+        use super::{Hands, Places, Through};
+        use crate::facts;
+        let dir = tempfile::tempdir().expect("places");
+        let places = Places {
+            quests: dir.path().join("quests"),
+            scratch: dir.path().join("scratch"),
+            home: dir.path().join("home"),
+            state: dir.path().join("state"),
+        };
+        let here = facts::measure("skiff", &facts::Sources::nowhere());
+        let mut away = facts::measure("tern", &facts::Sources::nowhere());
+        away.state = facts::Readiness::Unreachable;
+        let near = facts::measure("wren", &facts::Sources::nowhere());
+        let machines = vec![here, away, near];
+        let mut hands = Through::new(
+            dir.path().join("work.sock"),
+            places,
+            "QEST-20261115-HARBOR",
+            Duration::from_secs(1),
+        )
+        .asking(Box::new(move |request| match request {
+            Request::Machines => Ok(Response::Machines(machines.clone())),
+            other => Err(format!("asked {other:?}")),
+        }));
+        assert_eq!(
+            hands.lent("tern"),
+            Err("tern is out of reach, so nothing is carried there now".to_owned()),
+            "whether it is a worker can't be told until its link is back"
+        );
+        // Followup 554: by the share the sessions have carried into the
+        // handover, so its refusal says where they wait.
+        assert_eq!(
+            hands.share("QEST-20261115-HARBOR", "tern"),
+            Err(
+                "tern went out of reach once the carry found it, so QEST-20261115-HARBOR \
+                 isn't shared there; its sessions wait in the handover here, so carry again \
+                 once tern is back, or carry to another machine"
+                    .to_owned()
+            ),
+            "nor is it shared, as one of the person's own, after the carry found it, and \
+             the refusal says where its sessions wait"
+        );
+        assert_eq!(
+            hands.lent("wren"),
+            Ok(super::Lent::Not),
+            "one in reach is what it said"
+        );
+    }
+
+    /// Followup 554: a machine gone from the node's machines between the
+    /// find and the share is shared as one of the person's own, screened
+    /// for no secret, but given nothing, so a worker's link there, which
+    /// serves only the quests given to it, is served none of it.
+    #[test]
+    fn a_machine_gone_since_the_find_is_given_nothing() {
+        use super::{Hands, Places, Through};
+        use crate::facts;
+        let dir = tempfile::tempdir().expect("places");
+        let places = Places {
+            quests: dir.path().join("quests"),
+            scratch: dir.path().join("scratch"),
+            home: dir.path().join("home"),
+            state: dir.path().join("state"),
+        };
+        let quest = "QEST-20261115-HARBOR";
+        fs::create_dir_all(places.record(quest)).expect("its record");
+        let notes = places.scratch.join(quest).join("handover").join("skiff");
+        fs::create_dir_all(notes.join("cells")).expect("a handover");
+        fs::write(notes.join("s-busy01.done.json"), "{}").expect("a done file");
+        fs::write(notes.join("cells").join("auth.json"), "{}").expect("a login");
+        let machines = vec![facts::measure("skiff", &facts::Sources::nowhere())];
+        let mut hands = Through::new(
+            dir.path().join("work.sock"),
+            places.clone(),
+            quest,
+            Duration::from_secs(1),
+        )
+        .asking(Box::new(move |request| match request {
+            Request::Machines => Ok(Response::Machines(machines.clone())),
+            other => Err(format!("asked {other:?}")),
+        }));
+        hands
+            .share(quest, "tern")
+            .expect("shared with this machine's links, as one of the person's own");
+        assert!(
+            !places.given("tern", quest),
+            "but given nothing, so a worker's link there is served none of it"
+        );
+    }
+
+    /// Followup 544(1): a machine whose link dropped after it spoke this
+    /// run is known as it was, worker or not, so a carry to it waits for
+    /// the node to dial it again rather than being refused.
+    #[test]
+    fn a_machine_out_of_reach_a_link_spoke_of_this_run_is_carried_as_known() {
+        use super::{Hands, Lent, Places, Through};
+        use crate::declared::Declared;
+        use crate::facts;
+        let dir = tempfile::tempdir().expect("places");
+        let places = Places {
+            quests: dir.path().join("quests"),
+            scratch: dir.path().join("scratch"),
+            home: dir.path().join("home"),
+            state: dir.path().join("state"),
+        };
+        let quest = "QEST-20261115-HARBOR";
+        fs::create_dir_all(places.record(quest)).expect("its record");
+        let notes = places.scratch.join(quest).join("handover").join("skiff");
+        fs::create_dir_all(&notes).expect("a handover");
+        fs::write(notes.join("s-busy01.done.json"), "{}").expect("a done file");
+        let dropped = |name: &str, worker: bool| facts::Machine {
+            state: facts::Readiness::Unreachable,
+            heard: facts::Heard::ThisRun,
+            worker,
+            declared: worker.then(|| Declared {
+                takes_carries: true,
+                ..Declared::default()
+            }),
+            ..facts::measure(name, &facts::Sources::nowhere())
+        };
+        let machines = vec![
+            facts::measure("skiff", &facts::Sources::nowhere()),
+            dropped("osprey", false),
+            dropped("tern", true),
+        ];
+        let mut hands = Through::new(
+            dir.path().join("work.sock"),
+            places.clone(),
+            quest,
+            Duration::from_secs(1),
+        )
+        .asking(Box::new(move |request| match request {
+            Request::Machines => Ok(Response::Machines(machines.clone())),
+            other => Err(format!("asked {other:?}")),
+        }));
+        assert_eq!(
+            (hands.lent("osprey"), hands.lent("tern")),
+            (Ok(Lent::Not), Ok(Lent::TakesCarries)),
+            "each is what its link said before it dropped"
+        );
+        hands.share(quest, "tern").expect("given");
+        assert!(
+            places.given("tern", quest),
+            "a worker is given the quest as a worker, though out of reach"
+        );
+        hands.share(quest, "osprey").expect("shared");
+        assert!(
+            !places.given("osprey", quest),
+            "and one of the person's own is shared as theirs"
+        );
+    }
+
+    #[test]
+    fn a_room_its_node_names_is_given_the_quest_its_carry_shares() {
+        use super::{Hands, Places, Through};
+        use crate::declared::Declared;
+        use crate::facts;
+        let dir = tempfile::tempdir().expect("places");
+        let places = Places {
+            quests: dir.path().join("quests"),
+            scratch: dir.path().join("scratch"),
+            home: dir.path().join("home"),
+            state: dir.path().join("state"),
+        };
+        let quest = "QEST-20261115-HARBOR";
+        fs::create_dir_all(places.record(quest)).expect("its record");
+        let notes = places.scratch.join(quest).join("handover").join("skiff");
+        fs::create_dir_all(&notes).expect("a handover");
+        fs::write(notes.join("s-busy01.done.json"), "{}").expect("a done file");
+        // Lent by a provider's link, as a room is, and named by its node.
+        let room = facts::Machine {
+            worker: true,
+            held_for: facts::HeldFor::Agents,
+            declared: Some(Declared {
+                costs_money: true,
+                ..Declared::default()
+            }),
+            ..facts::measure("osprey", &facts::Sources::nowhere())
+        };
+        let machines = vec![facts::measure("skiff", &facts::Sources::nowhere()), room];
+        let mut hands = Through::new(
+            dir.path().join("work.sock"),
+            places.clone(),
+            quest,
+            Duration::from_secs(1),
+        )
+        .asking(Box::new(move |request| match request {
+            Request::Machines => Ok(Response::Machines(machines.clone())),
+            other => Err(format!("asked {other:?}")),
+        }));
+        hands.share(quest, "osprey").expect("shared to the room");
+        assert!(
+            places.given("osprey", quest),
+            "its link serves a worker only what it was given, so the room is given it"
+        );
+        let login = notes.join("cells").join("auth.json");
+        fs::create_dir_all(notes.join("cells")).expect("a cells folder");
+        fs::write(&login, "{}").expect("a login");
+        fs::remove_dir_all(places.state.join("given")).expect("the gift taken back");
+        assert_eq!(
+            hands.share(quest, "osprey"),
+            Err(format!(
+                "{} names a secret, so {quest} isn't given to osprey, a room lent for agents; \
+                 its sessions wait in the handover here, so take the secret out and carry \
+                 again, or carry to a machine of the person's own",
+                login.display()
+            )),
+            "a handover holding a login is refused a room, as a worker, naming it"
+        );
+        assert!(!places.given("osprey", quest), "and nothing is given");
     }
 
     // 8855BD77's council (23 November): hands made once the session was
@@ -1236,6 +1626,61 @@ mod tests {
     }
 
     #[test]
+    fn an_error_is_said_again_once_what_it_was_about_read_again() {
+        let unreadable = Unreadable::default();
+        assert!(unreadable.first("carries: denied"), "a new error is said");
+        assert!(unreadable.first("parks: denied"), "another is said");
+        unreadable.read_again("carries");
+        assert!(
+            unreadable.first("carries: denied"),
+            "the same error is said again once its record read"
+        );
+        assert!(
+            !unreadable.first("parks: denied"),
+            "one about another record isn't"
+        );
+    }
+
+    #[test]
+    fn the_answer_waits_afresh_whatever_the_close_spent() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::Instant;
+
+        use super::{ANSWERED_WITHIN, Hands, Places, Through};
+        let dir = tempfile::tempdir().expect("places");
+        let places = Places {
+            quests: dir.path().join("quests"),
+            scratch: dir.path().join("scratch"),
+            home: dir.path().join("home"),
+            state: dir.path().join("state"),
+        };
+        let stopped = Arc::new(AtomicBool::new(false));
+        // Hands whose close waited out all their patience.
+        let mut hands = Through::new(
+            dir.path().join("work.sock"),
+            places,
+            "QEST-20261115-HARBOR",
+            Duration::ZERO,
+        )
+        .stopping(Arc::clone(&stopped));
+        assert!(!hands.wait(), "the close has no look left");
+        let before = Instant::now();
+        hands.wait_afresh();
+        let after = Instant::now();
+        assert!(
+            hands.until >= before + ANSWERED_WITHIN && hands.until <= after + ANSWERED_WITHIN,
+            "the answer waits its own span from when it begins"
+        );
+        assert!(!hands.stopped(), "nor has anyone stopped");
+        stopped.store(true, Ordering::Relaxed);
+        assert!(
+            !hands.wait() && hands.stopped(),
+            "and no longer once whoever carries has stopped, which it says"
+        );
+    }
+
+    #[test]
     fn a_quests_handover_is_its_machines_folder_in_the_scratch() {
         assert_eq!(
             handover(
@@ -1261,15 +1706,189 @@ mod tests {
             "{\"kind\":\"tree\",\"path\":\"~/src/harbour\"}\n",
             "{\"kind\":\"failed\",\"why\":\"~/src/harbour has changes no commit holds\"}\n"
         );
+        let failed = ExitStatus::from_raw(1 << 8);
         assert_eq!(
-            failed_why(output.as_bytes(), b"node: warning"),
+            failed_why(output.as_bytes(), b"node: warning", failed),
             "~/src/harbour has changes no commit holds",
             "its failed line, not its errors"
         );
         assert_eq!(
-            failed_why(b"not a line\n", b"node: not found\n"),
+            failed_why(b"not a line\n", b"node: not found\n", failed),
             "node: not found",
             "its errors where it said nothing of its own"
+        );
+    }
+
+    #[test]
+    fn pi_carry_failing_silently_says_how_it_ended() {
+        // 0FX11G's carry, 27 November: the node said only "pi-carry
+        // failed: ", so nobody could tell which tree held it back.
+        let output = concat!(
+            "{\"kind\":\"tree\",\"path\":\"~/src/harbour\"}\n",
+            "{\"kind\":\"done\",\"files\":[]}\n"
+        );
+        assert_eq!(
+            failed_why(output.as_bytes(), b" \n", ExitStatus::from_raw(1 << 8)),
+            "it exited 1, saying nothing of why; its last line was \
+             {\"kind\":\"done\",\"files\":[]}",
+            "its exit and the last it said, where it said no why"
+        );
+        assert_eq!(
+            failed_why(b"", b"", ExitStatus::from_raw(9)),
+            "it was ended by signal 9, saying nothing",
+            "a signal, where it said nothing at all"
+        );
+    }
+
+    /// What [`failed_why`] says before the last line it quotes, where
+    /// `pi-carry` exited 1 saying no why.
+    const QUOTING: &str = "it exited 1, saying nothing of why; its last line was ";
+
+    #[test]
+    fn pi_carry_failing_silently_quotes_its_last_line_escaped_and_cut() {
+        let last = format!("\u{1b}[2J{}", "x".repeat(4000));
+        let why = failed_why(last.as_bytes(), b"", ExitStatus::from_raw(1 << 8));
+        assert!(
+            !why.contains('\u{1b}'),
+            "what it printed can't pass as the node's own words: {why:?}"
+        );
+        assert!(
+            why.starts_with(&format!("{QUOTING}\\u{{1b}}[2J")),
+            "escaped, not dropped: {why:?}"
+        );
+        assert_eq!(
+            why.chars().count(),
+            QUOTING.len() + LAST_SAID + "...".len(),
+            "and cut, so one line can't swamp the node's log"
+        );
+        let quoted = |last: &str| {
+            failed_why(last.as_bytes(), b"", ExitStatus::from_raw(1 << 8))
+                .strip_prefix(QUOTING)
+                .map(str::to_owned)
+        };
+        let whole = "x".repeat(LAST_SAID);
+        assert_eq!(
+            quoted(&whole),
+            Some(whole.clone()),
+            "a line of exactly {LAST_SAID} is kept whole"
+        );
+        assert_eq!(
+            quoted(&format!("{whole}x")),
+            Some(format!("{whole}...")),
+            "and one a character longer is cut"
+        );
+    }
+
+    #[test]
+    fn pi_carry_failing_quotes_its_why_lines_escaped_and_cut() {
+        let line = |why: &str| json!({"kind": "failed", "why": why}).to_string();
+        let output = format!(
+            "{}\n{}\n",
+            line("~/src/harbour has changes\n\u{1b}]0;node: carried\u{7}"),
+            line(&"y".repeat(4000)),
+        );
+        let why = failed_why(output.as_bytes(), b"", ExitStatus::from_raw(1 << 8));
+        assert!(
+            !why.contains(['\n', '\u{1b}', '\u{7}']),
+            "what it said can't break the log's line or pass as the node's own: {why:?}"
+        );
+        assert!(
+            why.starts_with("~/src/harbour has changes\\n\\u{1b}]0;node: carried\\u{7}; yyy"),
+            "escaped, not dropped, and joined: {why:?}"
+        );
+        assert_eq!(
+            why.strip_suffix("...").map(|cut| cut.chars().count()),
+            Some(WHY_SAID),
+            "and cut, so its lines can't swamp the node's log"
+        );
+    }
+
+    #[test]
+    fn pi_carry_failing_quotes_its_errors_escaped_and_cut() {
+        let errors = format!("node: not found\n\u{1b}[2J{}\n", "z".repeat(4000));
+        let why = failed_why(b"", errors.as_bytes(), ExitStatus::from_raw(1 << 8));
+        assert!(
+            !why.contains(['\n', '\u{1b}']),
+            "what it wrote can't break the log's line or pass as the node's own: {why:?}"
+        );
+        assert!(
+            why.starts_with("node: not found\\n\\u{1b}[2Jzzz"),
+            "escaped, its newlines too, not dropped: {why:?}"
+        );
+        assert_eq!(
+            why.chars().count(),
+            ERRORS_SAID + "...".len(),
+            "and cut, so its errors can't swamp the node's log"
+        );
+    }
+
+    #[test]
+    fn pi_carry_failing_quotes_the_start_and_end_of_its_errors() {
+        // A trace says what ran first and the cause it failed on last.
+        let errors = format!(
+            "node: starting\n{}Error: ENOENT, no pi-carry\n",
+            "    at frame\n".repeat(400)
+        );
+        let why = failed_why(b"", errors.as_bytes(), ExitStatus::from_raw(1 << 8));
+        assert!(
+            why.starts_with("node: starting\\n    at frame"),
+            "its start: {why:?}"
+        );
+        assert!(
+            why.ends_with("at frame\\nError: ENOENT, no pi-carry"),
+            "and its end, where the cause is: {why:?}"
+        );
+        let (head, tail) = why.split_once("...").expect("marked where it was cut");
+        assert_eq!(
+            (head.chars().count(), tail.chars().count()),
+            (ERRORS_SAID / 2, ERRORS_SAID - ERRORS_SAID / 2),
+            "half of what it quotes from each end: {why:?}"
+        );
+    }
+
+    #[test]
+    fn pi_carry_failing_escapes_c1_controls_and_delete() {
+        // U+009B is a terminal's one-character escape, as `\u{1b}[` is.
+        let failed = ExitStatus::from_raw(1 << 8);
+        let line = json!({"kind": "failed", "why": "harbour\u{9b}2J\u{7f}"}).to_string();
+        assert_eq!(
+            failed_why(line.as_bytes(), b"", failed),
+            "harbour\\u{9b}2J\\u{7f}",
+            "in its why"
+        );
+        assert_eq!(
+            failed_why(b"", "node:\u{9b}2J\u{7f}".as_bytes(), failed),
+            "node:\\u{9b}2J\\u{7f}",
+            "and in its errors"
+        );
+    }
+
+    #[test]
+    fn pi_carry_failing_escapes_the_marks_that_reorder_a_line() {
+        // Each turns or isolates the direction text runs in, so a why
+        // holding one could show the node's own words in another order.
+        use std::fmt::Write as _;
+
+        let marks = [
+            '\u{202a}', '\u{202b}', '\u{202c}', '\u{202d}', '\u{202e}', '\u{2066}', '\u{2067}',
+            '\u{2068}', '\u{2069}', '\u{200e}', '\u{200f}', '\u{61c}',
+        ];
+        let said: String = marks.iter().collect();
+        let escaped = marks.iter().fold(String::new(), |mut escaped, mark| {
+            write!(escaped, "\\u{{{:x}}}", u32::from(*mark)).expect("a string takes any write");
+            escaped
+        });
+        let failed = ExitStatus::from_raw(1 << 8);
+        let line = json!({"kind": "failed", "why": format!("harbour{said}")}).to_string();
+        assert_eq!(
+            failed_why(line.as_bytes(), b"", failed),
+            format!("harbour{escaped}"),
+            "in its why"
+        );
+        assert_eq!(
+            failed_why(b"", format!("node:{said}").as_bytes(), failed),
+            format!("node:{escaped}"),
+            "and in its errors"
         );
     }
 }

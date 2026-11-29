@@ -18,6 +18,7 @@ use unicode_width::UnicodeWidthStr as _;
 use crate::forage::BRAILLE_BLANK;
 
 mod asks;
+mod joining;
 mod names;
 mod shapes;
 pub mod steers;
@@ -27,7 +28,7 @@ pub(crate) use asks::{ASKS_FIT, together};
 pub(crate) use asks::{asked, asking};
 pub use asks::{read, records};
 pub use names::short_names;
-pub(crate) use names::{drawn_form, says_again, shell_word};
+pub(crate) use names::{drawn_form, says_again, shell_word, title_holds, title_holds_unaccented};
 pub use shapes::Shapes;
 
 /// The swarm as the node holds it.
@@ -226,6 +227,16 @@ pub(crate) fn unmarked(text: &str) -> String {
         .to_owned()
 }
 
+/// `text` cleaned as [`unmarked`] cleans it and ended as a cut is, so,
+/// cut short or not, it ends in no space, and in no joiner or Khmer coeng
+/// left joining nothing.
+pub(crate) fn unmarked_and_ended(text: &str) -> String {
+    crate::forage::cut_ended(&unmarked(text), |each| {
+        each.is_whitespace() || each == BRAILLE_BLANK
+    })
+    .to_owned()
+}
+
 /// `text` with no mark left in it, for a page that lines nothing up.
 pub(crate) fn without_marks(text: &str) -> String {
     text.replace(MARKS, "")
@@ -337,16 +348,20 @@ fn single_spaced(lead: &str) -> String {
 
 /// The cells `text` takes in a terminal, as Unicode's East Asian Width
 /// and emoji presentation say: two for a wide character or an emoji,
-/// none for a joiner or a combining mark, one for the rest. A colour's
+/// none for a joiner or a combining mark, one for the rest, each letter
+/// its own however a script's ligature joins it ([`clusters`]). A colour's
 /// escape, which [`Look::paint`] writes and no peer's text keeps once
 /// [`unmarked`], takes none. So it measures only text cleaned or painted
 /// here: in a peer's raw text, an escape never closed would count all
-/// that follows it as no cells.
+/// that follows it as no cells. A character of East Asian Ambiguous
+/// width, such as the tables' own U+2026 and U+00B7, counts one cell, as a
+/// terminal set for Western text draws it; one set to draw them wide,
+/// as some CJK settings do, draws a line wider than it counts.
 pub(crate) fn drawn_width(text: &str) -> usize {
     let mut count = 0;
     let mut rest = text;
     while let Some(at) = rest.find("\u{1b}[") {
-        count += rest[..at].width();
+        count += clusters(&rest[..at]);
         let after = &rest[at + 2..];
         // An escape ends at its first letter or other final byte, each
         // one byte long.
@@ -355,7 +370,49 @@ pub(crate) fn drawn_width(text: &str) -> usize {
             .map_or(after.len(), |end| end + 1);
         rest = &after[end..];
     }
-    count + rest.width()
+    count + clusters(rest)
+}
+
+/// The cells `text` takes, measured a cluster at a time, each starting at
+/// a character that takes a cell unless an emoji rule joins it to what's
+/// before: a skin tone, a flag's second letter, anything but a letter
+/// after a joiner. Unicode's width rules also narrow a few scripts'
+/// ligatures, Arabic's lam-alef, Hebrew's alef-lamed, a Khmer subscript
+/// and Tifinagh's, Lisu's, Buginese's, Old Turkic's and Kirat Rai's, to
+/// fewer cells than their letters. Terminals draw each of those letters in a
+/// cell of its own, so measured whole they'd pass the edge; each
+/// narrowing letter starts a cluster of its own here and counts.
+fn clusters(text: &str) -> usize {
+    let (mut count, mut from) = (0, 0);
+    let mut before = None;
+    for (at, each) in text.char_indices() {
+        if at > 0 && starts_a_cluster(before, each) {
+            count += text[from..at].width();
+            from = at;
+        }
+        before = Some(each);
+    }
+    count + text[from..].width()
+}
+
+/// Whether `each` starts a cluster of its own, after `before`: it takes a
+/// cell, and no emoji rule joins it.
+fn starts_a_cluster(before: Option<char>, each: char) -> bool {
+    let flag = |each: char| matches!(each, '\u{1F1E6}'..='\u{1F1FF}');
+    let joins = match before {
+        // A carriage return and its line feed are one.
+        Some('\r') => true,
+        // Only emoji join through a joiner, so a letter after one starts
+        // afresh and a ligature counts each of its letters. Unicode's
+        // widths count an emoji after a letter's joiner in full anyway,
+        // but for the few letters that are emoji too, the information
+        // sign, the circled M and the blood types: given the emoji
+        // selector, one starts an emoji's sequence, two cells whole, as
+        // any pictograph does.
+        Some('\u{200D}') => !each.is_alphabetic(),
+        _ => matches!(each, '\u{1F3FB}'..='\u{1F3FF}') || (flag(each) && before.is_some_and(flag)),
+    };
+    !joins && !draws_nothing(each)
 }
 
 /// The longest start of `text` that takes at most `room` cells, as
@@ -369,14 +426,14 @@ pub(crate) fn drawn_width(text: &str) -> usize {
 pub(crate) fn within(text: &str, room: usize) -> &str {
     // A selector widens the heart before it and a joiner makes two emoji
     // one, so a start can draw wider or narrower than its characters
-    // summed. Unicode's width rules join a character to what's before it
-    // only in the cases `starts_afresh` names, so the cells up to any
-    // other are settled and only the run since is measured again: a cut
+    // summed. [`drawn_width`] counts a cluster at a time, each begun where
+    // `starts_a_cluster` says, so the cells up to any such start are
+    // settled and only the run since is measured again: a cut
     // costs what it walks, even into a pipe, where the room is the whole
     // text, which may be a peer's message of 256 KiB. A character narrows
     // the start it ends by at most a cell, by those rules: a text
-    // selector after an emoji, or the letter that closes a Tifinagh,
-    // Lisu or Kirat Rai ligature. So a start two cells past the room
+    // selector after an emoji, as no letter's ligature narrows once
+    // [`drawn_width`] counts each letter. So a start two cells past the room
     // never comes back within it, and the walk stops once a start passes
     // the room by more than that.
     let mut kept = 0;
@@ -384,7 +441,7 @@ pub(crate) fn within(text: &str, room: usize) -> &str {
     let mut before: Option<char> = None;
     for step in steps(text).take(most_steps(room)) {
         if let Some(each) = step.chars().next().filter(|_| !step.starts_with("\u{1b}[")) {
-            if starts_afresh(before, each) || (since >= LONGEST_RUN && splits(before, each)) {
+            if starts_a_cluster(before, each) || (since >= LONGEST_RUN && splits(before, each)) {
                 settled += drawn_width(&text[from..at]);
                 from = at;
                 since = 0;
@@ -400,7 +457,8 @@ pub(crate) fn within(text: &str, room: usize) -> &str {
             break;
         }
     }
-    text[..kept].trim_end_matches('\u{200D}')
+    // A Khmer coeng left at the cut has no letter to subscript.
+    text[..kept].trim_end_matches(['\u{200D}', '\u{17D2}'])
 }
 
 /// Each step a cut takes through `text`: a colour's escape whole, else
@@ -420,23 +478,6 @@ fn steps(text: &str) -> impl Iterator<Item = &str> {
         rest = left;
         (step > 0).then_some(taken)
     })
-}
-
-/// Whether no width rule of Unicode's joins `each` to what's before it:
-/// it takes a cell of its own, isn't a modifier, a regional indicator or a
-/// letter of a script whose ligatures narrow, and follows no joiner.
-fn starts_afresh(before: Option<char>, each: char) -> bool {
-    let follows_a_joiner = matches!(before, Some('\u{200D}' | '\u{2D7F}' | '\u{17D2}' | '\r'));
-    let joins_what_is_before = matches!(
-        each,
-        // Emoji modifiers and regional indicators.
-        '\u{1F3FB}'..='\u{1F3FF}' | '\u{1F1E6}'..='\u{1F1FF}'
-        // Arabic, where an alef joins the lam before it.
-        | '\u{0600}'..='\u{08FF}' | '\u{FB50}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}'
-        // Lisu's tone letters, Kirat Rai's vowels and Tifinagh's joiner.
-        | '\u{A4F8}'..='\u{A4FF}' | '\u{16D40}'..='\u{16D7F}' | '\u{2D7F}'
-    );
-    !follows_a_joiner && !joins_what_is_before && !draws_nothing(each)
 }
 
 /// Whether `each` takes no cell of its own, as a selector, a joiner or a
@@ -508,8 +549,13 @@ impl Look {
     }
 
     /// When `at`, an RFC 3339 instant, was: its time today, its weekday
-    /// and time this week, else its day.
+    /// and time this week, else its day; or, drawn [`WHOLE`], as
+    /// [`Look::stamped`], since what goes into a pipe is read later or
+    /// elsewhere.
     pub(crate) fn when(&self, at: &str) -> Option<String> {
+        if self.whole() {
+            return self.stamped(at);
+        }
         let at = at
             .parse::<jiff::Timestamp>()
             .ok()?
@@ -521,6 +567,19 @@ impl Look {
             _ => "%-d %b",
         };
         Some(at.strftime(format).to_string())
+    }
+
+    /// When `at`, an RFC 3339 instant, is: its day, date, time and zone,
+    /// so a copy kept until tomorrow, or read on a machine in another
+    /// zone, still says when. The zone's offset follows its name, since a
+    /// name such as IST or CST is held by more than one zone, and some
+    /// zones have none.
+    pub(crate) fn stamped(&self, at: &str) -> Option<String> {
+        let at = at
+            .parse::<jiff::Timestamp>()
+            .ok()?
+            .to_zoned(self.now.time_zone().clone());
+        Some(at.strftime("%a %-d %b %Y %H:%M %Z (%:z)").to_string())
     }
 }
 
@@ -1088,6 +1147,10 @@ pub(crate) enum Picked<'a, T> {
 /// what's asked, so what a page or hint shows finds what it names, and
 /// two titles a page draws alike, however their dashes are spelt, are
 /// several, whichever spelling is asked: one may be pasted from another.
+/// A part of a title asked with no accent finds it with its accents, as
+/// [`title_holds_unaccented`] says, only where no title holds it as
+/// typed, so a title holding it past its accents never takes what
+/// another names exactly.
 pub(crate) fn picked<'a: 'n, 'n, T>(
     things: &'a [T],
     asked: &str,
@@ -1128,11 +1191,18 @@ pub(crate) fn picked<'a: 'n, 'n, T>(
             .collect()
     };
     let found = if whole.is_empty() {
-        let lower = drawn_form(asked, true);
-        things
-            .iter()
-            .filter(|thing| drawn_form(naming(thing).title, true).contains(&lower))
-            .collect()
+        let titled = |holds: fn(&str, &str, bool) -> bool| -> Vec<&T> {
+            things
+                .iter()
+                .filter(|thing| holds(naming(thing).title, asked, true))
+                .collect()
+        };
+        let as_typed = titled(title_holds);
+        if as_typed.is_empty() {
+            titled(title_holds_unaccented)
+        } else {
+            as_typed
+        }
     } else {
         whole
     };

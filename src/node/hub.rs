@@ -11,15 +11,19 @@
 //! it, and each hub names at most [`MOST_FITS`] of them as its fits, the
 //! least heard lately first, since a cell talking least has the most room
 //! for a need. A cell hubs one subject, the rarest first, so a subject
-//! only a few hold still gets one of them: where each of its holders
-//! already hubs another, the one hubbing fewest hubs it too, since a
-//! subject with no hub loses the needs only a hub would find.
+//! only a few hold still gets one of them: where too few of its holders
+//! are free, those hubbing fewest hub it too, since a subject with no
+//! hub loses the needs only a hub would find, and one with a hub short
+//! sends all its needs to fewer cells than its holders could share them
+//! among.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::hash::BuildHasher;
 
 use serde_json::json;
 
-use crate::daemon;
+use crate::record::{Session, State};
+use crate::{daemon, forage, networks};
 
 /// The kind of a subject's hubs' record.
 pub const KIND: &str = "hub";
@@ -60,14 +64,47 @@ pub struct Holder {
     pub heard: f64,
 }
 
-/// Each declared subject's hubs, by key, a subject read in lower case so
-/// two cells saying it differently hold the same one.
+/// The holders among `sessions`, as the node reads them: each running
+/// and named by an address, saying a subject, and heard as `heard` says
+/// of its address in upper case, as tie records are keyed. It takes the
+/// sessions whole, as the node clones them out of what it holds, so each
+/// address moves into its holder rather than being copied. The fold of
+/// the ties that makes `heard` is the caller's, outside it.
 #[must_use]
-pub fn records(holders: &[Holder]) -> BTreeMap<String, serde_json::Value> {
+pub fn holders<S: BuildHasher>(
+    sessions: Vec<Session>,
+    heard: &HashMap<String, f64, S>,
+) -> Vec<Holder> {
+    sessions
+        .into_iter()
+        // One ended, or out of reach, takes no need.
+        .filter(|session| matches!(session.state, State::Busy | State::Idle))
+        .filter(|session| forage::is_address(&session.address))
+        .map(|session| Holder {
+            // Tie records are keyed in upper case.
+            heard: heard
+                .get(&session.address.to_ascii_uppercase())
+                .copied()
+                .unwrap_or_default(),
+            subjects: networks::subjects(&session.presence["subjects"]),
+            address: session.address,
+        })
+        .filter(|holder| !holder.subjects.is_empty())
+        .collect()
+}
+
+/// Each declared subject's hubs, by key, a subject read by
+/// [`networks::subject_key`] so two cells saying it differently hold the
+/// same one, as the cap counts it. Each is held as its bytes as soon as
+/// it is made, so the kind is never held whole as values too.
+#[must_use]
+pub fn records(holders: &[Holder]) -> BTreeMap<String, daemon::Record> {
     let mut held: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
     for (at, holder) in holders.iter().enumerate() {
         for subject in &holder.subjects {
-            held.entry(subject.to_lowercase()).or_default().insert(at);
+            held.entry(networks::subject_key(subject))
+                .or_default()
+                .insert(at);
         }
     }
     // Each subject's holders, least heard first, the rarest subject first.
@@ -79,7 +116,9 @@ pub fn records(holders: &[Holder]) -> BTreeMap<String, serde_json::Value> {
             (subject, at)
         })
         .collect();
-    subjects.sort_by_key(|(subject, at)| (at.len(), subject.clone()));
+    // Stable, and `held` gave the subjects in key order, so those held
+    // alike stay in key order with no subject compared.
+    subjects.sort_by_key(|(_, at)| at.len());
     let mut hubbing = vec![0_usize; holders.len()];
     subjects
         .into_iter()
@@ -107,14 +146,16 @@ pub fn records(holders: &[Holder]) -> BTreeMap<String, serde_json::Value> {
                 "hubs": listed,
             });
             let key = daemon::key(KIND, &subject);
-            (key, daemon::record(KIND, &subject, 0, fields))
+            let record = daemon::Record::from(daemon::record(KIND, &subject, 0, fields));
+            (key, record)
         })
         .collect()
 }
 
 /// The hubs of a subject held by `at`, least heard first: one for every
 /// [`HOLDERS_A_HUB`] of them, of those hubbing nothing yet, and where
-/// none is, the one hubbing fewest, so every subject has one.
+/// too few are, the rest of them hubbing fewest, so every subject has as
+/// many as its holders make.
 fn hubs_of(at: &[usize], hubbing: &mut [usize]) -> Vec<usize> {
     let wanted = at.len().div_ceil(HOLDERS_A_HUB);
     let mut hubs: Vec<usize> = at
@@ -123,8 +164,11 @@ fn hubs_of(at: &[usize], hubbing: &mut [usize]) -> Vec<usize> {
         .filter(|one| hubbing[*one] == 0)
         .take(wanted)
         .collect();
-    if hubs.is_empty() {
-        hubs.extend(at.iter().copied().min_by_key(|one| hubbing[*one]));
+    if hubs.len() < wanted {
+        let mut busy: Vec<usize> = at.iter().copied().filter(|one| hubbing[*one] > 0).collect();
+        // Stable, so the least heard of those hubbing alike comes first.
+        busy.sort_by_key(|one| hubbing[*one]);
+        hubs.extend(busy.into_iter().take(wanted - hubs.len()));
     }
     for hub in &hubs {
         hubbing[*hub] += 1;
@@ -151,6 +195,17 @@ mod tests {
         }
     }
 
+    /// The records `holders` make, each read back from its bytes.
+    fn read_back(holders: &[Holder]) -> BTreeMap<String, serde_json::Value> {
+        records(holders)
+            .into_iter()
+            .map(|(key, record)| {
+                let read = serde_json::from_str(record.as_str()).expect("a record reads back");
+                (key, read)
+            })
+            .collect()
+    }
+
     fn hubs(records: &BTreeMap<String, serde_json::Value>, subject: &str) -> Vec<String> {
         records[&daemon::key(KIND, subject)]["hubs"]
             .as_array()
@@ -162,7 +217,7 @@ mod tests {
 
     #[test]
     fn a_subjects_hub_is_its_least_heard_holder_and_names_its_fits() {
-        let made = records(&[
+        let made = read_back(&[
             holder("KESTRL", &["mycelium:hubs"], 3.0),
             holder("OSPREY", &["Mycelium:Hubs"], 0.5),
             holder("TERNSS", &["mycelium:hubs"], 1.0),
@@ -185,8 +240,33 @@ mod tests {
     }
 
     #[test]
+    fn cells_saying_a_subject_in_any_case_share_its_hub_as_the_cap_folds_it() {
+        // Each cell's subjects pass the cap alone, as the node's do, so
+        // only the hub's own fold can join what two cells say.
+        let cell = |address: &str, said: serde_json::Value, heard: f64| Holder {
+            address: address.to_owned(),
+            subjects: networks::subjects(&said),
+            heard,
+        };
+        let made = read_back(&[
+            cell("KESTRL", json!(["école", "Straße"]), 0.0),
+            cell("OSPREY", json!(["ÉCOLE", "STRASSE"]), 1.0),
+        ]);
+        assert_eq!(
+            made.keys().cloned().collect::<Vec<_>>(),
+            ["hub:strasse", "hub:straße", "hub:école"],
+            "an accented subject in two cases is one hub, and two the cap keeps apart are two"
+        );
+        assert_eq!(
+            made["hub:école"]["fits"],
+            json!(["KESTRL", "OSPREY"]),
+            "both cells fit the one they said in different cases"
+        );
+    }
+
+    #[test]
     fn a_cell_hubs_the_rarest_of_its_subjects_and_a_lone_holder_hubs_each() {
-        let made = records(&[
+        let made = read_back(&[
             holder("KESTRL", &["common", "rare"], 0.0),
             holder("OSPREY", &["common"], 1.0),
             holder("SKIFFS", &["lone", "lonely"], 0.0),
@@ -210,11 +290,30 @@ mod tests {
     }
 
     #[test]
+    fn subjects_held_alike_are_hubbed_in_the_order_of_their_keys() {
+        // Said in the other order, so only the keys' order can put them.
+        let made = read_back(&[
+            holder("KESTRL", &["beta", "alpha"], 0.0),
+            holder("OSPREY", &["beta", "alpha"], 1.0),
+        ]);
+        assert_eq!(
+            hubs(&made, "alpha"),
+            ["KESTRL"],
+            "the first in key order takes the quietest holder"
+        );
+        assert_eq!(
+            hubs(&made, "beta"),
+            ["OSPREY"],
+            "the next takes who is free"
+        );
+    }
+
+    #[test]
     fn a_subject_has_a_hub_for_every_ten_holders_each_with_at_most_five_fits() {
         let many: Vec<Holder> = (0..21)
             .map(|n| holder(&format!("K{n:05}"), &["busy"], f64::from(n)))
             .collect();
-        let made = records(&many);
+        let made = read_back(&many);
         assert_eq!(hubs(&made, "busy"), ["K00000", "K00001", "K00002"]);
         let record = &made["hub:busy"];
         for hub in record["hubs"].as_array().expect("its hubs") {
@@ -225,6 +324,62 @@ mod tests {
             record["hubs"][1]["fits"],
             json!(["K00001", "K00004", "K00007", "K00010", "K00013"]),
             "the holders are shared out among the hubs, so no two name the same fit"
+        );
+    }
+
+    #[test]
+    fn a_subject_whose_holders_each_hub_a_rarer_one_keeps_a_hub_for_every_ten() {
+        // Each of 21 holders also says a subject of its own, which it hubs
+        // first, so none is free when the shared one's turn comes.
+        let many: Vec<Holder> = (0..21)
+            .map(|n| {
+                let own = format!("own {n}");
+                holder(&format!("K{n:05}"), &["busy", &own], f64::from(n))
+            })
+            .collect();
+        let made = read_back(&many);
+        assert_eq!(
+            hubs(&made, "busy"),
+            ["K00000", "K00001", "K00002"],
+            "the least heard of those hubbing fewest make up its three"
+        );
+        let fits: usize = made["hub:busy"]["hubs"]
+            .as_array()
+            .expect("its hubs")
+            .iter()
+            .map(|hub| hub["fits"].as_array().expect("its fits").len())
+            .sum();
+        assert_eq!(fits, 15, "three hubs name five fits each");
+        // Two free of the three it wants: the third is one hubbing already.
+        let mut some = many.clone();
+        some[20].subjects = vec!["busy".to_owned()];
+        some[19].subjects = vec!["busy".to_owned()];
+        assert_eq!(
+            hubs(&read_back(&some), "busy"),
+            ["K00019", "K00020", "K00000"],
+            "the free come first, then the least heard of those hubbing already"
+        );
+    }
+
+    #[test]
+    fn a_holder_hubbing_more_is_passed_over_for_one_hubbing_fewer() {
+        // Each of 21 holders hubs a subject of its own first, and K00001
+        // hubs a second, so when the shared one's turn comes it hubs two
+        // while every other holder hubs one.
+        let many: Vec<Holder> = (0..21)
+            .map(|n| {
+                let own = format!("own {n}");
+                let mut says = vec!["busy", own.as_str()];
+                if n == 1 {
+                    says.push("own more");
+                }
+                holder(&format!("K{n:05}"), &says, f64::from(n))
+            })
+            .collect();
+        assert_eq!(
+            hubs(&read_back(&many), "busy"),
+            ["K00000", "K00002", "K00003"],
+            "K00001 is heard less than K00002, but hubs two to their one"
         );
     }
 

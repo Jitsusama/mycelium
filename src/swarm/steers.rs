@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 
 use super::{
     Standing, Swarm, address, asked, drawn_form, either, listed, names, shorts_of, title,
-    told_apart, unmarked,
+    title_holds, title_holds_unaccented, told_apart, unmarked,
 };
 
 /// Who a steer is from: the person, as the harness's steers name them.
@@ -113,13 +113,26 @@ fn session_by_address<'a>(swarm: &'a Swarm, asked: &str) -> Option<&'a Value> {
 }
 
 /// The teams whose titles hold `asked`, else the living sessions whose
-/// titles do, each in its [`drawn_form`] with dashes `folded` or not.
-/// Titles are matched folded, so two a page draws alike are several and
-/// a team's comes before a session's; spelt as asked, only to tell a
-/// session drawn alike with a team apart from none.
+/// titles do, as [`title_holds`] says, with dashes `folded` or not; and
+/// only where none does, those that hold it past their accents, as
+/// [`title_holds_unaccented`] says, so a team found so never takes a
+/// steer from a session that holds what's asked as typed. Titles are
+/// matched folded, so two a page draws alike are several and a team's
+/// comes before a session's; spelt as asked, only to tell a session
+/// drawn alike with a team apart from none.
 fn titled<'a>(swarm: &'a Swarm, asked: &str, folded: bool) -> Vec<Named<'a>> {
-    let lower = drawn_form(asked, folded);
-    let matches = |record: &&Value| drawn_form(title(record), folded).contains(&lower);
+    let as_typed = holding(swarm, |each| title_holds(each, asked, folded));
+    if as_typed.is_empty() {
+        holding(swarm, |each| title_holds_unaccented(each, asked, folded))
+    } else {
+        as_typed
+    }
+}
+
+/// The teams whose titles `hold` what's asked, else the living sessions
+/// whose titles do.
+fn holding(swarm: &Swarm, hold: impl Fn(&str) -> bool) -> Vec<Named<'_>> {
+    let matches = |record: &&Value| hold(title(record));
     let teams: Vec<&Value> = swarm.teams.iter().filter(matches).collect();
     if teams.is_empty() {
         swarm
@@ -673,6 +686,49 @@ mod tests {
     }
 
     #[test]
+    fn a_title_s_part_typed_without_its_accents_steers_its_team() {
+        // As `team` finds it, a part of a title typed with no accent
+        // steers the team whose title holds it with one.
+        let mut swarm = swarm();
+        swarm.teams[1]["swarm"] = json!("dock");
+        swarm.teams[1]["title"] = json!("Bootstrap Cafe\u{301} Tides");
+        let aimed = aim(&swarm, Act::Pause, "cafe")
+            .unwrap_or_else(|why| panic!("cafe steered nothing: {why}"));
+        assert_eq!(
+            addresses(&aimed),
+            ["LEAD", "BUSY", "ASK"],
+            "cafe steered another"
+        );
+    }
+
+    #[test]
+    fn a_session_s_title_holding_a_part_as_typed_steers_before_a_team_s_past_accents() {
+        // Kestrel's session holds cafe as typed and Harbour's title holds
+        // it only past an accent, so the session takes the steer that
+        // went to it before titles were searched past accents; with it
+        // gone, nothing holds cafe as typed and the team takes it.
+        let mut swarm = swarm();
+        swarm.teams[1]["swarm"] = json!("dock");
+        swarm.teams[1]["title"] = json!("Caf\u{E9} Tides");
+        swarm.sessions[5]["title"] = json!("kestrel cafe run");
+        let aimed = aim(&swarm, Act::Pause, "cafe")
+            .unwrap_or_else(|why| panic!("cafe steered nothing: {why}"));
+        assert_eq!(
+            addresses(&aimed),
+            ["ALONE"],
+            "the team took the session's steer"
+        );
+        swarm.sessions[5]["state"] = json!("ended");
+        let aimed = aim(&swarm, Act::Pause, "cafe")
+            .unwrap_or_else(|why| panic!("cafe steered nothing: {why}"));
+        assert_eq!(
+            addresses(&aimed),
+            ["LEAD", "BUSY", "ASK"],
+            "with the session gone, cafe steered another"
+        );
+    }
+
+    #[test]
     fn a_name_a_quest_gave_and_that_is_held_back_steers_no_session_and_says_why() {
         // Harbour's quest names it as an act would be typed, so its name
         // is held back; a session whose title holds that name isn't what
@@ -684,8 +740,8 @@ mod tests {
             aim(&swarm, Act::Pause, "reef-pause").map(|aimed| addresses(&aimed).len()),
             Err(
                 "nothing in the swarm is named reef-pause: Harbour's quest gives it that name, \
-                 held back as, typed or drawn, it reads as more than one name or as other than \
-                 a name; ask for it by its address, HARBOR"
+                 held back as it's drawn as one of swarm's acts; ask for it by its address, \
+                 HARBOR"
                     .to_owned()
             ),
             "a held-back name steered a session, or said nothing of why"
@@ -700,8 +756,7 @@ mod tests {
         let mut swarm = swarm();
         swarm.teams[1]["title"] = json!("Tide;plan");
         swarm.teams[1]["swarm"] = json!("tide;plan");
-        let why = "held back as, typed or drawn, it reads as more than one name or as other \
-                   than a name";
+        let why = "held back as it can't be typed as it's drawn";
         assert_eq!(
             aim(&swarm, Act::Pause, "tide;plan").map(|aimed| addresses(&aimed).len()),
             Err(format!(
@@ -739,8 +794,7 @@ mod tests {
         let mut swarm = swarm();
         swarm.teams[1]["swarm"] = json!("reef pause");
         swarm.teams[2]["title"] = json!("Kelp reef-pause drills");
-        let why = "held back as, typed or drawn, it reads as more than one name or as other \
-                   than a name";
+        let why = "held back as it's drawn as one of swarm's acts";
         assert_eq!(
             aim(&swarm, Act::Pause, "reef-pause").map(|aimed| addresses(&aimed).len()),
             Err(format!(
@@ -749,7 +803,8 @@ mod tests {
             )),
             "a held-back name steered a team found by its title"
         );
-        // Given by two quests, it names both, not the first alone.
+        // Given by two quests, it names both, not the first alone, and
+        // the reason they share once.
         swarm.teams[0]["swarm"] = json!("reef pause");
         assert_eq!(
             aim(&swarm, Act::Pause, "reef-pause").map(|aimed| addresses(&aimed).len()),
