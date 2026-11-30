@@ -4421,11 +4421,12 @@ mod tests {
                 .expect("the folders open");
         let presence = dir.path().join("mesh/presence");
         // Living, as this test's own process owns it, written whole as a
-        // session writes its own, at its `step`.
-        let write = |session: &str, step: u64| {
+        // session writes its own, in its `quest`, which a link sends at
+        // once as it moves rather than on the pace.
+        let write = |session: &str, quest: &str| {
             let body = json!({
                 "session": session,
-                "step": step,
+                "quest": quest,
                 "owner": {"pid": std::process::id(), "bootId": store::folders::boot_id()},
             });
             let staged = presence.join(format!(".{session}.tmp"));
@@ -4433,15 +4434,15 @@ mod tests {
             std::fs::rename(&staged, presence.join(format!("{session}.json")))
                 .expect("renamed into place");
         };
-        let carried = |session: &'static str, step: u64| {
+        let carried = |session: &'static str, quest: &'static str| {
             move |store: &Memory| {
                 store
                     .presences()
                     .iter()
-                    .any(|one| one.session == session && one.body["step"] == step)
+                    .any(|one| one.session == session && one.body["quest"] == quest)
             }
         };
-        write("s-first", 1);
+        write("s-first", "tern");
         let (kestrel, tern) = (Memory::default(), Memory::default());
         let mut skiff_ends = Vec::new();
         let mut far_ends = Vec::new();
@@ -4461,22 +4462,24 @@ mod tests {
             }));
             far_ends.push(end(far, machine, far_pipe));
         }
-        until(&kestrel, carried("s-first", 1)).await;
-        until(&tern, carried("s-first", 1)).await;
+        until(&kestrel, carried("s-first", "tern")).await;
+        until(&tern, carried("s-first", "tern")).await;
         // A file written before the watches began may still be told to
         // one, as macOS's stream can tell what came just before it began;
         // the first watch to see it so finds its stamp new and moves the
-        // generation, at any time. Written again, and carried, once both
-        // watch, it is seen by every watch as it now stands, so no late
-        // word of it moves the generation while this counts.
-        write("s-first", 2);
-        until(&kestrel, carried("s-first", 2)).await;
-        until(&tern, carried("s-first", 2)).await;
+        // generation, at any time. A watch stamps a file as it stands when
+        // the word is handled, not as it stood when the word was raised,
+        // so once it is written again and carried by both, every watch
+        // holds its stamp as it now stands, and no late word of the first
+        // write moves the generation while this counts.
+        write("s-first", "wren");
+        until(&kestrel, carried("s-first", "wren")).await;
+        until(&tern, carried("s-first", "wren")).await;
 
         let (listed, parsed) = (skiff.presence_listings(), skiff.facts_parsed());
-        write("s-new", 1);
-        until(&kestrel, carried("s-new", 1)).await;
-        until(&tern, carried("s-new", 1)).await;
+        write("s-new", "tern");
+        until(&kestrel, carried("s-new", "tern")).await;
+        until(&tern, carried("s-new", "tern")).await;
         assert_eq!(
             skiff.presence_listings() - listed,
             1,
