@@ -777,17 +777,19 @@ fn answered(hands: &mut impl Hands, to: &str, arrived: &[Arrived]) -> Result<usi
                         .map(|word| crate::declared::controls_escaped(&quoted(word)))
                         .collect();
                     // A park here is under another hold than this start's,
-                    // or it would have run, so it says nothing of this start.
+                    // or it would have run, so it says nothing of this start;
+                    // nor does an end under another hold, as a pi of before.
+                    let ours = |there: &&Session| there.held.as_deref() == Some(one.held.as_str());
                     match record(one)
                         .filter(|there| !parked(there, None))
-                        .map(|there| there.state)
+                        .map(|there| (there.state, ours(&there)))
                     {
-                        Some(State::Ended) => format!(
+                        Some((State::Ended, true)) => format!(
                             "{} started on {to} but its pi there has ended, its start with \
                              it, so {to}'s node log says why",
                             one.address
                         ),
-                        Some(State::Unreachable) => format!(
+                        Some((State::Unreachable, _)) => format!(
                             "{} started on {to}, but {to} is out of reach, so whether it runs \
                              there can't be told; once {to} is back, join its start with `{}` \
                              to see, or, once it has gone, read {to}'s node log",
@@ -1760,6 +1762,10 @@ mod tests {
         /// hold of before this carry's start, as a park left from an
         /// earlier stay there that no pi of this start took up.
         parked_before: BTreeSet<String>,
+        /// The sessions, by id, whose record there reads ended under a
+        /// hold of before this carry's start, as a pi of an earlier stay
+        /// there that ended before this start was taken up.
+        ended_before: BTreeSet<String>,
         /// The sessions, by id, whose record once started reads out of
         /// reach there, as one on a machine whose link has dropped.
         unreachable_there: BTreeSet<String>,
@@ -1866,11 +1872,11 @@ mod tests {
         /// Each session started, as the node it started on lists it once
         /// pi runs it there: by the address it went by here, or its id, on
         /// the machine its start needs, idle, but on wren for one `astray`
-        /// and ended for one `ended_there`, `parked_there` or
-        /// `parked_before`, the last two parked, and under another id for
-        /// one `misnamed`. Each is held by its start's hold, or an earlier
-        /// one for one `parked_before`, as the link writes a held session's
-        /// hold into its presence there.
+        /// and ended for one `ended_there`, `ended_before`, `parked_there`
+        /// or `parked_before`, the last two parked, and under another id
+        /// for one `misnamed`. Each is held by its start's hold, or an
+        /// earlier one for one `ended_before` or `parked_before`, as the
+        /// link writes a held session's hold into its presence there.
         /// None for the quest's own trees, which no pi takes up, nor for
         /// one `silent`.
         fn arrived_there(&self) -> Vec<Session> {
@@ -1899,9 +1905,10 @@ mod tests {
                         .flapping
                         .get(id)
                         .is_some_and(|parity| self.looks % 2 != *parity);
-                    let earlier = self.parked_before.contains(id);
-                    let parks = self.parked_there.contains(id) || earlier;
-                    let state = if self.ended_there.contains(id) || parks {
+                    let parked_before = self.parked_before.contains(id);
+                    let earlier = parked_before || self.ended_before.contains(id);
+                    let parks = self.parked_there.contains(id) || parked_before;
+                    let state = if self.ended_there.contains(id) || earlier || parks {
                         "ended"
                     } else if self.unreachable_there.contains(id) || flapped {
                         "unreachable"
@@ -3409,6 +3416,27 @@ mod tests {
                 && !said.contains("has ended")
                 && said.contains("`mycelium attach h1`"),
             "a park under an earlier hold says nothing of this start, so it may still be \
+             arriving, and its start can be joined: {said}"
+        );
+    }
+
+    // Our Mac round on #622 (F8): a record ended under an earlier hold
+    // than this start's was said as this start's pi having ended, sending
+    // whoever read it to a log that says nothing of this start.
+    #[test]
+    fn an_end_left_from_before_the_start_is_said_as_still_arriving() {
+        let mut realm = Realm {
+            ended_before: ["s-naps02"].map(str::to_owned).into(),
+            ..realm()
+        };
+        let (done, lines) = carried(&mut realm, "tern");
+        assert_eq!(done, Err(Failed { step: Step::Answer }));
+        let said = last_said(&lines);
+        assert!(
+            said.contains("NAPS02 started on tern but isn't running there yet")
+                && !said.contains("has ended")
+                && said.contains("`mycelium attach h1`"),
+            "an end under an earlier hold says nothing of this start, so it may still be \
              arriving, and its start can be joined: {said}"
         );
     }
