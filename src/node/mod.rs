@@ -18920,6 +18920,35 @@ esac
     }
 
     #[tokio::test]
+    async fn a_node_judges_its_session_again_before_carrying_it() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let socket = dir.path().join("skiff").join("work.sock");
+        let shared = easing_skiff(&socket, &["remote"]).await;
+        // HARBOR began a turn since the node last judged its sessions,
+        // and no judgement has run since.
+        shared.store.start_here(
+            "s-harbour",
+            json!({"session": "s-harbour", "addresses": ["harbor"], "groups": [],
+                   "busy": true, "state": "working",
+                   "at": jiff::Timestamp::now().to_string(),
+                   "quest": "QEST-20261115-HARBOR", "fence": "strict",
+                   "owner": {"pid": 7003, "startTicks": started_at(7003)}}),
+            true,
+        );
+        assert_eq!(
+            shared
+                .carry_to_ease(&chose("s-harbour", "tern"), None)
+                .await,
+            Err("HARBOR is in a turn, so it isn't carried".to_owned()),
+            "a session is weighed as it is now, never as the last judgement left it"
+        );
+        assert!(
+            !socket.with_file_name("carries.jsonl").exists(),
+            "so nothing is kept"
+        );
+    }
+
+    #[tokio::test]
     async fn a_node_carries_no_session_two_run_as_or_another_carry_moved() {
         let dir = tempfile::tempdir().expect("a temporary folder");
         let socket = dir.path().join("twice").join("work.sock");
@@ -20902,10 +20931,8 @@ esac
         pi_runs(&socket, 7004, STRICT);
         holds_log(&socket, 7004, "s-ferry");
         steward_claims(&socket).await;
-        // FERRY1 started once the node ran, so the node learns of it on a
-        // turn of its own; an order asked before then finds no session by
-        // that name.
-        listed_as(socket.clone(), "s-ferry", super::stands).await;
+        // FERRY1 started once the node ran, and is ordered at once: the
+        // order waits for a judgement begun after it, so it finds FERRY1.
         let order = |address: &str, said: Value| {
             ask(
                 socket.clone(),
