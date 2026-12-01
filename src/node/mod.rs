@@ -5202,12 +5202,13 @@ impl<S: Store> Shared<S> {
     }
 
     /// Waits for a judgement of the sessions begun after this ask, asking
-    /// for one, so who may reopen what is weighed from a presence written
-    /// just before the ask, never from the judgement before it: a session
-    /// that ended a moment ago, or an asker that just wrote its own
-    /// presence, would be judged as it stood before. Refused where none
-    /// ends within [`JUDGED_WITHIN`], since a reopening weighed stale may
-    /// slip its fence.
+    /// for one, so who may reopen or carry what is weighed from a
+    /// presence written just before the ask, never from the judgement
+    /// before it: a session that ended or began a turn a moment ago, or an
+    /// asker that just wrote its own presence, would be judged as it stood
+    /// before. Refused where none ends within [`JUDGED_WITHIN`], since a
+    /// reopening weighed stale may slip its fence, and a carry may take a
+    /// session mid-turn.
     async fn judged_since_asked(&self) -> Result<(), String> {
         let asked = self
             .judgements
@@ -5219,8 +5220,8 @@ impl<S: Store> Shared<S> {
         match tokio::time::timeout(JUDGED_WITHIN, judged).await {
             Ok(Ok(())) => Ok(()),
             Ok(Err(_)) | Err(_) => Err(format!(
-                "the sessions on {} weren't judged again within {} s, so who may reopen what \
-                 can't be told yet; ask again",
+                "the sessions on {} weren't judged again within {} s, so who may reopen or \
+                 carry what can't be told yet; ask again",
                 self.machine,
                 JUDGED_WITHIN.as_secs()
             )),
@@ -8971,6 +8972,9 @@ impl<S: Store> Shared<S> {
             return Err(format!("{address} isn't carried with itself"));
         }
         let mut carrying = self.carrying.lock().await;
+        // Judged again once the lock is held, so a session that started
+        // or began a turn a moment before is weighed as it is now.
+        self.judged_since_asked().await?;
         let sessions = self.lock().state.sessions();
         let target = self.alone_here(&sessions, &address)?;
         let asker = self.asking_session().await?;
@@ -9088,6 +9092,7 @@ impl<S: Store> Shared<S> {
         let said = serde_json::Value::Object(body);
         let address = Steer::new(address, &said)?.address;
         let _carrying = self.carrying.lock().await;
+        self.judged_since_asked().await?;
         let sessions = self.lock().state.sessions();
         let target = self.alone_here(&sessions, &address)?;
         let asker = self.asking_session().await?;
@@ -9379,9 +9384,10 @@ impl<S: Store> Shared<S> {
         chosen: &easing::Chosen,
         reading: Option<&serde_json::Value>,
     ) -> Result<(), String> {
-        // Its sessions are read once the lock is held, so one carried or
-        // in a turn since is seen.
+        // Its sessions are judged again and read once the lock is held,
+        // so one carried or in a turn since is seen.
         let _carrying = self.carrying.lock().await;
+        self.judged_since_asked().await?;
         let sessions = self.lock().state.sessions();
         let session = &chosen.session;
         let found = sessions

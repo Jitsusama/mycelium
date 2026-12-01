@@ -119,7 +119,11 @@ The node judges its sessions apart from what asks of it, one judgement at
 a time, so it answers while a contended disk holds a judgement back. An
 ask can be answered from the judgement before one still in flight: a
 client that writes a presence and asks at once may not see it yet, and
-one that must waits until a watch sends it.
+one that must waits until a watch sends it. A reopening and a carry,
+ordered, asked of itself or the node's own to ease its machine, wait
+instead for a judgement begun after the ask, so each weighs its session
+as it is now: one started or in a turn a moment before is seen. Where
+none ends within 60 seconds the ask is refused, to be asked again.
 
 One link at a time carries a machine's sessions into a store: it claims
 that machine first, by a lock in `~/.local/state/mycelium/claims/`. A
