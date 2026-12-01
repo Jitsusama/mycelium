@@ -1,6 +1,7 @@
 //! The tests of machines made from demand ([`crate::node::demand`]): a
 //! room kept while it is used, the budget makes are held to, starts
-//! packed onto a room, and marks taken from a machine's maker.
+//! packed onto a room, marks taken from a machine's maker, and the
+//! taints file read at each placement alone.
 //!
 //! Long because its cases share the room, book and budget its helpers
 //! make, and a case split from them would make those again elsewhere.
@@ -928,6 +929,59 @@ fn the_taints_file_keeps_work_off_a_machine_till_its_line_goes() {
         placed(&on_it),
         "read again unchanged, it takes work again with no restart"
     );
+}
+
+// Every look at the machines read the taints file, so a status ask or a
+// make's wait for its link, a moment after a placement found a line gone,
+// took the second read that lifts it.
+#[test]
+fn only_a_placement_reads_the_taints_file() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let taints = dir.path().join("vias-taints");
+    fs::write(&taints, "harbour unshown not yet shown\n").expect("written");
+    fs::set_permissions(&taints, fs::Permissions::from_mode(0o644)).expect("set");
+    let mut given = bare("/nowhere/steer".into(), None);
+    given.book = Book::at(dir.path().join("made.jsonl")).of_realm("work");
+    given.demand = demand::Given {
+        taints: Some(taints.clone()),
+        ..demand::Given::default()
+    };
+    let membership = Realm {
+        name: "work".to_owned(),
+        machine: "skiff".to_owned(),
+    };
+    let (to_dial, _) = mpsc::unbounded_channel();
+    let (shared, _) = Shared::of(
+        Memory::default(),
+        (membership.hello(), "/nowhere/node".into()),
+        given,
+        to_dial,
+    );
+    shared
+        .store
+        .put_machine(&claiming("harbour", &["basin"]))
+        .expect("what it says is kept");
+    let person = Admits::Asker(made::PERSON.to_owned());
+    let on_it = work(vec![Need::Machine("harbour".to_owned())]);
+    let placed = || {
+        matches!(
+            shared.place(&on_it, Counts::Never, None, Screen::Ground, &person),
+            Placement::Placed { .. }
+        )
+    };
+    assert!(!placed(), "the file taints harbour");
+
+    fs::write(&taints, "# shown now\n").expect("written");
+    for _ in 0..3 {
+        let _ = shared.machines();
+        let _ = shared.known_machines();
+    }
+    assert!(
+        !placed(),
+        "looks at the machines read nothing, so a placement's is the first read to lack it"
+    );
+    assert!(placed(), "and the next placement's lifts it");
 }
 
 // A taints file refused as the node started keeps work off every machine,

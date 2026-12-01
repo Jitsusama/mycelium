@@ -411,14 +411,12 @@ mod tests {
         std::fs::write(&file, "wren unshown\n").expect("written");
         assert!(!demand.tainted().is_empty(), "what it adds holds at once");
         std::fs::remove_file(&file).expect("removed");
-        assert!(
-            !demand.tainted().is_empty(),
-            "taken away, it lifts nothing at the read that finds it gone"
-        );
-        assert!(
-            demand.tainted().is_empty(),
-            "a file taken away gives nothing, as one never there doesn't"
-        );
+        for _ in 0..2 {
+            assert!(
+                !demand.tainted().is_empty(),
+                "taken away once read, it keeps what it gave, read as often"
+            );
+        }
         assert!(
             Demand::of(Given::default(), "work").tainted().is_empty(),
             "and a node given none has none"
@@ -554,11 +552,84 @@ mod tests {
         );
     }
 
-    // Taking the file away lifts its taints, so a folder others may
+    // Asking whether a machine may be made read the file too, so a start
+    // on its way to a make took the second of a lift's two reads a moment
+    // after its placement took the first.
+    #[test]
+    fn asking_whether_a_machine_may_be_made_reads_no_taints() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let file = dir.path().join("vias-taints");
+        std::fs::write(&file, "wren unshown\n").expect("written");
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).expect("set");
+        let demand = Demand::of(
+            Given {
+                taints: Some(file.clone()),
+                ..Given::default()
+            },
+            "work",
+        );
+        assert_eq!(demand.tainted().into_keys().collect::<Vec<_>>(), ["wren"]);
+
+        std::fs::write(&file, "").expect("emptied");
+        assert_eq!(demand.makes_nothing(), None, "read, it makes as before");
+        assert_eq!(
+            demand.tainted().into_keys().collect::<Vec<_>>(),
+            ["wren"],
+            "so the next placement's is the first read to lack wren, and wren holds"
+        );
+    }
+
+    // A file gone was judged by its own folder alone, so whoever could
+    // write a folder above it could swap that folder for one the file
+    // isn't in, and lift every taint.
+    #[test]
+    fn a_taints_file_taken_away_once_read_lifts_nothing() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let shared = tempfile::tempdir().expect("a temporary folder");
+        let kept = shared.path().join("kept");
+        std::fs::create_dir(&kept).expect("made");
+        std::fs::set_permissions(&kept, std::fs::Permissions::from_mode(0o755)).expect("set");
+        let file = kept.join("vias-taints");
+        std::fs::write(&file, "wren unshown\n").expect("written");
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).expect("set");
+        let demand = Demand::of(
+            Given {
+                taints: Some(file.clone()),
+                ..Given::default()
+            },
+            "work",
+        );
+        assert_eq!(demand.tainted().into_keys().collect::<Vec<_>>(), ["wren"]);
+
+        std::fs::set_permissions(shared.path(), std::fs::Permissions::from_mode(0o777))
+            .expect("set");
+        std::fs::remove_file(&file).expect("removed");
+        for _ in 0..3 {
+            assert_eq!(
+                demand.tainted().into_keys().collect::<Vec<_>>(),
+                ["wren"],
+                "gone from a kept folder in one anyone may write, it lifts nothing"
+            );
+        }
+        std::fs::write(&file, "").expect("emptied");
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).expect("set");
+        assert_eq!(
+            demand.tainted().into_keys().collect::<Vec<_>>(),
+            ["wren"],
+            "emptied, it lacks wren at one read"
+        );
+        assert!(
+            demand.tainted().is_empty(),
+            "and lifts at the second, which is how its taints are lifted"
+        );
+    }
+
+    // Taking the file away lifted its taints, so a folder others may
     // write let them lift every one, and a link left pointing nowhere
     // lifted them though nobody took the file away.
     #[test]
-    fn a_taints_file_gone_lifts_only_from_a_folder_kept_and_by_no_dangling_link() {
+    fn a_taints_file_gone_lifts_nothing_and_one_never_there_is_empty_only_if_kept() {
         use std::os::unix::fs::PermissionsExt as _;
         let tainted_by = |file: &Path| {
             std::fs::write(file, "wren unshown\n").expect("written");
@@ -602,5 +673,33 @@ mod tests {
                 "a link pointing nowhere is no file taken away"
             );
         }
+
+        // Not there at the first read, it has nothing to lift, so it is
+        // read as empty, but only from a folder others can't put it in.
+        let never = |folder: &Path| {
+            Demand::of(
+                Given {
+                    taints: Some(folder.join("vias-taints")),
+                    ..Given::default()
+                },
+                "work",
+            )
+        };
+        let unshared = tempfile::tempdir().expect("a temporary folder");
+        let unwritten = never(unshared.path());
+        assert!(
+            unwritten.tainted().is_empty(),
+            "never written, it gives nothing"
+        );
+        assert_eq!(unwritten.makes_nothing(), None, "and machines are made");
+        let open = never(shared.path());
+        assert!(
+            !open.tainted().is_empty(),
+            "in a folder anyone may write, it holds"
+        );
+        assert!(
+            open.makes_nothing().is_some(),
+            "every machine, so none is made, till it can be read"
+        );
     }
 }
