@@ -135,9 +135,9 @@ fn a_refused_send_says_why_on_stderr_and_fails() {
     let node = Node::started();
     // The node answers a name with @ in it with an error, and a realm it
     // has no flow into with a flow's refusal: each kind of no it says.
-    let refusals = [
-        (["--from", "slack@kestrel", GROUP], "only the node speaks as"),
-        (["--from", "HARBOR", "--to-realm=lent", GROUP], "has no flow into the lent realm"),
+    let refusals: [(&[&str], &str); 2] = [
+        (&["--from", "slack@kestrel", GROUP], "only the node speaks as"),
+        (&["--from", "HARBOR", "--to-realm=lent", GROUP], "has no flow into the lent realm"),
     ];
     let send = |first: &[&str], words: &[&str]| {
         mycelium(node.home(), &[first, words].concat())
@@ -145,7 +145,7 @@ fn a_refused_send_says_why_on_stderr_and_fails() {
             .expect("mycelium runs")
     };
     for (words, why) in refusals {
-        let refused = send(&["send", "--text", "yes"], &words);
+        let refused = send(&["send", "--text", "yes"], words);
         let told = said(&refused.stderr);
         assert_eq!(refused.status.code(), Some(1), "{words:?}: {refused:?}");
         assert!(
@@ -157,7 +157,7 @@ fn a_refused_send_says_why_on_stderr_and_fails() {
             "{words:?} prints nothing a reader of stdout would take as sent: {refused:?}"
         );
 
-        let json = send(&["send", "--json", "--text", "yes"], &words);
+        let json = send(&["send", "--json", "--text", "yes"], words);
         let printed = said(&json.stdout);
         assert!(json.status.success(), "{words:?}: {json:?}");
         assert!(
