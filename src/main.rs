@@ -40,7 +40,7 @@ use mycelium::store::Store as _;
 use mycelium::store::folders::Folders;
 use mycelium::web::Said;
 use mycelium::wire::{
-    Answer, Draft, Ran, Reply, Request, Response, RoomsAct, Run, Sprout, Start, StartsAct,
+    Answer, Draft, Event, Ran, Reply, Request, Response, RoomsAct, Run, Sprout, Start, StartsAct,
     title_refused,
 };
 use mycelium::{carry, hold, hosted_attach, install, link, node, place, rejoin, served};
@@ -683,8 +683,10 @@ enum Action {
     },
     /// Prints the node's events as they come.
     ///
-    /// Each is a JSON line, the latest messages first.
-    #[command(after_help = "Example:\n  mycelium watch quest.*")]
+    /// Each is a JSON line, the latest messages first. It ends failed,
+    /// saying so, once the node closes the watch, as it does going down
+    /// or letting go of a watch that fell behind.
+    #[command(after_help = "Example:\n  mycelium watch quest.* --after 2f95756a")]
     Watch {
         /// Which groups' messages, such as `quest.*`.
         #[arg(default_value = ">")]
@@ -692,6 +694,11 @@ enum Action {
         /// How many of the latest messages come first.
         #[arg(long, default_value_t = 20)]
         recent: usize,
+        /// Every message after this one, by id, comes first instead,
+        /// as a reader picking up where it stopped asks; where the node
+        /// holds no such message, it says so and the latest come.
+        #[arg(long, value_name = "MESSAGE")]
+        after: Option<String>,
     },
 }
 
@@ -2447,7 +2454,11 @@ fn run(realm: Option<String>, socket: Option<PathBuf>, action: Action) -> io::Re
             let through = held_through(&within, login, &realm, kit.as_deref());
             hold_here(&realm, &id, &folder, &through, &command, &socket)
         }
-        Action::Watch { groups, recent } => watch(&socket, groups, recent),
+        Action::Watch {
+            groups,
+            recent,
+            after,
+        } => watch(&socket, groups, recent, after),
         Action::Machines { .. }
         | Action::Machine { .. }
         | Action::Holds(_)
@@ -2683,18 +2694,27 @@ fn not_held(id: &str) -> io::Error {
 }
 
 /// Prints what the node says of `groups` as it says it, after the
-/// `recent` it already holds, until the node goes.
-fn watch(socket: &Path, groups: Pattern, recent: usize) -> io::Result<()> {
+/// `recent` it already holds or every one `after` a message, until the
+/// node closes the watch, which ends it failed: a reader can't otherwise
+/// tell a node gone, or one letting go of a watch fallen behind, from a
+/// watch that ended.
+fn watch(socket: &Path, groups: Pattern, recent: usize, after: Option<String>) -> io::Result<()> {
     let mut client = Client::connect(socket)?;
     print_line(&client.ask(&Request::Watch {
         groups: Some(groups),
         recent,
-        after: None,
+        after,
     })?)?;
     while let Some(event) = client.next_event()? {
+        if let Event::NotHeld { id } = &event {
+            tell!("mycelium: the node holds no message {id}, so the latest {recent} come instead");
+        }
         print_line(&event)?;
     }
-    Ok(())
+    Err(io::Error::new(
+        io::ErrorKind::ConnectionAborted,
+        "the node closed the watch",
+    ))
 }
 
 /// `realm`, once it reads as one. A realm names a socket and goes into the

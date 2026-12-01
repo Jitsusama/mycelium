@@ -10002,7 +10002,7 @@ impl<S: Store> Shared<S> {
     async fn present_within(&self, id: &str, patience: Duration) -> Option<String> {
         let until = tokio::time::Instant::now() + patience;
         loop {
-            let (watching, mut events) = self.watch(None, 0);
+            let (watching, mut events) = self.watch(None, First::latest(0));
             let present = loop {
                 match tokio::time::timeout_at(until, events.recv()).await {
                     Ok(Some(event)) => {
@@ -13083,19 +13083,28 @@ impl<S: Store> Shared<S> {
 
     /// Starts a watch: its first events are the whole state, taken under
     /// the same lock as every later change, so none is missed or doubled.
-    fn watch(&self, groups: Option<&Pattern>, recent: usize) -> (u64, mpsc::Receiver<Event>) {
+    /// A watch picking up after a message the node doesn't hold is told
+    /// so before its first messages, the latest instead.
+    fn watch(&self, groups: Option<&Pattern>, first: First<'_>) -> (u64, mpsc::Receiver<Event>) {
         let mut inner = self.lock();
         let (sender, receiver) = mpsc::channel(WATCH_BACKLOG);
-        let first = [
-            Event::SessionsChanged {
-                sessions: inner.state.sessions(),
-            },
-            Event::MessagesChanged {
-                messages: groups.map_or_else(Vec::new, |groups| inner.state.recent(groups, recent)),
-            },
-        ];
-        for event in first {
-            // The channel is new and holds more than two, so this can't fail.
+        let mut said = vec![Event::SessionsChanged {
+            sessions: inner.state.sessions(),
+        }];
+        let messages = groups.map_or_else(Vec::new, |groups| {
+            let since = first.after.map(|id| (id, inner.state.since(groups, id)));
+            match since {
+                Some((_, Some(since))) => since,
+                Some((id, None)) => {
+                    said.push(Event::NotHeld { id: id.to_owned() });
+                    inner.state.recent(groups, first.recent)
+                }
+                None => inner.state.recent(groups, first.recent),
+            }
+        });
+        said.push(Event::MessagesChanged { messages });
+        for event in said {
+            // The channel is new and holds more than three, so this can't fail.
             let _ = sender.try_send(event);
         }
         let id = inner.next_watch;
@@ -13198,8 +13207,17 @@ async fn serve<S: Store>(stream: UnixStream, mut shared: Shared<S>) {
             hand_on_lend(&shared, lend, lines, writing).await;
             return;
         }
-        if let Ok(Request::Watch { groups, recent, .. }) = request {
-            keep_watching(&shared, groups.as_ref(), recent, lines, writing).await;
+        if let Ok(Request::Watch {
+            groups,
+            recent,
+            after,
+        }) = request
+        {
+            let first = First {
+                recent,
+                after: after.as_deref(),
+            };
+            keep_watching(&shared, groups.as_ref(), first, lines, writing).await;
             return;
         }
         let reply = answered(&shared, request).await;
@@ -13861,12 +13879,31 @@ async fn lent_on(
     }
 }
 
+/// Which messages a watch's first state holds: every one after the
+/// message `after` names, where the node holds it, else the latest
+/// `recent`.
+#[derive(Clone, Copy)]
+struct First<'a> {
+    recent: usize,
+    after: Option<&'a str>,
+}
+
+impl First<'_> {
+    /// The latest `recent` messages.
+    fn latest(recent: usize) -> Self {
+        Self {
+            recent,
+            after: None,
+        }
+    }
+}
+
 /// Send a watch's client the whole state, then each change, until it
 /// says anything more, hangs up or falls too far behind.
 async fn keep_watching<S: Store>(
     shared: &Shared<S>,
     groups: Option<&Pattern>,
-    recent: usize,
+    first: First<'_>,
     mut lines: tokio::io::Lines<BufReader<tokio::net::unix::OwnedReadHalf>>,
     mut writing: tokio::net::unix::OwnedWriteHalf,
 ) {
@@ -13876,7 +13913,7 @@ async fn keep_watching<S: Store>(
     {
         return;
     }
-    let (id, mut events) = shared.watch(groups, recent);
+    let (id, mut events) = shared.watch(groups, first);
     loop {
         tokio::select! {
             event = events.recv() => {

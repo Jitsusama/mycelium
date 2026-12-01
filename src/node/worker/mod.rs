@@ -16,7 +16,7 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 
-use super::{Processes, Shared, WATCH_PATIENCE, write};
+use super::{First, Processes, Shared, WATCH_PATIENCE, write};
 use crate::forage;
 use crate::group::{Group, Pattern};
 use crate::mesh;
@@ -656,7 +656,7 @@ impl Watch {
         if write(&mut writing, &watching).await.is_err() {
             return;
         }
-        let (id, mut events) = shared.watch(Some(&Pattern::everything()), recent);
+        let (id, mut events) = shared.watch(Some(&Pattern::everything()), First::latest(recent));
         loop {
             tokio::select! {
                 event = events.recv() => {

@@ -2019,7 +2019,7 @@ reads one reply, `{"Ok": ...}` or `{"Err": "why"}`.
 | `{"Send": {"from", "groups", "intent", "text", "re", "realm"}}` | `{"Sent": message}`, or refused |
 | `"Flows"` | `{"Flows": {"to"}}`, the realms a `Send` may name |
 | `{"Cross": {"message", "from_realm"}}` | `{"Sent": message}`, or refused |
-| `{"Watch": {"groups", "recent"}}` | `"Watching"`, then events; no `groups`, no messages |
+| `{"Watch": {"groups", "recent", "after"?}}` | `"Watching"`, then events; no `groups`, no messages |
 | `"Present"` | `"Present"`, then held open while its process runs |
 | `{"Spawned": {"pid", "started", "session"}}` | `"Spawned"`, from a pi host, of its own spawner (A Hosted Session's Spawner) |
 | `{"Carry": {"machine", "reopens"}}` | `"Carrying"`, then what it asks of `machine` |
@@ -4199,7 +4199,16 @@ code, or 255 when it couldn't run.
 A watch sends the whole state first, `SessionsChanged` and
 `MessagesChanged`, then each change: `SessionChanged`, `SessionForgotten`
 and `Message`. A client that falls too far behind is let go, and connects
-again for the whole state.
+again for the whole state. Its first messages are the latest `recent`,
+or, where it names `"after"`, a message's id, every later one the node
+keeps, in the order kept, so a reader coming back picks up where it
+stopped. A message caught up over a link late, sent before that one, is
+kept before it and so isn't among them. Where the node holds no message
+`"after"` names, as once it is older than all it keeps,
+`{"NotHeld": {"id"}}` comes just before the first `MessagesChanged`,
+which holds the latest `recent` instead. `mycelium watch` ends 1 once the node closes
+the watch, saying so, since a reader can't otherwise tell a node gone
+from a watch that ended.
 
 A group is named by dot-separated tokens: the mesh's `#quest/4uhc5q` is
 `quest.4uhc5q`, and a peer's `@4UHC5Q` is `peer.4uhc5q`. A pattern takes

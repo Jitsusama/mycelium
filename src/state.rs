@@ -163,8 +163,15 @@ impl State {
     /// marks where to pick up.
     #[must_use]
     pub fn since(&self, groups: &Pattern, id: &str) -> Option<Vec<Message>> {
-        let _ = (groups, id);
-        None
+        let at = self.messages.iter().position(|message| message.id == id)?;
+        Some(
+            self.messages
+                .iter()
+                .skip(at + 1)
+                .filter(|message| message.groups.iter().any(|group| groups.matches(group)))
+                .map(|message| Message::clone(message))
+                .collect(),
+        )
     }
 
     /// The latest `each` messages of every group, oldest first: what each
