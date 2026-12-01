@@ -3240,7 +3240,8 @@ it, lasts only until a restart, which loses nothing, since such a
 machine never reaches `world`.
 
 A node started with `--vias-taints FILE` gives the machines it links
-with taints beside their own, read again at each placement, so a
+with taints beside their own, read again at each placement and at no
+other look at the machines, such as a status ask or a make's wait, so a
 machine may be kept from work, or let back to it, without the node
 starting again: a `MACHINE KEY WHY` line each, MACHINE the name the
 machine says for itself, WHY optional, blank lines and those starting
@@ -3262,11 +3263,16 @@ place, so no read finds it short. A file refused, or one that can't be
 read, keeps the taints held, so a slip keeps work where it was kept;
 before any read of it could be taken, as when the node starts on one
 refused, no work goes to another machine, and none is made, until one
-can. A file taken away gives none, which is how its taints are lifted,
-so its folder is held to the same owners, and may be written by others
-only where it is sticky; a file gone from any other folder is refused,
-as is a link left pointing nowhere. Each change in that, and a file not
-there, is said in the node's journal once. A node older than the flag
+can. Writing the file empty is how its taints are lifted: once a read
+was taken, a file taken away keeps the taints held, so whoever can
+write a folder above it lifts nothing. Before then, a file not there
+has nothing to lift and gives none, but only where its folder is held
+to the same owners, and may be written by others only where it is
+sticky; one not there in any other folder is refused, as is a link left
+pointing nowhere. Each change in that, and a file not there, is said in
+the node's journal once. A read waits on the file outside the node's
+hold on what it read, so a file on a stalled disk holds up only the
+ask reading it, never the others. A node older than the flag
 refuses to start with it.
 
 The node holds its own makes to a budget it reads from a plain JSON

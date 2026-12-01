@@ -6514,13 +6514,13 @@ impl<S: Store> Shared<S> {
     /// Each other machine of the realm that hasn't left, as its links last
     /// carried it, held for agents where this node names it a room
     /// ([`made::Book::agent_rooms`]), reaching and refusing as its maker
-    /// marked it ([`demand::Demand::mark`]), and refusing too what the
-    /// taints file gives it ([`demand::Demand::tainted`]).
+    /// marked it ([`demand::Demand::mark`]), and refusing too what is
+    /// held of the taints file ([`demand::Demand::held_taints`]).
     fn others(&self) -> Vec<facts::Machine> {
         let now = jiff::Timestamp::now();
         let rooms = self.book.agent_rooms();
         let doubt = self.book.ends().doubt;
-        let tainted = self.demand.tainted();
+        let tainted = self.demand.held_taints();
         self.store
             .machines()
             .into_iter()
@@ -6813,6 +6813,10 @@ impl<S: Store> Shared<S> {
         screen: Screen,
         admits: &Admits,
     ) -> (placements::Record, jiff::Timestamp) {
+        // A placement alone reads the taints file, so no other look at
+        // the machines takes one of the two reads running a taint lifts
+        // at; what it reads is held, and the machines below are given it.
+        let _read = self.demand.tainted();
         // Measured before the lock is taken, since measuring reads this
         // machine and the store. This machine, first, is never booked.
         let mut machines = self.machines();

@@ -8,7 +8,8 @@
 //! what a machine reaches and refuses is taken from its maker's word, kept
 //! in its make's line or written with `--via-marks`, so no machine draws
 //! the cells that need a network such as [`WORLD`] by saying it reaches
-//! it.
+//! it. And the taints file `--vias-taints` names keeps work off the
+//! machines it names, read at each placement (`taints.rs`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -157,16 +158,25 @@ impl Demand {
         }
     }
 
-    /// What the taints file says now, read at each ask, as the agent
-    /// rooms are, and held between its reads as `taints.rs` says.
+    /// What the taints file says now, read for a placement alone, and
+    /// held between its reads as `taints.rs` says: each read is one of
+    /// the two running a taint lifts at, so any other look reads
+    /// [`Demand::held_taints`].
     #[must_use]
     pub fn tainted(&self) -> Tainted {
         self.taints.read()
     }
 
+    /// What is held of the taints file, as its last read for a placement
+    /// left it ([`Demand::tainted`]), moving no taint nearer its lift.
+    #[must_use]
+    pub fn held_taints(&self) -> Tainted {
+        self.taints.held()
+    }
+
     /// Why no machine may be made now, where the taints file has never
-    /// been read ([`Demand::tainted`]): one made would be kept from work
-    /// as every other machine is, and let go unused.
+    /// been read ([`Demand::held_taints`]): one made would be kept from
+    /// work as every other machine is, and let go unused.
     #[must_use]
     pub fn makes_nothing(&self) -> Option<String> {
         self.taints.makes_nothing()

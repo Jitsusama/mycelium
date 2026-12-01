@@ -1,10 +1,11 @@
 //! The taints file `--vias-taints` names: the machines it keeps work
-//! off, read at each ask, and what is held of it between its reads, so a
-//! write caught part-way, a slip of its mode or a file taken from a folder
-//! others may write sends no work where it said not to.
+//! off, read at each placement, and what is held of it between its reads,
+//! so a write caught part-way, a slip of its mode or a file taken away
+//! sends no work where it said not to.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use crate::declared::{Effect, Taint};
@@ -27,6 +28,9 @@ const UNREAD: &str = "taints-unread";
 pub(super) struct Taints {
     file: Option<PathBuf>,
     held: Mutex<Held>,
+    /// The ticket the next read takes as it begins, so reads are folded
+    /// in the order they were made.
+    tickets: AtomicU64,
 }
 
 /// What is held of the taints file between its reads.
@@ -42,6 +46,16 @@ struct Held {
     lacked: BTreeSet<(String, String)>,
     /// Whether a read of the file was ever taken.
     taken: bool,
+    /// The ticket of the last read folded into what is held.
+    folded: u64,
+}
+
+/// What one read of the file found, before it is folded into what is
+/// held: what it said, or why it couldn't be read, and whether it wasn't
+/// there at all.
+struct Found {
+    said: Result<String, String>,
+    missing: bool,
 }
 
 /// What the taints file says, `said`, as each machine it names and its
@@ -76,10 +90,10 @@ pub fn taints_said(said: &str) -> Tainted {
     tainted
 }
 
-/// Refuses a taints file gone from a folder others may write, as taking
-/// it away lifts its taints: the folder is held to the file's owners,
-/// and may be written by others only where it is sticky, so only those
-/// owners may take the file from it.
+/// Refuses a taints file not there in a folder others may write, as one
+/// never there is read as saying nothing: the folder is held to the
+/// file's owners, and may be written by others only where it is sticky,
+/// so only those owners may keep the file from it.
 fn kept_folder(file: &Path) -> Result<(), String> {
     use std::os::unix::fs::MetadataExt as _;
     let folder = match file.parent() {
@@ -148,58 +162,88 @@ pub fn taint(machine: &mut facts::Machine, tainted: &Tainted) {
 }
 
 impl Taints {
-    /// What is held of `file`, before any read of it.
+    /// What is held of `file`, before any read of it: where one is named,
+    /// work kept off every other machine till a read is taken.
     pub(super) fn at(file: Option<PathBuf>) -> Self {
+        let mut held = Held::default();
+        if file.is_some() {
+            held.last = unread_hold("hasn't been read yet");
+        }
         Self {
             file,
-            held: Mutex::default(),
+            held: Mutex::new(held),
+            tickets: AtomicU64::new(0),
         }
     }
 
     /// Why no machine may be made now, where the file has never been read
-    /// ([`Taints::read`]).
+    /// ([`Taints::held`]), so asking moves no taint nearer its lift.
     pub(super) fn makes_nothing(&self) -> Option<String> {
-        let tainted = self.read();
-        let held = tainted.get(EVERY_MACHINE)?;
-        let unread = held.iter().find(|taint| taint.key == UNREAD)?;
+        let tainted = self.held();
+        let every = tainted.get(EVERY_MACHINE)?;
+        let unread = every.iter().find(|taint| taint.key == UNREAD)?;
         Some(format!("no machine is made while {}", unread.why))
     }
 
-    /// What the file says now ([`taints_said`]), read at each ask, as the
-    /// agent rooms are; nothing where none is given, and a file not there
-    /// says nothing, since taking it away is how its taints are lifted,
-    /// but only from a folder others can't take it from (`kept_folder`).
-    /// What a read adds holds at once, but a taint lifts only once two
-    /// reads running don't give it, whatever else changed, as the links
-    /// file's lines go, since a read may catch a write part-way
-    /// (`lifted`). One that can't be read, or is refused as the links file
-    /// is, keeps what was held, so a slip of its mode sends no work where
-    /// it said not to; before any read could be taken, it keeps work off
-    /// every other machine, a hold the first read taken ends. Each change
-    /// in that, and a file not there, is said in the node's journal once.
-    /// A file only narrows where work goes, but one others may write could
-    /// keep work off every machine, so it is held to the same owners.
+    /// What is held of the file now, as the last read folded left it,
+    /// for every look at the machines but a placement's, so none of them
+    /// takes a read that lifts a taint. Until a read is taken, it reads
+    /// ([`Taints::read`]), since a read then has nothing to lift, and a
+    /// look at the machines before the first placement finds what the
+    /// file says rather than every machine held.
+    pub(super) fn held(&self) -> Tainted {
+        if self.file.is_none() {
+            return Tainted::new();
+        }
+        let held = self.lock();
+        if held.taken {
+            return held.last.clone();
+        }
+        drop(held);
+        self.read()
+    }
+
+    /// What the file says now ([`taints_said`]), read at each placement;
+    /// nothing where none is given. What a read adds holds at once, but a
+    /// taint lifts only once two reads running don't give it, whatever
+    /// else changed, as the links file's lines go, since a read may catch
+    /// a write part-way (`lifted`). Writing the file empty is how its
+    /// taints are lifted: once a read was taken, a file not there keeps
+    /// what is held, as one that can't be read does, so taking it away,
+    /// or swapping a folder above it, lifts nothing. Before then, a file
+    /// not there has nothing to lift and is read as saying nothing, but
+    /// only in a folder others can't put it in (`kept_folder`). One that
+    /// can't be read, or is refused as the links file is, keeps what was
+    /// held, so a slip of its mode sends no work where it said not to;
+    /// before any read could be taken, it keeps work off every other
+    /// machine, a hold the first read taken ends. Each change in that,
+    /// and a file not there, is said in the node's journal once. A file
+    /// only narrows where work goes, but one others may write could keep
+    /// work off every machine, so it is held to the same owners.
     pub(super) fn read(&self) -> Tainted {
         let Some(file) = &self.file else {
             return Tainted::new();
         };
-        // Read under the lock, so reads are taken in the order they're
-        // made: one made before a write, taken after a read of it, could
-        // lift a taint that write had just given.
+        // Read outside the lock, so a file on a stalled disk holds up
+        // only the read waiting on it, but folded in the order the reads
+        // began: one begun before a write, folded after a read of it,
+        // could lift a taint that write had just given.
+        let ticket = self.tickets.fetch_add(1, Ordering::Relaxed) + 1;
+        let found = found(file);
         let mut held = self.lock();
-        // A link pointing nowhere is no file taken away, so it is read,
-        // and refused as one that can't be.
-        let missing = matches!(
-            std::fs::symlink_metadata(file),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound
-        );
-        let read = if missing {
-            kept_folder(file).map(|()| String::new())
-        } else {
-            crate::link::discovery::read(file)
+        if ticket <= held.folded {
+            return held.last.clone();
+        }
+        held.folded = ticket;
+        let read = match found.said {
+            Ok(_) if found.missing && held.taken => Err(
+                "isn't there, so what it said last stands; write it empty to lift its taints"
+                    .to_owned(),
+            ),
+            said => said,
         };
-        let missing = missing && read.is_ok();
         let unread = match &read {
+            Err(why) if found.missing && held.taken => Some(why.clone()),
             Err(why) if held.taken => {
                 Some(format!("can't be read, so what it said last stands: {why}"))
             }
@@ -207,9 +251,9 @@ impl Taints {
                 "can't be read, so no work goes to another machine, and none is made, \
                  till it can: {why}"
             )),
-            Ok(_) if missing => Some(
-                "isn't there, so what it gave lifts once a second read finds it gone".to_owned(),
-            ),
+            Ok(_) if found.missing => {
+                Some("isn't there, so it is read as saying nothing".to_owned())
+            }
             Ok(_) => None,
         };
         if held.unread != unread {
@@ -228,12 +272,7 @@ impl Taints {
                 held.taken = true;
             }
             Err(why) if !held.taken => {
-                let unread = Taint {
-                    key: UNREAD.to_owned(),
-                    effect: Effect::Never,
-                    why: format!("the taints file can't be read: {why}"),
-                };
-                held.last = Tainted::from([(EVERY_MACHINE.to_owned(), vec![unread])]);
+                held.last = unread_hold(&format!("can't be read: {why}"));
             }
             Err(_) => {}
         }
@@ -245,6 +284,36 @@ impl Taints {
         // before the read that panicked, so carrying on with it is sound.
         self.held.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// What one read of `file` finds. A link pointing nowhere is no file
+/// taken away, so it is read, and refused as one that can't be; a file
+/// not there reads as saying nothing only in a kept folder.
+fn found(file: &Path) -> Found {
+    let missing = matches!(
+        std::fs::symlink_metadata(file),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound
+    );
+    let said = if missing {
+        kept_folder(file).map(|()| String::new())
+    } else {
+        crate::link::discovery::read(file)
+    };
+    Found {
+        missing: missing && said.is_ok(),
+        said,
+    }
+}
+
+/// The hold kept on every machine while no read of the taints file has
+/// been taken, saying `why`.
+fn unread_hold(why: &str) -> Tainted {
+    let unread = Taint {
+        key: UNREAD.to_owned(),
+        effect: Effect::Never,
+        why: format!("the taints file {why}"),
+    };
+    Tainted::from([(EVERY_MACHINE.to_owned(), vec![unread])])
 }
 
 #[cfg(test)]
