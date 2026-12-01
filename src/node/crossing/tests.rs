@@ -183,6 +183,7 @@ async fn heard(socket: &Path) -> tokio::task::JoinHandle<Message> {
         let answered = watch.ask(&Request::Watch {
             groups: Some(Pattern::new("peer.*").expect("a valid pattern")),
             recent: 0,
+            after: None,
         });
         assert_eq!(answered.expect("the node answers"), Ok(Response::Watching));
         let _ = watching.send(());

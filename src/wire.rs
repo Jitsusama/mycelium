@@ -307,6 +307,11 @@ pub enum Request {
         /// not given.
         #[serde(default)]
         recent: usize,
+        /// The message a client read last, so the first state holds every
+        /// later one to the groups heard in place of the latest `recent`;
+        /// none when not given.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<String>,
     },
 }
 
@@ -796,6 +801,14 @@ pub enum Event {
         /// Oldest first.
         messages: Vec<Message>,
     },
+    /// The message a watch asked to pick up after is one the node doesn't
+    /// hold, as once it is older than every message kept, so the first
+    /// state holds the latest instead. Only a watch that named one hears
+    /// it, just before its first `MessagesChanged`.
+    NotHeld {
+        /// The message's id, as the watch named it.
+        id: String,
+    },
     /// A message went to a group the watch hears.
     Message {
         /// The message, boxed so each event a watcher's backlog holds is
@@ -813,6 +826,7 @@ mod tests {
         let sessions_only = Request::Watch {
             groups: None,
             recent: 0,
+            after: None,
         };
         for said in [
             r#"{"Watch":{}}"#,

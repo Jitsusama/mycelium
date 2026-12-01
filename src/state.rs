@@ -157,6 +157,16 @@ impl State {
         found
     }
 
+    /// Every message to the groups `groups` hears kept after the message
+    /// `id`, oldest first, or none while `id` isn't held, as once it is
+    /// older than every message kept. A message to a group not heard still
+    /// marks where to pick up.
+    #[must_use]
+    pub fn since(&self, groups: &Pattern, id: &str) -> Option<Vec<Message>> {
+        let _ = (groups, id);
+        None
+    }
+
     /// The latest `each` messages of every group, oldest first: what each
     /// conversation was saying lately, however quiet the others are. A
     /// message to several groups is among them while it is among the
@@ -298,6 +308,38 @@ mod tests {
             "a repeat is dropped"
         );
         assert_eq!(state.recent(&Pattern::everything(), 10).len(), 1);
+    }
+
+    #[test]
+    fn messages_since_one_are_the_later_ones_the_groups_hear() {
+        let mut state = State::default();
+        state.add_messages(vec![
+            message("a", AT[1], "quest.x"),
+            message("b", AT[2], "quest.x"),
+            message("c", AT[3], "peer.y"),
+            message("d", AT[4], "quest.x"),
+        ]);
+        let quests = Pattern::new("quest.*").expect("a valid pattern");
+        let since = |id: &str| {
+            state.since(&quests, id).map(|found| {
+                found
+                    .into_iter()
+                    .map(|message| message.id)
+                    .collect::<Vec<_>>()
+            })
+        };
+        assert_eq!(
+            since("a"),
+            Some(vec!["b".to_owned(), "d".to_owned()]),
+            "the later messages to the groups heard, oldest first"
+        );
+        assert_eq!(
+            since("c"),
+            Some(vec!["d".to_owned()]),
+            "a message to a group not heard still marks where to pick up"
+        );
+        assert_eq!(since("d"), Some(Vec::new()), "nothing is after the latest");
+        assert_eq!(since("z"), None, "a message not held marks nowhere");
     }
 
     #[test]

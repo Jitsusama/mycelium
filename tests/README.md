@@ -101,6 +101,9 @@ The rest of the tests sit beside the code they prove, in `src/`.
   JSON lines with `-o json` or `--json`
 - `unread.rs`: a command's failure said to a pipe nobody reads any more
   ending as a failure, not a panic
+- `watch.rs`: a watch the node closes ending failed and saying so, and
+  one asked to pick up after a message asking the node for it and saying
+  when the node holds no such message
 - `woven.rs`: ten thousand cells' ties, about eight a cell, woven into
   networks within 5 s at their fastest and within forty times a
   thousand cells' time, each network two cells or more and holding at

@@ -13198,7 +13198,7 @@ async fn serve<S: Store>(stream: UnixStream, mut shared: Shared<S>) {
             hand_on_lend(&shared, lend, lines, writing).await;
             return;
         }
-        if let Ok(Request::Watch { groups, recent }) = request {
+        if let Ok(Request::Watch { groups, recent, .. }) = request {
             keep_watching(&shared, groups.as_ref(), recent, lines, writing).await;
             return;
         }
@@ -30774,6 +30774,7 @@ esac
             let watching = watch.ask(&Request::Watch {
                 groups: Some(Pattern::new("peer.*").expect("a valid pattern")),
                 recent: 10,
+                after: None,
             });
             assert_eq!(watching.expect("the node answers"), Ok(Response::Watching));
             let Some(Event::SessionsChanged { sessions }) =
@@ -30833,6 +30834,93 @@ esac
             !dir.path().join("mycelium").join("work.sock").exists(),
             "the socket is taken down"
         );
+    }
+
+    /// The messages the first state of a watch of `peer.*` at `socket`
+    /// holds, asked for the latest `recent` or those `after` a message,
+    /// and what came between the sessions and them.
+    fn first_messages(
+        socket: &Path,
+        recent: usize,
+        after: Option<&str>,
+    ) -> (Vec<Event>, Vec<String>) {
+        let mut watch = Client::connect(socket).expect("the watch connects");
+        let watching = watch.ask(&Request::Watch {
+            groups: Some(Pattern::new("peer.*").expect("a valid pattern")),
+            recent,
+            after: after.map(str::to_owned),
+        });
+        assert_eq!(watching.expect("the node answers"), Ok(Response::Watching));
+        let mut between = Vec::new();
+        loop {
+            match watch.next_event().expect("the state comes") {
+                Some(Event::SessionsChanged { .. }) => {}
+                Some(Event::MessagesChanged { messages }) => {
+                    let ids = messages.into_iter().map(|message| message.id).collect();
+                    return (between, ids);
+                }
+                Some(event) => between.push(event),
+                None => panic!("the node ended the watch before its first messages"),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_watch_after_a_message_starts_with_every_later_one_or_says_it_isnt_held() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let socket = dir.path().join("mycelium").join("work.sock");
+        let store = Memory::default();
+        let given = bare(dir.path().join("steer"), None);
+        let (stop, node) = alone_with(&store, &socket, given);
+        let asked = tokio::task::spawn_blocking(move || {
+            let mut sender = Client::connect(&socket).expect("the sender connects");
+            for text in ["one", "two", "three"] {
+                let draft = Draft {
+                    from: "joel".to_owned(),
+                    groups: vec![Group::new("peer.4uhc5q").expect("a valid group")],
+                    intent: None,
+                    text: text.to_owned(),
+                    re: None,
+                    realm: None,
+                    proposes: false,
+                };
+                let sent = sender.ask(&Request::Send(draft)).expect("the node answers");
+                assert!(matches!(sent, Ok(Response::Sent(_))), "the node sends it");
+            }
+            // The order the node keeps them in, since two sent within a
+            // millisecond are ordered by id.
+            let held = sender.ask(&Request::Messages {
+                groups: Pattern::new("peer.*").expect("a valid pattern"),
+                limit: 10,
+            });
+            let Ok(Response::Messages(held)) = held.expect("the node answers") else {
+                panic!("the node says its messages");
+            };
+            let sent: Vec<String> = held.into_iter().map(|message| message.id).collect();
+            assert_eq!(sent.len(), 3, "every message sent is held");
+            assert_eq!(
+                first_messages(&socket, 1, Some(&sent[0])),
+                (Vec::new(), sent[1..].to_vec()),
+                "every message after the one named comes, however few `recent` asks"
+            );
+            assert_eq!(
+                first_messages(&socket, 1, Some("m-long-gone")),
+                (
+                    vec![Event::NotHeld {
+                        id: "m-long-gone".to_owned()
+                    }],
+                    sent[2..].to_vec()
+                ),
+                "a message not held is said to be, and the latest come instead"
+            );
+        });
+        tokio::time::timeout(PATIENCE, asked)
+            .await
+            .expect("the node answers in time")
+            .expect("the client's checks pass");
+        drop(stop);
+        let stopped = node.await.expect("the node runs to its end");
+        assert!(stopped.is_ok(), "the node stops cleanly: {stopped:?}");
     }
 
     #[tokio::test]

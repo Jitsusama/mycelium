@@ -2689,6 +2689,7 @@ fn watch(socket: &Path, groups: Pattern, recent: usize) -> io::Result<()> {
     print_line(&client.ask(&Request::Watch {
         groups: Some(groups),
         recent,
+        after: None,
     })?)?;
     while let Some(event) = client.next_event()? {
         print_line(&event)?;
