@@ -696,7 +696,9 @@ enum Action {
         recent: usize,
         /// Every message after this one, by id, comes first instead,
         /// as a reader picking up where it stopped asks; where the node
-        /// holds no such message, it says so and the latest come.
+        /// holds no such message, it says so and the latest come. A
+        /// reader keeps its own mark, the last message id it read, since
+        /// a watch that never connected names none.
         #[arg(long, value_name = "MESSAGE")]
         after: Option<String>,
     },
@@ -2707,11 +2709,15 @@ fn watch(socket: &Path, groups: Pattern, recent: usize, after: Option<String>) -
         after: after.clone(),
     })?)?;
     let mut unsaid = after;
-    // The last message printed, which a reader the node lets go passes to
-    // --after to pick up where it stopped.
+    // The last message printed, or the mark a pick-up began after, which
+    // a reader the node lets go passes to --after to pick up where it
+    // stopped. Escaped, as an id comes from whoever sent the message.
     let mut last: Option<String> = None;
     let closed = |last: Option<&str>| match last {
-        Some(id) => format!("the node closed the watch; pick up with --after {id}"),
+        Some(id) => format!(
+            "the node closed the watch; pick up with --after {}",
+            id.escape_debug()
+        ),
         None => "the node closed the watch".to_owned(),
     };
     loop {
@@ -2749,6 +2755,8 @@ fn watch(socket: &Path, groups: Pattern, recent: usize, after: Option<String>) -
                 more_than: Some(most),
             } => {
                 unsaid = None;
+                // Escaped, as the node says back what it was asked.
+                let id = id.escape_debug();
                 tell!(
                     "mycelium: more than {most} came after {id}, so the latest {recent} \
                      come instead"
@@ -2756,13 +2764,17 @@ fn watch(socket: &Path, groups: Pattern, recent: usize, after: Option<String>) -
             }
             Event::NotHeld { id, .. } => {
                 unsaid = None;
+                let id = id.escape_debug();
                 tell!(
                     "mycelium: the node holds no message {id}, so the latest {recent} come instead"
                 );
             }
             Event::PickedUp { after, stored } => {
                 unsaid = None;
+                // Its mark stands until a message is printed after it.
+                last = Some(after.clone());
                 if *stored {
+                    let after = after.escape_debug();
                     tell!(
                         "mycelium: the node started after {after}, so one caught up late before \
                          it started may not come"
@@ -2771,6 +2783,7 @@ fn watch(socket: &Path, groups: Pattern, recent: usize, after: Option<String>) -
             }
             Event::MessagesChanged { .. } => {
                 if let Some(id) = unsaid.take() {
+                    let id = id.escape_debug();
                     tell!(
                         "mycelium: the node can't pick up after {id}, so the latest {recent} \
                          come instead: it is older than --after"

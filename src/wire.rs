@@ -798,7 +798,8 @@ pub enum Event {
     },
     /// The latest messages, replacing what the client held.
     MessagesChanged {
-        /// Oldest first.
+        /// Oldest sent first, but after [`Event::PickedUp`], in the order
+        /// the node heard them, so the last is where to pick up after.
         messages: Vec<Message>,
     },
     /// The message a watch asked to pick up after is one the node doesn't

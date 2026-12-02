@@ -358,6 +358,9 @@ async fn take_clients<S: Store>(
 ) -> io::Result<()> {
     if let Some(reading) = unread {
         read_ended(&reading.await);
+        // However it ended, so a read failed before it kept any is never
+        // followed by one heard before the messages heard live.
+        shared.lock().state.store_read();
     }
     loop {
         let failed = tokio::select! {
@@ -5202,15 +5205,18 @@ impl<S: Store> Shared<S> {
         ids.sort_by_cached_key(|id| (store::folders::sent_at(id), id.clone()));
         // The newest the node keeps, held or not: an older one would be
         // let go as soon as read, so a rescan with every kept message
-        // held opens none. A message older than all those, waiting to
-        // cross to another realm, isn't read again after a restart.
+        // held opens none. One let go lately is never read again, as
+        // messages are let go in the order heard, which may leave one of
+        // the newest sent let go. A message older than all those,
+        // waiting to cross to another realm, isn't read again after a
+        // restart.
         let newest = ids.split_off(ids.len().saturating_sub(crate::state::KEPT_MESSAGES));
         let unread: Vec<String> = {
             let refused = self.refused_ids();
             let inner = self.lock();
             newest
                 .into_iter()
-                .filter(|id| !inner.state.holds_message(id) && !refused.contains(id))
+                .filter(|id| !inner.state.knows_message(id) && !refused.contains(id))
                 .collect()
         };
         let (waiting, messages): (Vec<Message>, Vec<Message>) = unread

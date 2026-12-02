@@ -55,9 +55,15 @@ pub struct State {
     by_heard: BTreeMap<i64, Arc<Message>>,
     /// The next message heard's place.
     heard: i64,
-    /// Whether the node has read its store, so a later read is heard as
-    /// it comes.
+    /// Whether the node's read of its store at start has ended, so a
+    /// later read is heard as it comes.
     read_store: bool,
+    /// The ids of the latest [`KEPT_MESSAGES`] messages let go, oldest
+    /// first, and the same as a set. Let go in the order heard, one may
+    /// still be among the newest the store holds, which a rescan would
+    /// otherwise read again and send to every watch as new.
+    let_go: VecDeque<Arc<str>>,
+    let_go_ids: HashSet<Arc<str>>,
     /// What waits among the messages, kept as each comes.
     unanswered: Unanswered,
 }
@@ -133,7 +139,7 @@ impl State {
     /// order they were sent, however late one arrives, as one caught up
     /// over a link does.
     pub fn add_message(&mut self, message: Message) -> Option<Message> {
-        if self.message_ids.contains_key(&message.id) {
+        if self.knows_message(&message.id) {
             return None;
         }
         let place = self.heard;
@@ -162,6 +168,7 @@ impl State {
                 break;
             };
             self.message_ids.remove(&gone.id);
+            self.letting_go(&gone.id);
             let at = self
                 .messages
                 .partition_point(|held| sent_first(held, &gone));
@@ -170,6 +177,21 @@ impl State {
             }
         }
         message
+    }
+
+    /// Remembers that the message `id` was let go, forgetting the oldest
+    /// let go past [`KEPT_MESSAGES`] of them.
+    fn letting_go(&mut self, id: &str) {
+        let id: Arc<str> = Arc::from(id);
+        if !self.let_go_ids.insert(Arc::clone(&id)) {
+            return;
+        }
+        self.let_go.push_back(id);
+        while self.let_go.len() > KEPT_MESSAGES {
+            if let Some(old) = self.let_go.pop_front() {
+                self.let_go_ids.remove(&old);
+            }
+        }
     }
 
     /// The questions waiting and holds standing among the messages held,
@@ -185,9 +207,20 @@ impl State {
         self.message_ids.contains_key(id)
     }
 
+    /// Whether the message `id` is held, or was let go lately, so is
+    /// never kept again: a watch has had it already.
+    #[must_use]
+    pub fn knows_message(&self, id: &str) -> bool {
+        self.message_ids.contains_key(id) || self.let_go_ids.contains(id)
+    }
+
     /// Says the node's read of its store at start has ended, however it
-    /// ended.
-    pub fn store_read(&mut self) {}
+    /// ended, so a read after it is heard as it comes, never before what
+    /// was heard live: a start's read that failed before keeping any
+    /// would otherwise leave the next read to be placed first.
+    pub fn store_read(&mut self) {
+        self.read_store = true;
+    }
 
     /// Keeps many messages at once, as when a node reads its store,
     /// returning those that are new, in the order sent. The first read is
@@ -199,9 +232,7 @@ impl State {
         let mut seen = HashSet::new();
         let mut messages: Vec<Message> = messages
             .into_iter()
-            .filter(|message| {
-                !self.message_ids.contains_key(&message.id) && seen.insert(message.id.clone())
-            })
+            .filter(|message| !self.knows_message(&message.id) && seen.insert(message.id.clone()))
             .map(|message| in_one_form(message, heard))
             .collect();
         messages.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.id.cmp(&b.id)));
