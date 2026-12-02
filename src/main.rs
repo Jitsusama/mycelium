@@ -2734,14 +2734,28 @@ fn receipt(socket: &Path, ask: &str, follow: bool, json: bool) -> io::Result<()>
     let zone = jiff::tz::TimeZone::system();
     let mut kept: Vec<mycelium::record::Message> = Vec::new();
     let mut shown = BTreeSet::new();
+    let mut picked_up = false;
     while let Some(event) = client.next_event()? {
         match event {
             Event::NotHeld { id } => {
                 let why = format!(
-                    "the node holds no message {id}; name the ask by its whole id, \
-                     as `mycelium messages` prints it"
+                    "the node can't pick up after {id}: it holds no such message, \
+                     or more came after it than it sends at once; name the ask by its \
+                     whole id, as `mycelium messages` prints it"
                 );
                 return Err(io::Error::new(io::ErrorKind::NotFound, why));
+            }
+            Event::PickedUp { .. } => {
+                picked_up = true;
+                continue;
+            }
+            // A node that read `after` says PickedUp or NotHeld first; one
+            // too old to says neither and gives the latest messages, which
+            // would read as nothing answered.
+            Event::MessagesChanged { .. } if !picked_up => {
+                let why = "the node is too old to pick up after an ask; \
+                           restart it on this mycelium to read a receipt";
+                return Err(io::Error::new(io::ErrorKind::Unsupported, why));
             }
             Event::MessagesChanged { messages } => kept = messages,
             Event::Message { message } => kept.push(*message),

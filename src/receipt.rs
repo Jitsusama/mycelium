@@ -75,14 +75,22 @@ const LINGERS: jiff::SignedDuration = jiff::SignedDuration::from_secs(600);
 /// What a followed receipt keeps of `messages`: the thread, and what may
 /// yet join it, any message answering something, sent no more than
 /// [`LINGERS`] before the newest, since a heard or a plain reply can
-/// cross a link ahead of the answer it names.
+/// cross a link ahead of the answer it names. No date is taken past
+/// `now`, the reader's clock, so a sender's clock running fast never lets
+/// what may yet join the thread go.
 #[must_use]
-pub fn kept(ask: &str, messages: Vec<Message>, _now: jiff::Timestamp) -> Vec<Message> {
+pub fn kept(ask: &str, messages: Vec<Message>, now: jiff::Timestamp) -> Vec<Message> {
     let threaded: Vec<String> = thread(ask, &messages)
         .iter()
         .map(|message| message.id.clone())
         .collect();
-    let sent = |message: &Message| message.at.parse::<jiff::Timestamp>().ok();
+    let sent = |message: &Message| {
+        message
+            .at
+            .parse::<jiff::Timestamp>()
+            .ok()
+            .map(|at| at.min(now))
+    };
     let newest = messages.iter().filter_map(sent).max();
     let lingers = |message: &Message| {
         message.re.is_some()
