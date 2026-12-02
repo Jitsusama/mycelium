@@ -2586,7 +2586,8 @@ fn in_tree(socket: &Path, realm: &str, asked: Tree) -> io::Result<ExitCode> {
         Tree::Attach(id) => attach(&held, &id),
         Tree::End(id, tree) => print_reply(socket, &Request::End { held: id, tree }),
         Tree::EndOwn => end_own(),
-        Tree::Again { id, command } => hold::name_next(&held, &id, &command)
+        Tree::Again { id, command } => may_hold(socket, &command)
+            .and_then(|()| hold::name_next(&held, &id, &command))
             .and_then(|woke| print_line(&serde_json::json!({"id": id, "woke": woke}))),
     }
     .map(|()| ExitCode::SUCCESS)
@@ -4354,15 +4355,17 @@ fn run_there(socket: &Path, asked: Running) -> io::Result<ExitCode> {
 }
 
 /// Asks the node at `socket` whether a hold of `command` may start, so a
-/// terminal moving a session into a hold never starts a second pi
-/// resuming one still live. A node that can't be reached, answers
-/// nothing within [`MAY_HOLD_WITHIN`], or is too old to know the ask,
-/// lets it start, saying so, as a holder's wait for its turn does, and
-/// so does a command resuming a session it doesn't name, as
-/// `pi --continue`, which nothing can judge; one naming a session its
-/// shell works out is judged by the rest it names, saying so. An answer
-/// that can't be read, or isn't the ask's, refuses it. The node holds
-/// nothing once it answers, so a start of the same session, here or elsewhere, between
+/// terminal moving a session into a hold, or pointing a hold at one,
+/// never starts a second pi resuming one still live. A node that can't
+/// be reached, hangs up, or is too old to know the ask, lets it start,
+/// saying so, as a holder's wait for its turn does, and so does a
+/// command resuming a session it doesn't name, as `pi --continue`, or in
+/// words it can't read, which nothing can judge; one naming a session
+/// its shell works out is judged by the rest it names, saying so once
+/// the node lets it. A node answering nothing within
+/// [`MAY_HOLD_WITHIN`], as one still judging, or an answer that can't be
+/// read or isn't the ask's, refuses it. The node holds nothing once it
+/// answers, so a start of the same session, here or elsewhere, between
 /// its answer and this holder's start isn't caught.
 fn may_hold(socket: &Path, command: &[String]) -> io::Result<()> {
     if hold::turn::sessions_named(command).is_empty() {
@@ -4371,11 +4374,13 @@ fn may_hold(socket: &Path, command: &[String]) -> io::Result<()> {
                 "mycelium: the hold resumes a session it doesn't name, so this one starts \
                  unjudged"
             );
+        } else if hold::turn::may_resume_unread(command) {
+            tell!(
+                "mycelium: the hold may resume a session in words it can't read, so this one \
+                 starts unjudged"
+            );
         }
         return Ok(());
-    }
-    if hold::turn::names_by_shell(command) {
-        tell!("mycelium: the hold names a session its shell works out, so it starts unjudged");
     }
     let asked = Client::connect_within(socket, MAY_HOLD_WITHIN).and_then(|mut client| {
         client.ask(&Request::MayHold {
@@ -4386,7 +4391,16 @@ fn may_hold(socket: &Path, command: &[String]) -> io::Result<()> {
     // knows it but misread its words refuses, as any refusal does.
     let old = |why: &str| why.starts_with("not a request") && why.contains("variant `MayHold`");
     match asked {
-        Ok(Ok(Response::MayHold)) => Ok(()),
+        // Said only once the node lets the rest go, since it may refuse.
+        Ok(Ok(Response::MayHold)) => {
+            if hold::turn::names_by_shell(command) {
+                tell!(
+                    "mycelium: the hold names a session its shell works out, so it starts \
+                     unjudged"
+                );
+            }
+            Ok(())
+        }
         Ok(Ok(other)) => Err(io::Error::other(format!(
             "the node won't hold it: it answered {other:?}, not whether it may"
         ))),
@@ -4394,6 +4408,10 @@ fn may_hold(socket: &Path, command: &[String]) -> io::Result<()> {
             tell!("mycelium: the node can't judge a hold's sessions, so this one starts unjudged");
             Ok(())
         }
+        Ok(Err(why)) if node::refused_while_judged(&why) => Err(io::Error::other(format!(
+            "the node won't hold it: {why}; another start or hold of it is being judged, so \
+             add the hold again in a minute"
+        ))),
         Ok(Err(why)) if node::refuses_for_its_session(&why) => Err(io::Error::other(format!(
             "the node won't hold it: {why}; once it has ended or been closed, add the hold \
              again"
@@ -4417,7 +4435,18 @@ fn unasked(error: &io::Error) -> io::Result<()> {
             "the node won't hold it: its answer can't be read: {error}"
         )));
     }
+    let late = matches!(
+        error.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+    );
     let error = why_unasked(error);
+    // A node still judging may yet find the session live, so it refuses,
+    // ending the wait as any refusal does.
+    if late {
+        return Err(io::Error::other(format!(
+            "the node won't hold it: {error}; add the hold again in a minute"
+        )));
+    }
     tell!(
         "mycelium: the node can't be asked of a hold's sessions ({error}), so this one starts \
          unjudged"
@@ -4439,7 +4468,7 @@ fn why_unasked(error: &io::Error) -> String {
 
 /// How long `holds add` waits on any one read or write of its ask:
 /// 15 s past the longest the node waits for a fresh judgement of its
-/// sessions, so a node stuck answering never blocks a move.
+/// sessions, so a node stuck answering never holds a terminal longer.
 const MAY_HOLD_WITHIN: std::time::Duration =
     std::time::Duration::from_secs(node::JUDGED_WITHIN.as_secs() + 15);
 

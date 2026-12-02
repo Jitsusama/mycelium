@@ -104,6 +104,21 @@ fn is_pi(word: &str) -> bool {
     Path::new(word).file_name().and_then(|name| name.to_str()) == Some("pi")
 }
 
+/// The words pi resumes a session by, which may stand within a word no
+/// shell's script is read from.
+const MAY_RESUME: [&str; 3] = ["--session", "--continue", "--resume"];
+
+/// Whether a word of `command` holds words pi resumes a session by, as
+/// `--session` or `--continue`, though neither [`sessions_named`] nor
+/// [`resumes_unnamed`] reads them: within one whole word, as a program
+/// not a shell takes its script, read as a person's words naming none.
+#[must_use]
+pub fn may_resume_unread(command: &[String]) -> bool {
+    command
+        .iter()
+        .any(|word| MAY_RESUME.iter().any(|flag| word.contains(flag)))
+}
+
 /// Whether a session `command` names is one its shell works out as it
 /// runs, as `--session "$S"` names one, so the words judged aren't the
 /// session it resumes.
@@ -194,14 +209,24 @@ const SHELLS: [&str; 6] = ["sh", "bash", "zsh", "dash", "ksh", "mksh"];
 /// What ends a word in a script outside quotes, besides a space.
 const BETWEEN_WORDS: &str = ";&|()<>";
 
+/// The options a shell takes a value after, as `-o pipefail` does.
+const TAKES_VALUE: [&str; 4] = ["-o", "+o", "-O", "+O"];
+
 /// Whether the word `at` in `command` is a script a shell runs: the one
 /// after its `-c`, alone or among other flags as `-lc` and `-lic` are,
-/// where the program those flags follow is a shell. Another program's
+/// or after a `--` ending them, where the program those flags follow,
+/// past its options and their values, is a shell. Another program's
 /// `-c`, as pi's own, takes no script, so its next word stays whole.
 fn is_script(command: &[String], at: usize) -> bool {
-    let Some(before) = at.checked_sub(1) else {
+    let Some(mut before) = at.checked_sub(1) else {
         return false;
     };
+    if command[before] == "--" {
+        let Some(flags) = before.checked_sub(1) else {
+            return false;
+        };
+        before = flags;
+    }
     let flags = &command[before];
     let short = flags
         .strip_prefix('-')
@@ -209,11 +234,16 @@ fn is_script(command: &[String], at: usize) -> bool {
     if !short || !flags.contains('c') {
         return false;
     }
-    command[..before]
-        .iter()
+    let options = &command[..before];
+    (0..options.len())
         .rev()
-        .find(|word| !word.starts_with('-'))
-        .and_then(|program| Path::new(program).file_name()?.to_str())
+        .find(|&at| {
+            !options[at].starts_with(['-', '+'])
+                && !at
+                    .checked_sub(1)
+                    .is_some_and(|option| TAKES_VALUE.contains(&options[option].as_str()))
+        })
+        .and_then(|program| Path::new(&options[program]).file_name()?.to_str())
         .is_some_and(|name| SHELLS.contains(&name))
 }
 

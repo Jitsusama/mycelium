@@ -203,6 +203,15 @@ pub fn refuses_for_its_session(why: &str) -> bool {
     why.contains(NOT_REOPENED) || why.contains(BEING_REOPENED)
 }
 
+/// Whether `why`, a machine's refusal of a start or a hold, refuses it
+/// only while another start, carry or hold of a session it names is
+/// judged there, which lets it go within a minute, rather than until
+/// that session ends, as [`refuses_for_its_session`]'s others do.
+#[must_use]
+pub fn refused_while_judged(why: &str) -> bool {
+    why.contains(BEING_REOPENED)
+}
+
 /// How a relayed start taken as an agent's is told it was refused
 /// ([`relay_refused`]): after the machine where no person works, or after
 /// it and up to how it was judged where one does, the refusal following.
@@ -11052,8 +11061,9 @@ impl<S: Store> Shared<S> {
             return Ok(Response::MayHold);
         }
         let begins = hold::turn::words_named(command);
-        // Let go as the guard drops, however the ask ends: answered,
-        // failed, or its future dropped as its asker hangs up.
+        // Let go as the guard drops, answered or failed. The node judges
+        // on though its asker hangs up, so one given up on holds its
+        // sessions until judged, about a minute at most.
         let mut held = Reopenings {
             node: self,
             holds: self.hold_reopenings(&sessions, None, &begins)?,
