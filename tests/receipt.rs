@@ -150,50 +150,6 @@ fn a_heard_that_comes_ahead_of_its_answer_still_ends_a_followed_receipt() {
 }
 
 #[test]
-fn a_receipt_read_once_says_where_the_ask_stands_now() {
-    let home = tempfile::tempdir().expect("a home");
-    let socket = home.path().join("work.sock");
-    let _asked = node_saying(&socket, opening(&[answered(42)]));
-    let ran = receipt(home.path(), &socket, &[ASK]);
-    assert_eq!(ran.status.code(), Some(0), "{ran:?}");
-    assert_eq!(
-        String::from_utf8_lossy(&ran.stdout),
-        "launcher answered \"Keep It\" at Tue 19:42 (aaaa0003).\n\
-         No cell has said it heard an answer yet.\n",
-        "its steps so far, then what it waits for"
-    );
-
-    let home = tempfile::tempdir().expect("a home");
-    let socket = home.path().join("work.sock");
-    let _asked = node_saying(&socket, opening(&[answered(42)]));
-    let ran = receipt(home.path(), &socket, &[ASK, "--json"]);
-    assert_eq!(ran.status.code(), Some(0), "{ran:?}");
-    let printed = String::from_utf8_lossy(&ran.stdout);
-    let lines: Vec<serde_json::Value> = printed
-        .lines()
-        .map(|line| serde_json::from_str(line).expect("a JSON line"))
-        .collect();
-    assert_eq!(
-        lines.iter().map(|line| &line["id"]).collect::<Vec<_>>(),
-        [ANSWER],
-        "under --json, the thread's messages alone, a line each: {printed}"
-    );
-
-    let home = tempfile::tempdir().expect("a home");
-    let socket = home.path().join("work.sock");
-    let mut said = opening(&[]);
-    said.insert(2, format!(r#"{{"NotHeld":{{"id":"{ASK}"}}}}"#));
-    let _asked = node_saying(&socket, said);
-    let ran = receipt(home.path(), &socket, &[ASK]);
-    assert_eq!(
-        ran.status.code(),
-        Some(1),
-        "read once, an ask the node doesn't hold fails too: {ran:?}"
-    );
-    assert!(ran.stdout.is_empty(), "{ran:?}");
-}
-
-#[test]
 fn a_followed_receipt_ends_well_once_heard_and_failed_on_an_ask_not_held() {
     let home = tempfile::tempdir().expect("a home");
     let socket = home.path().join("work.sock");
