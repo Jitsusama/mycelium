@@ -2582,11 +2582,12 @@ fn in_tree(socket: &Path, realm: &str, asked: Tree) -> io::Result<ExitCode> {
             folder,
             detached,
             command,
-        } => hold(realm, folder, detached, &command),
+        } => may_hold(socket, &command).and_then(|()| hold(realm, folder, detached, &command)),
         Tree::Attach(id) => attach(&held, &id),
         Tree::End(id, tree) => print_reply(socket, &Request::End { held: id, tree }),
         Tree::EndOwn => end_own(),
-        Tree::Again { id, command } => hold::name_next(&held, &id, &command)
+        Tree::Again { id, command } => may_hold(socket, &command)
+            .and_then(|()| hold::name_next(&held, &id, &command))
             .and_then(|woke| print_line(&serde_json::json!({"id": id, "woke": woke}))),
     }
     .map(|()| ExitCode::SUCCESS)
@@ -4353,6 +4354,124 @@ fn run_there(socket: &Path, asked: Running) -> io::Result<ExitCode> {
     }
 }
 
+/// Asks the node at `socket` whether a hold of `command` may start, so a
+/// terminal moving a session into a hold, or pointing a hold at one,
+/// never starts a second pi resuming one still live. A node that can't
+/// be reached, hangs up, or is too old to know the ask, lets it start,
+/// saying so, as a holder's wait for its turn does, and so does a
+/// command resuming a session it doesn't name, as `pi --continue`, or in
+/// words it can't read, which nothing can judge; one naming a session
+/// its shell works out is judged by the rest it names, saying so once
+/// the node lets it. A node answering nothing within
+/// [`MAY_HOLD_WITHIN`], as one still judging, or an answer that can't be
+/// read or isn't the ask's, refuses it. The node holds nothing once it
+/// answers, so a start of the same session, here or elsewhere, between
+/// its answer and this holder's start isn't caught.
+fn may_hold(socket: &Path, command: &[String]) -> io::Result<()> {
+    if hold::turn::sessions_named(command).is_empty() {
+        if hold::turn::resumes_unnamed(command) {
+            tell!(
+                "mycelium: the hold resumes a session it doesn't name, so this one starts \
+                 unjudged"
+            );
+        } else if hold::turn::may_resume_unread(command) {
+            tell!(
+                "mycelium: the hold may resume a session in words it can't read, so this one \
+                 starts unjudged"
+            );
+        }
+        return Ok(());
+    }
+    let asked = Client::connect_within(socket, MAY_HOLD_WITHIN).and_then(|mut client| {
+        client.ask(&Request::MayHold {
+            command: command.to_vec(),
+        })
+    });
+    // Only a node that doesn't know the ask lets it go unjudged: one that
+    // knows it but misread its words refuses, as any refusal does.
+    let old = |why: &str| why.starts_with("not a request") && why.contains("variant `MayHold`");
+    match asked {
+        // Said only once the node lets the rest go, since it may refuse.
+        Ok(Ok(Response::MayHold)) => {
+            if hold::turn::names_by_shell(command) {
+                tell!(
+                    "mycelium: the hold names a session its shell works out, so it starts \
+                     unjudged"
+                );
+            }
+            Ok(())
+        }
+        Ok(Ok(other)) => Err(io::Error::other(format!(
+            "the node won't hold it: it answered {other:?}, not whether it may"
+        ))),
+        Ok(Err(why)) if old(&why) => {
+            tell!("mycelium: the node can't judge a hold's sessions, so this one starts unjudged");
+            Ok(())
+        }
+        Ok(Err(why)) if node::refused_while_judged(&why) => Err(io::Error::other(format!(
+            "the node won't hold it: {why}; another start or hold of it is being judged, so \
+             add the hold again in a minute"
+        ))),
+        Ok(Err(why)) if node::refuses_for_its_session(&why) => Err(io::Error::other(format!(
+            "the node won't hold it: {why}; once it has ended or been closed, add the hold \
+             again"
+        ))),
+        Ok(Err(why)) => Err(io::Error::other(format!("the node won't hold it: {why}"))),
+        Err(error) => unasked(&error),
+    }
+}
+
+/// Whether a hold may start where asking the node of it failed with
+/// `error`, saying so where it may.
+fn unasked(error: &io::Error) -> io::Result<()> {
+    // A reply that came but won't read, as JSON or as text, is a node
+    // that knows the ask and was misread, refused as any misreading is. A
+    // node that hung up gave none, so can't judge.
+    if matches!(
+        error.kind(),
+        io::ErrorKind::Other | io::ErrorKind::InvalidData
+    ) {
+        return Err(io::Error::other(format!(
+            "the node won't hold it: its answer can't be read: {error}"
+        )));
+    }
+    let late = matches!(
+        error.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+    );
+    let error = why_unasked(error);
+    // A node still judging may yet find the session live, so it refuses,
+    // ending the wait as any refusal does.
+    if late {
+        return Err(io::Error::other(format!(
+            "the node won't hold it: {error}; add the hold again in a minute"
+        )));
+    }
+    tell!(
+        "mycelium: the node can't be asked of a hold's sessions ({error}), so this one starts \
+         unjudged"
+    );
+    Ok(())
+}
+
+/// Why the node couldn't be asked of a hold, as `error` says, in words
+/// a person reads.
+fn why_unasked(error: &io::Error) -> String {
+    match error.kind() {
+        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => format!(
+            "it gave no answer within {} s, and may still be judging",
+            MAY_HOLD_WITHIN.as_secs()
+        ),
+        _ => error.to_string(),
+    }
+}
+
+/// How long `holds add` waits on any one read or write of its ask:
+/// 15 s past the longest the node waits for a fresh judgement of its
+/// sessions, so a node stuck answering never holds a terminal longer.
+const MAY_HOLD_WITHIN: std::time::Duration =
+    std::time::Duration::from_secs(node::JUDGED_WITHIN.as_secs() + 15);
+
 /// Holds `command`, started in `folder` or this one, and joins it from
 /// this terminal unless `detached`, when it prints its id instead.
 fn hold(
@@ -4838,8 +4957,43 @@ mod tests {
         Action, Command, Exit, Failure, Group, HELP_WIDTH, SAID_MOST, SwarmAsked, Tree, asked_of,
         asked_wrongly_by, demand_given, held_through, in_place, is_asked_wrongly, journal_marked,
         kept_as_asked, kit, mistake, need, orchestrates, processes_here, reader_left, said_text,
-        swarm_asked, tree, width, within, write_line,
+        swarm_asked, tree, unasked, why_unasked, width, within, write_line,
     };
+
+    // Round council-20261202T125115712-000011: a node still judging past
+    // the wait let the hold start, though it may yet find the session
+    // live; only a node gone, or one that hung up, can't judge.
+    #[test]
+    fn a_node_answering_nothing_in_time_refuses_the_hold_where_one_gone_lets_it_start() {
+        for kind in [
+            io::ErrorKind::WouldBlock,
+            io::ErrorKind::TimedOut,
+            io::ErrorKind::Other,
+            io::ErrorKind::InvalidData,
+        ] {
+            assert!(unasked(&io::Error::from(kind)).is_err(), "{kind:?} refuses");
+        }
+        for kind in [
+            io::ErrorKind::NotFound,
+            io::ErrorKind::ConnectionRefused,
+            io::ErrorKind::UnexpectedEof,
+            io::ErrorKind::BrokenPipe,
+        ] {
+            assert!(unasked(&io::Error::from(kind)).is_ok(), "{kind:?} starts");
+        }
+    }
+
+    // Round council-20261202T074252358-000003: a node that gave no answer
+    // in time was said as "Resource temporarily unavailable".
+    #[test]
+    fn a_node_answering_nothing_in_time_is_said_to_have_given_no_answer() {
+        for kind in [io::ErrorKind::WouldBlock, io::ErrorKind::TimedOut] {
+            let said = why_unasked(&io::Error::from(kind));
+            assert!(said.contains("gave no answer within 75 s"), "{said}");
+        }
+        let gone = io::Error::new(io::ErrorKind::NotFound, "no node answers at x");
+        assert_eq!(why_unasked(&gone), "no node answers at x");
+    }
 
     #[test]
     fn a_via_marks_naming_no_via_is_asked_wrongly() {

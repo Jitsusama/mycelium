@@ -20,6 +20,10 @@ use crate::wire::Request;
 /// The words before the session a command resumes.
 const RESUMING: [&str; 2] = ["--session", "--session-id"];
 
+/// The words pi resumes a session by without naming it: its last, or
+/// one the person picks.
+const RESUMING_UNNAMED: [&str; 4] = ["--continue", "-c", "--resume", "-r"];
+
 /// The session `command` resumes, by id, wherever its words name one
 /// after `--session` or `--session-id`, whole or within the script a
 /// shell runs, as `sh -c "... exec pi --session <id>"` does. A word is
@@ -71,6 +75,56 @@ pub fn sessions_named(command: &[String]) -> Vec<String> {
         }
     }
     sessions
+}
+
+/// Whether `command` resumes a session without naming it, as pi's
+/// `--continue` or `--resume` does, whole or within a shell's script, so
+/// [`sessions_named`] finds nothing it could be judged by.
+#[must_use]
+pub fn resumes_unnamed(command: &[String]) -> bool {
+    unnamed_in(command)
+        || command.iter().enumerate().any(|(at, word)| {
+            is_script(command, at) && unnamed_in(&script_words(word, &command[at + 1..]))
+        })
+}
+
+/// Whether `words` hold a flag of [`RESUMING_UNNAMED`] after a word
+/// naming pi, as another program's `-c` or `-r` is its own, and not a
+/// shell's own `-c` before its script.
+fn unnamed_in(words: &[String]) -> bool {
+    words.iter().enumerate().any(|(at, word)| {
+        RESUMING_UNNAMED.contains(&word.as_str())
+            && !is_script(words, at + 1)
+            && words[..at].iter().any(|before| is_pi(before))
+    })
+}
+
+/// Whether `word` names pi's program, by its file name.
+fn is_pi(word: &str) -> bool {
+    Path::new(word).file_name().and_then(|name| name.to_str()) == Some("pi")
+}
+
+/// The words pi resumes a session by, which may stand within a word no
+/// shell's script is read from.
+const MAY_RESUME: [&str; 3] = ["--session", "--continue", "--resume"];
+
+/// Whether a word of `command` holds words pi resumes a session by, as
+/// `--session` or `--continue`, though neither [`sessions_named`] nor
+/// [`resumes_unnamed`] reads them: within one whole word, as a program
+/// not a shell takes its script, read as a person's words naming none.
+#[must_use]
+pub fn may_resume_unread(command: &[String]) -> bool {
+    command
+        .iter()
+        .any(|word| MAY_RESUME.iter().any(|flag| word.contains(flag)))
+}
+
+/// Whether a session `command` names is one its shell works out as it
+/// runs, as `--session "$S"` names one, so the words judged aren't the
+/// session it resumes.
+#[must_use]
+pub fn names_by_shell(command: &[String]) -> bool {
+    named(command).iter().any(|word| word.contains(['$', '`']))
 }
 
 /// Each word [`sessions_named`] finds, as `command` writes it, never the
@@ -155,14 +209,24 @@ const SHELLS: [&str; 6] = ["sh", "bash", "zsh", "dash", "ksh", "mksh"];
 /// What ends a word in a script outside quotes, besides a space.
 const BETWEEN_WORDS: &str = ";&|()<>";
 
+/// The options a shell takes a value after, as `-o pipefail` does.
+const TAKES_VALUE: [&str; 4] = ["-o", "+o", "-O", "+O"];
+
 /// Whether the word `at` in `command` is a script a shell runs: the one
 /// after its `-c`, alone or among other flags as `-lc` and `-lic` are,
-/// where the program those flags follow is a shell. Another program's
+/// or after a `--` ending them, where the program those flags follow,
+/// past its options and their values, is a shell. Another program's
 /// `-c`, as pi's own, takes no script, so its next word stays whole.
 fn is_script(command: &[String], at: usize) -> bool {
-    let Some(before) = at.checked_sub(1) else {
+    let Some(mut before) = at.checked_sub(1) else {
         return false;
     };
+    if command[before] == "--" {
+        let Some(flags) = before.checked_sub(1) else {
+            return false;
+        };
+        before = flags;
+    }
     let flags = &command[before];
     let short = flags
         .strip_prefix('-')
@@ -170,11 +234,16 @@ fn is_script(command: &[String], at: usize) -> bool {
     if !short || !flags.contains('c') {
         return false;
     }
-    command[..before]
-        .iter()
+    let options = &command[..before];
+    (0..options.len())
         .rev()
-        .find(|word| !word.starts_with('-'))
-        .and_then(|program| Path::new(program).file_name()?.to_str())
+        .find(|&at| {
+            !options[at].starts_with(['-', '+'])
+                && !at
+                    .checked_sub(1)
+                    .is_some_and(|option| TAKES_VALUE.contains(&options[option].as_str()))
+        })
+        .and_then(|program| Path::new(&options[program]).file_name()?.to_str())
         .is_some_and(|name| SHELLS.contains(&name))
 }
 
@@ -348,6 +417,81 @@ mod tests {
                 words(sessions),
                 "{command:?}"
             );
+        }
+    }
+
+    // Round council-20261202T074252358-000003: a resume naming no session,
+    // as `pi --continue`, skipped the ask without a word.
+    #[test]
+    fn a_command_resuming_a_session_it_doesnt_name_is_found() {
+        let cases: [(&[&str], bool); 12] = [
+            (&["pi", "--continue"], true),
+            // Round council-20261202T100852211-000009: another program's
+            // `-c` or `-r` is its own, resuming no session of pi's.
+            (&["grep", "-r", "x"], false),
+            (&["python3", "-c", "print()"], false),
+            (&["sh", "-c", "grep -c x f"], false),
+            (&["true", "--continue"], false),
+            (&["pi", "-c", "--model", "m"], true),
+            (&["pi", "--resume"], true),
+            (&["/nix/store/x-pi/bin/pi", "-r"], true),
+            (&["sh", "-c", "exec pi --continue"], true),
+            // A shell's own `-c` takes its script, resuming nothing.
+            (&["bash", "-c", "exec pi --session s-1"], false),
+            (&["pi", "--session", "s-1"], false),
+            (&["pi"], false),
+        ];
+        for (command, unnamed) in cases {
+            assert_eq!(resumes_unnamed(&words(command)), unnamed, "{command:?}");
+        }
+    }
+
+    // Round council-20261202T125115712-000011: a shell given an option's
+    // value before its `-c`, or `--` after it, ran a script read as one
+    // whole word, naming nothing, so it was held unjudged and unsaid.
+    #[test]
+    fn a_shells_script_after_its_options_is_read_as_its_script() {
+        let cases: [(&[&str], &[&str]); 5] = [
+            (
+                &["bash", "-o", "pipefail", "-c", "exec pi --session s-1"],
+                &["s-1"],
+            ),
+            (
+                &["bash", "-O", "extglob", "-c", "exec pi --session s-1"],
+                &["s-1"],
+            ),
+            (
+                &["zsh", "+o", "nomatch", "-lc", "exec pi --session s-1"],
+                &["s-1"],
+            ),
+            (&["sh", "-c", "--", "exec pi --session s-1"], &["s-1"]),
+            (
+                &["sh", "-c", "--", "exec pi --session \"$1\"", "sh", "s-2"],
+                &["s-2"],
+            ),
+        ];
+        for (command, sessions) in cases {
+            assert_eq!(
+                sessions_named(&words(command)),
+                words(sessions),
+                "{command:?}"
+            );
+        }
+    }
+
+    // Round council-20261202T100852211-000009: a script naming its session
+    // through a variable was judged by the variable's name.
+    #[test]
+    fn a_session_the_shell_works_out_is_found() {
+        let cases: [(&[&str], bool); 5] = [
+            (&["sh", "-c", "S=s-1; exec pi --session \"$S\""], true),
+            (&["sh", "-c", "exec pi --session=$S"], true),
+            (&["bash", "-c", "exec pi --session `cat id`"], true),
+            (&["sh", "-c", "exec pi --session s-1"], false),
+            (&["pi", "--session", "s-1"], false),
+        ];
+        for (command, worked_out) in cases {
+            assert_eq!(names_by_shell(&words(command)), worked_out, "{command:?}");
         }
     }
 

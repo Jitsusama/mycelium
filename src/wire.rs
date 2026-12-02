@@ -252,6 +252,15 @@ pub enum Request {
         /// The quest to free.
         quest: String,
     },
+    /// Whether a holder started here of `command` would bring back a
+    /// session something here brings back already, as a start of it
+    /// would be judged: still live, parked, held, carried away or waiting
+    /// for its turn. It is judged as asked and holds nothing, so a hold
+    /// started after the answer may still meet another started meanwhile.
+    MayHold {
+        /// The program the holder would run, its words as given.
+        command: Vec<String>,
+    },
     /// Counts the connection's own process present for as long as it keeps
     /// the connection open, so a session it owns is judged ended the moment
     /// the connection closes, as the kernel closes it however the process
@@ -746,6 +755,8 @@ pub enum Response {
     Present,
     /// The spawner said, registered for its session.
     Spawned,
+    /// Nothing here brings back a session the hold asked of would.
+    MayHold,
     /// Asks follow, one per line, each to be answered on a line back.
     Carrying,
     /// What was handed is lent from now on.

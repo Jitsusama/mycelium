@@ -2004,6 +2004,7 @@ reads one reply, `{"Ok": ...}` or `{"Err": "why"}`.
 | `{"Steer": {"address", "steer"}}` | `{"Steered": {"machine", "by", "carries_on", "carries_with"}}`, where it was put, who ordered a carry, whether the node carries it on, and whether with those it named |
 | `{"Orchestrates": {"heads", "quests"}}` | `"Orchestrated"`, recorded (A Carry an Orchestrator Orders) |
 | `{"Free": {"quest"}}` | `"Orchestrated"`, freed, from the person's own login |
+| `{"MayHold": {"command"}}` | `"MayHold"`, where nothing here brings back a session `command` resumes, or why one is; holds nothing (A Held Session) |
 | `{"Starts": {"act"}}` | `{"Starts": {"stopped", "newest"}}`, `stop`, `resume` or `list` from the person's own login |
 | `{"Rooms": {"act", "machine"}}` | `{"Rooms": {"rooms"}}`, after `add` or `remove` names `machine` a room or takes it out, or `list`, as the rooms below say |
 | `{"Update": {"machine"}}` | `{"Updated": ending}`, as its updater said it |
@@ -5789,6 +5790,34 @@ machine. `hold` is the same as `holds`, and the older spellings,
 work. The holder is its own process, in a session of its own, rather
 than the node's: restarting the node's service stops everything the node
 started, and a closing window hangs up on its own session only.
+
+A program resuming a session, as `pi --session <id>` does, is held only
+once the node says so: `holds add`, and `holds <id> again` before it
+points a hold at another program, ask `{"MayHold": {"command"}}`
+first, and the node judges it as a start relayed here would be, without
+needing the session to have ended here. One still live, parked, held,
+carried away or waiting for its turn is refused, with why, and nothing
+starts or changes, and only a refusal for such a session says to add
+the hold again once it has ended or been closed; one being reopened, as
+another start or hold of it is judged, says to add it again in a
+minute. A node that can't be reached, hangs up, or is too old to know
+the ask, lets the hold start, saying so. One answering nothing within
+75 seconds, as it may still be judging, refuses, as does one that knows
+the ask but can't read the words asked, or an answer that can't be
+read, as JSON or as text, or isn't `MayHold`. A program resuming no
+session starts without asking. One resuming a session it doesn't name,
+as pi's `--continue` or `--resume` does after a word naming `pi`, can't
+be judged, so its hold starts at once, saying so, as does one whose
+`--session`, `--continue` or `--resume` stands within a word no shell's
+script is read from. A shell's script is read past its options and
+their values, as `bash -o pipefail -c` and `sh -c --` give it. One
+naming a session its shell works out, as `--session "$S"` does, is
+judged by the words it names and, once the node lets it, says it starts
+unjudged. While it judges, the node holds the sessions named as a
+start's are held, so a start of one in those moments is refused as
+being reopened; it judges on though the asker hangs up. It holds
+nothing once it answers, so a start of the same session, here or
+elsewhere, between its answer and the holder's start isn't caught.
 
 `mycelium holds <id> end` asks the node `{"End": {"held"}}` to end a
 held session for good, on whichever machine holds it: here, or over the

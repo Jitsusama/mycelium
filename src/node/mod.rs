@@ -194,6 +194,24 @@ fn coming_back_here(asked: &str, machine: &str) -> String {
     format!("{shown} is coming back on {machine}, carried or waiting for its turn{NOT_REOPENED}")
 }
 
+/// Whether `why`, a machine's refusal of a start or a hold, refuses it
+/// for a session it names being live, held or coming back there, rather
+/// than for the machine's own reasons, so an asker can tell the person
+/// that it starts once that session has ended.
+#[must_use]
+pub fn refuses_for_its_session(why: &str) -> bool {
+    why.contains(NOT_REOPENED) || why.contains(BEING_REOPENED)
+}
+
+/// Whether `why`, a machine's refusal of a start or a hold, refuses it
+/// only while another start, carry or hold of a session it names is
+/// judged there, which lets it go within a minute, rather than until
+/// that session ends, as [`refuses_for_its_session`]'s others do.
+#[must_use]
+pub fn refused_while_judged(why: &str) -> bool {
+    why.contains(BEING_REOPENED)
+}
+
 /// How a relayed start taken as an agent's is told it was refused
 /// ([`relay_refused`]): after the machine where no person works, or after
 /// it and up to how it was judged where one does, the refusal following.
@@ -4148,10 +4166,10 @@ struct Judgements {
 }
 
 /// The longest an ask that weighs a reopening waits for a judgement of
-/// the sessions begun after it ([`Shared::judged_since_asked`]): the
+/// the sessions begun after it, as the node's `judged_since_asked` does: the
 /// presence folder waited on a contended disk for seconds on 29
 /// November, and one past this is refused rather than judged stale.
-const JUDGED_WITHIN: Duration = Duration::from_secs(60);
+pub const JUDGED_WITHIN: Duration = Duration::from_secs(60);
 
 /// A read running ([`Reads::begin`]), which ends where it panics too, so
 /// the next ask reads again.
@@ -6944,6 +6962,7 @@ impl<S: Store> Shared<S> {
                 Err("an orchestration read is answered by `orchestrating`".to_owned())
             }
             Request::Free { .. } => Err("freeing a quest is answered by `frees`".to_owned()),
+            Request::MayHold { .. } => Err("a hold's sessions are judged by `may_hold`".to_owned()),
             Request::Starts { .. } => Err("starts are answered by `starts_asked`".to_owned()),
             Request::Rooms { .. } => Err("rooms are answered by `rooms_asked`".to_owned()),
             Request::Spawned { .. } => Err("a spawner is answered by `spawned`".to_owned()),
@@ -11028,6 +11047,38 @@ impl<S: Store> Shared<S> {
         started
     }
 
+    /// Whether a holder of `command` a terminal starts here would bring
+    /// back a session something here brings back already, judged as a
+    /// start relayed here of it is ([`Self::relayed_over`]), but needing
+    /// no session to have ended here, since a session moved into a hold
+    /// may be one a pi host here closed a moment ago. It holds nothing
+    /// once answered, so a hold started after it may meet another
+    /// started meanwhile; it shuts out the person's own mistake, a second
+    /// pi resuming a session still live, rather than a race.
+    async fn may_hold(&self, command: &[String]) -> Reply {
+        let sessions = hold::turn::sessions_named(command);
+        if sessions.is_empty() {
+            return Ok(Response::MayHold);
+        }
+        let begins = hold::turn::words_named(command);
+        // Let go as the guard drops, answered or failed. The node judges
+        // on though its asker hangs up, so one given up on holds its
+        // sessions until judged, about a minute at most.
+        let mut held = Reopenings {
+            node: self,
+            holds: self.hold_reopenings(&sessions, None, &begins)?,
+        };
+        let judging = match self.judged_since_asked().await {
+            Ok(()) => self.reopenable(&sessions, &begins, false),
+            Err(why) => Err(why),
+        };
+        if let Ok(begun) = &judging {
+            held.holds.extend_from_slice(begun);
+        }
+        drop(held);
+        judging.map(|_| Response::MayHold)
+    }
+
     /// As [`Self::relayed_over`], over a link whose key proved nothing.
     #[cfg(test)]
     async fn relayed(&self, from: &str, asked: Start) -> Reply {
@@ -13242,6 +13293,7 @@ async fn answered<S: Store>(shared: &Shared<S>, request: Result<Request, String>
         }
         Ok(Request::Orchestrating) => shared.orchestrating().await.into(),
         Ok(Request::Free { quest }) => shared.frees(quest).await.into(),
+        Ok(Request::MayHold { command }) => shared.may_hold(&command).await.into(),
         Ok(Request::Starts { act }) => shared.starts_asked(act).await.into(),
         Ok(Request::Rooms { act, machine }) => shared.rooms_asked(act, machine).await.into(),
         Ok(Request::Spawned {
@@ -27983,6 +28035,70 @@ esac
         );
     }
 
+    // A hold a terminal starts, as `holds add -- pi --session <id>` does
+    // to move a pi host's session into a hold, is judged as a start of it
+    // would be, so no second pi resumes a session still live beside the
+    // first, and the ask holds nothing once answered.
+    #[tokio::test]
+    async fn a_hold_is_judged_by_the_sessions_its_program_resumes() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let socket = dir.path().join("skiff").join("work.sock");
+        let store = Memory::default();
+        let (_stop, _node, _client) =
+            orchestrated_in(&store, &socket, &orchestrations(), &[]).await;
+        store.start_here(
+            "s-live",
+            json!({"session": "s-live", "addresses": ["LIVE01"], "at": "2026-11-19T06:00:00Z"}),
+            true,
+        );
+        store.start_here(
+            "s-ended",
+            json!({"session": "s-ended", "addresses": ["ENDED1"], "at": "2026-11-19T06:00:00Z"}),
+            false,
+        );
+        let may_hold = |command: &[&str]| Request::MayHold {
+            command: command.iter().map(|word| (*word).to_owned()).collect(),
+        };
+        assert_eq!(
+            ask(socket.clone(), may_hold(&["pi", "--session", "s-live"])).await,
+            Err("s-live is still live on skiff, so it isn't reopened".to_owned()),
+            "a live session is refused"
+        );
+        // Round council-20261202T125115712-000011: nothing failed were
+        // the words asked not judged as the start of an id.
+        assert_eq!(
+            ask(socket.clone(), may_hold(&["pi", "--session", "s-liv"])).await,
+            Err("s-liv is still live on skiff, so it isn't reopened".to_owned()),
+            "and so is one named by the start of its id, which pi may resume it by"
+        );
+        // Its pi ends, so a refusal that kept the session held as being
+        // reopened would refuse it again now.
+        store.start_here(
+            "s-live",
+            json!({"session": "s-live", "addresses": ["LIVE01"], "at": "2026-11-19T06:00:00Z"}),
+            false,
+        );
+        for (command, why) in [
+            (&["pi", "--session", "s-ended"][..], "a session that ended"),
+            (&["pi", "--session", "s-ended"][..], "the same, asked again"),
+            (
+                &["pi", "--session", "s-live"][..],
+                "one refused, once it ended",
+            ),
+            (
+                &["pi", "--session", "s-elsewhere"][..],
+                "a session never seen here, as one a pi host elsewhere closed",
+            ),
+            (&["pi"][..], "a program resuming none"),
+        ] {
+            assert_eq!(
+                ask(socket.clone(), may_hold(command)).await,
+                Ok(Response::MayHold),
+                "{why} may be held"
+            );
+        }
+    }
+
     // Rounds council-20261125T103525593-000003 and
     // council-20261125T115239116-000008: any other start, by whatever
     // program and in whatever shape, is held to each session it names as
@@ -28123,6 +28239,62 @@ esac
             .reopenable(&quiet, &quiet, false)
             .expect("nothing here is begun by s-quiet");
         assert!(begun.is_empty(), "s-quiet begins nothing: {begun:?}");
+    }
+
+    // Round council-20261202T125115712-000011: nothing failed were a
+    // hold judged without holding its sessions as a start's are, so a
+    // start of one and a hold of it may be judged at once.
+    #[tokio::test]
+    async fn a_hold_asked_of_a_session_another_start_holds_is_refused() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let socket = dir.path().join("skiff").join("work.sock");
+        let skiff = easing_skiff(&socket, &[]).await;
+        let held = skiff
+            .hold_reopenings(&["s-x".to_owned()], None, &[])
+            .expect("another start holds it");
+        let command = ["pi", "--session", "s-x"].map(str::to_owned);
+        assert_eq!(
+            skiff.may_hold(&command).await,
+            Err("s-x is being reopened on skiff already".to_owned()),
+            "a hold of it is refused while that start holds it"
+        );
+        skiff.let_reopenings_go(&held);
+    }
+
+    // Round council-20261202T125115712-000011: the CLI's tests copied
+    // the node's refusals by hand, so a reword would pass them.
+    #[tokio::test]
+    async fn a_refusal_for_a_session_is_told_from_the_machine_s_own() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let socket = dir.path().join("skiff").join("work.sock");
+        let skiff = easing_skiff(&socket, &[]).await;
+        let harbour = ["s-harbour".to_owned()];
+        let held = skiff
+            .hold_reopenings(&harbour, None, &[])
+            .expect("a start holds it");
+        let being_reopened = skiff
+            .hold_reopenings(&harbour, None, &[])
+            .expect_err("a second is refused");
+        skiff.let_reopenings_go(&held);
+        let live = skiff
+            .reopenable(&harbour, &harbour, false)
+            .expect_err("it is live");
+        for why in [
+            being_reopened,
+            live,
+            held_already("s-1", "skiff"),
+            coming_back_here("s-1", "skiff"),
+        ] {
+            assert!(refuses_for_its_session(&why), "{why}");
+        }
+        for why in [
+            format!("{NAMING_UNTAKEN}skiff{CARRIES_UNREAD}"),
+            "the sessions on skiff weren't judged again within 60 s, so who may reopen what \
+             can't be told yet; ask again"
+                .to_owned(),
+        ] {
+            assert!(!refuses_for_its_session(&why), "{why}");
+        }
     }
 
     // Round council-20261125T153223845-000003: an id another ask is
