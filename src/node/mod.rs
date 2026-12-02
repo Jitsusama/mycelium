@@ -313,6 +313,29 @@ fn ticking(period: Duration) -> tokio::time::Interval {
     every
 }
 
+/// What easing asks to park in `folder`, begun anew: whatever an earlier
+/// node asked no longer stands, since what made it ask isn't known to
+/// hold now, and what of it can't be taken back now is taken back later.
+async fn parking_anew(folder: PathBuf) -> sleep::Parking {
+    let sweeping = folder.clone();
+    let taken = tokio::task::spawn_blocking(move || sleep::withdraw_all(&sweeping))
+        .await
+        .map_err(|error| io::Error::other(error.to_string()))
+        .and_then(|taken| taken);
+    let (taken, left) = taken.unwrap_or_else(|error| {
+        eprintln!("the asks to park an earlier node left can't be taken back: {error}");
+        (0, std::collections::BTreeSet::new())
+    });
+    if taken > 0 || !left.is_empty() {
+        eprintln!(
+            "took back {taken} asks to park an earlier node left in {}, {} left to take back",
+            folder.display(),
+            left.len()
+        );
+    }
+    sleep::Parking::new(folder, left)
+}
+
 /// Whether a client that couldn't be taken leaves the socket able to take
 /// the next: the process or the system out of files, buffers or memory, or
 /// a client that left before it was taken. Each passes as clients end, so
@@ -8219,30 +8242,10 @@ impl<S: Store> Shared<S> {
         let mut easing = None;
         let mut sampler = easing::Sampler::default();
         let mut unread = None;
-        // What it asked to park; whatever an earlier node asked no longer
-        // stands, since what made it ask isn't known to hold now, and
-        // what of it can't be taken back now is taken back later.
-        let mut parking = None;
-        if let Some(folder) = eases.sleeps.clone() {
-            let sweeping = folder.clone();
-            let taken = tokio::task::spawn_blocking(move || sleep::withdraw_all(&sweeping))
-                .await
-                .map_err(|error| io::Error::other(error.to_string()))
-                .and_then(|taken| taken);
-            let (taken, left) = taken.unwrap_or_else(|error| {
-                eprintln!("the asks to park an earlier node left can't be taken back: {error}");
-                (0, std::collections::BTreeSet::new())
-            });
-            if taken > 0 || !left.is_empty() {
-                eprintln!(
-                    "took back {taken} asks to park an earlier node left in {}, {} left to \
-                     take back",
-                    folder.display(),
-                    left.len()
-                );
-            }
-            parking = Some(sleep::Parking::new(folder, left));
-        }
+        let mut parking = match eases.sleeps.clone() {
+            Some(folder) => Some(parking_anew(folder).await),
+            None => None,
+        };
         let mut every = ticking(eases.every);
         loop {
             every.tick().await;
