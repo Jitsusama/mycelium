@@ -2744,9 +2744,9 @@ fn receipt(socket: &Path, ask: &str, follow: bool, json: bool) -> io::Result<()>
         match event {
             Event::NotHeld { id, more_than } => {
                 let why = match more_than {
-                    Some(most) => format!(
-                        "the node can't pick up after {id}: more than {most} came after it"
-                    ),
+                    Some(most) => {
+                        format!("the node can't pick up after {id}: more than {most} came after it")
+                    }
                     None => format!(
                         "the node can't pick up after {id}: it holds no such message; name \
                          the ask by its whole id, as `mycelium messages` prints it"

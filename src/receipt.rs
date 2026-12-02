@@ -313,7 +313,10 @@ fn sentence(message: &Message, step: Step, zone: &TimeZone) -> String {
             let head = format!("{from} moved its date from {was} to {now} at {at}");
             ended(&head, &field(redated, "why").unwrap_or_default())
         }
-        Step::Asked => ended(&format!("{from} asked about it at {at}"), &says(&message.text)),
+        Step::Asked => ended(
+            &format!("{from} asked about it at {at}"),
+            &says(&message.text),
+        ),
         Step::Ranked => format!(
             "{from} ranked it {} at {at}.",
             one_line(&get("rank").to_string())
