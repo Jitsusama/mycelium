@@ -2,7 +2,8 @@
 //! says a watch's first state and then the thread as it grows: following,
 //! it ends well on the first cell that says it heard an answer, and ends
 //! failed where the node holds no such ask, rather than reading the latest
-//! messages as its thread. Every run is bounded, so a receipt that never ends fails its case
+//! messages as its thread, and reads the node's latest messages too where
+//! it read the ask from its store when it started. Every run is bounded, so a receipt that never ends fails its case
 //! rather than holding the suite.
 
 use std::io::{BufRead, BufReader, Write};
@@ -206,13 +207,36 @@ fn a_followed_receipt_ends_well_once_heard_and_failed_on_an_ask_not_held() {
         "an ask the node doesn't hold ends failed: {stderr}"
     );
     assert!(
-        stderr.contains(&format!("the node can't pick up after {ASK}"))
-            && stderr.contains("or more came after it than"),
-        "and says why, either way it can be: {stderr}"
+        stderr.contains(&format!(
+            "the node can't pick up after {ASK}: it holds no such message"
+        )),
+        "and says why: {stderr}"
     );
     assert!(
         ran.stdout.is_empty(),
         "the latest messages aren't read as its thread"
+    );
+}
+
+#[test]
+fn an_ask_with_too_many_after_it_says_so_rather_than_that_it_is_not_held() {
+    let home = tempfile::tempdir().expect("a home");
+    let socket = home.path().join("work.sock");
+    let said = vec![
+        r#"{"Ok":"Watching"}"#.to_owned(),
+        r#"{"SessionsChanged":{"sessions":[]}}"#.to_owned(),
+        json!({"NotHeld": {"id": ASK, "more_than": 1000}}).to_string(),
+        r#"{"MessagesChanged":{"messages":[]}}"#.to_owned(),
+    ];
+    let _asked = node_saying(&socket, said);
+    let ran = receipt(home.path(), &socket, &[ASK]);
+    let stderr = String::from_utf8_lossy(&ran.stderr);
+    assert_eq!(ran.status.code(), Some(1), "it ends failed: {stderr}");
+    assert!(
+        stderr.contains(&format!(
+            "the node can't pick up after {ASK}: more than 1000 came after it"
+        )),
+        "and says the node holds it, but too far back: {stderr}"
     );
 }
 
@@ -238,5 +262,58 @@ fn a_node_too_old_to_pick_up_after_an_ask_is_refused_rather_than_read_as_quiet()
     assert!(
         stderr.contains("too old to pick up after an ask"),
         "and says why: {stderr}"
+    );
+}
+
+/// A node at `socket` that started after the ask, so it read it from its
+/// store: its watch says `said`, and a plain ask for the latest messages
+/// is answered with `held`, whichever connection comes first.
+fn node_started_after(socket: &Path, said: Vec<String>, held: Vec<serde_json::Value>) {
+    let listener = UnixListener::bind(socket).expect("the node's socket");
+    std::thread::spawn(move || {
+        for client in listener.incoming().take(2) {
+            let Ok(client) = client else {
+                return;
+            };
+            let (saying, holding) = (said.clone(), held.clone());
+            std::thread::spawn(move || {
+                let mut reading = BufReader::new(&client);
+                let mut ask = String::new();
+                let _ = reading.read_line(&mut ask);
+                if ask.contains("Watch") {
+                    for line in saying {
+                        let _ = writeln!(&client, "{line}");
+                    }
+                    let _ = reading.read_line(&mut String::new());
+                } else {
+                    let _ = writeln!(&client, "{}", json!({"Ok": {"Messages": holding}}));
+                }
+            });
+        }
+    });
+}
+
+#[test]
+fn an_answer_a_started_node_sorts_before_its_ask_still_reaches_the_receipt() {
+    let home = tempfile::tempdir().expect("a home");
+    let socket = home.path().join("work.sock");
+    // The node read the ask from its store when it started, and the answer
+    // from a clock running behind sorts before it, so the watch's first
+    // state leaves it out; only the node's latest messages hold it.
+    let said = vec![
+        r#"{"Ok":"Watching"}"#.to_owned(),
+        r#"{"SessionsChanged":{"sessions":[]}}"#.to_owned(),
+        json!({"PickedUp": {"after": ASK, "stored": true}}).to_string(),
+        json!({"MessagesChanged": {"messages": []}}).to_string(),
+    ];
+    node_started_after(&socket, said, vec![answered(30)]);
+    let ran = receipt(home.path(), &socket, &[ASK]);
+    let stderr = String::from_utf8_lossy(&ran.stderr);
+    assert_eq!(ran.status.code(), Some(0), "it reads: {stderr}");
+    assert!(
+        String::from_utf8_lossy(&ran.stdout)
+            .starts_with("launcher answered \"Keep It\" at Tue 19:30 (aaaa0003).\n"),
+        "the answer the watch left out is in it: {}",
+        String::from_utf8_lossy(&ran.stdout)
     );
 }
