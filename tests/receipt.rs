@@ -2,9 +2,9 @@
 //! says a watch's first state and then the thread as it grows: following,
 //! it ends well on the first cell that says it heard an answer, and ends
 //! failed where the node holds no such ask, rather than reading the latest
-//! messages as its thread, and reads the node's latest messages too where
-//! it read the ask from its store when it started. Every run is bounded, so a receipt that never ends fails its case
-//! rather than holding the suite.
+//! messages as its thread, and reads the node's latest messages too, for
+//! an answer heard before its ask. Every run is bounded, so a receipt that
+//! never ends fails its case rather than holding the suite.
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;
@@ -22,26 +22,10 @@ const PATIENCE: Duration = Duration::from_secs(20);
 const ASK: &str = "1796170000000-F0BKO3-1-2f95756a";
 
 /// A node at `socket` answering one watch with `said`, a line each, then
-/// holding it open until the client goes, telling the line it was asked.
+/// holding it open until the client goes, telling the line it was asked;
+/// it holds no latest messages beside them.
 fn node_saying(socket: &Path, said: Vec<String>) -> mpsc::Receiver<String> {
-    let listener = UnixListener::bind(socket).expect("the node's socket");
-    let (telling, told) = mpsc::channel();
-    std::thread::spawn(move || {
-        let Ok((client, _)) = listener.accept() else {
-            return;
-        };
-        let mut reading = BufReader::new(&client);
-        let mut ask = String::new();
-        let _ = reading.read_line(&mut ask);
-        let _ = telling.send(ask);
-        for line in said {
-            let _ = writeln!(&client, "{line}");
-        }
-        // Held open, so only the receipt itself can end it well; it
-        // reads nothing more, so this returns once the client hangs up.
-        let _ = reading.read_line(&mut String::new());
-    });
-    told
+    node_holding(socket, said, Vec::new())
 }
 
 /// A message as the node keeps it: `id` from `from` at 19:`at` on Tue
@@ -265,25 +249,34 @@ fn a_node_too_old_to_pick_up_after_an_ask_is_refused_rather_than_read_as_quiet()
     );
 }
 
-/// A node at `socket` whose watch says `said`, and whose plain ask for
-/// the latest messages is answered with `held`, whichever connection
-/// comes first.
-fn node_holding(socket: &Path, said: Vec<String>, held: Vec<serde_json::Value>) {
+/// A node at `socket` whose watch says `said`, telling the line it was
+/// asked, and whose plain ask for the latest messages is answered with
+/// `held`, whichever connection comes first.
+fn node_holding(
+    socket: &Path,
+    said: Vec<String>,
+    held: Vec<serde_json::Value>,
+) -> mpsc::Receiver<String> {
     let listener = UnixListener::bind(socket).expect("the node's socket");
+    let (telling, told) = mpsc::channel();
     std::thread::spawn(move || {
         for client in listener.incoming().take(2) {
             let Ok(client) = client else {
                 return;
             };
-            let (saying, holding) = (said.clone(), held.clone());
+            let (saying, holding, telling) = (said.clone(), held.clone(), telling.clone());
             std::thread::spawn(move || {
                 let mut reading = BufReader::new(&client);
                 let mut ask = String::new();
                 let _ = reading.read_line(&mut ask);
                 if ask.contains("Watch") {
+                    let _ = telling.send(ask);
                     for line in saying {
                         let _ = writeln!(&client, "{line}");
                     }
+                    // Held open, so only the receipt itself can end it
+                    // well; it reads nothing more, so this returns once
+                    // the client hangs up.
                     let _ = reading.read_line(&mut String::new());
                 } else {
                     let _ = writeln!(&client, "{}", json!({"Ok": {"Messages": holding}}));
@@ -291,6 +284,7 @@ fn node_holding(socket: &Path, said: Vec<String>, held: Vec<serde_json::Value>) 
             });
         }
     });
+    told
 }
 
 #[test]

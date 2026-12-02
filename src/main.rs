@@ -2735,11 +2735,12 @@ fn receipt(socket: &Path, ask: &str, follow: bool, json: bool) -> io::Result<()>
     let mut held = mycelium::receipt::Follow::default();
     let mut shown = BTreeSet::new();
     let mut picked_up = false;
-    // What the node holds of the latest messages, where it read the ask
-    // from its store: the order heard isn't kept across a start, so an
-    // answer from a clock running behind can sort before the ask and be
-    // left out of the watch's first state.
-    let mut stored: Option<Vec<mycelium::record::Message>> = None;
+    // What the node holds of the latest messages, read once it picked up
+    // after the ask: the watch's first state holds only what it heard
+    // after the ask, so an answer heard first, having crossed a faster
+    // link, or one sorting before an ask read from its store, as the
+    // order heard isn't kept across a start, would be left out.
+    let mut held_too: Option<Vec<mycelium::record::Message>> = None;
     while let Some(event) = client.next_event()? {
         match event {
             Event::NotHeld { id, more_than } => {
@@ -2754,13 +2755,9 @@ fn receipt(socket: &Path, ask: &str, follow: bool, json: bool) -> io::Result<()>
                 };
                 return Err(io::Error::new(io::ErrorKind::NotFound, why));
             }
-            Event::PickedUp { stored: true, .. } => {
-                picked_up = true;
-                stored = Some(latest(socket, &every)?);
-                continue;
-            }
             Event::PickedUp { .. } => {
                 picked_up = true;
+                held_too = Some(latest(socket, &every)?);
                 continue;
             }
             // A node that read `after` says PickedUp or NotHeld first; one
@@ -2775,7 +2772,7 @@ fn receipt(socket: &Path, ask: &str, follow: bool, json: bool) -> io::Result<()>
             // follow holds its own messages and the realm's last few
             // minutes of answers rather than all it has heard.
             Event::MessagesChanged { mut messages } => {
-                let new: Vec<_> = stored
+                let new: Vec<_> = held_too
                     .take()
                     .unwrap_or_default()
                     .into_iter()
