@@ -4355,26 +4355,33 @@ fn run_there(socket: &Path, asked: Running) -> io::Result<ExitCode> {
 
 /// Asks the node at `socket` whether a hold of `command` may start, so a
 /// terminal moving a session into a hold never starts a second pi
-/// resuming one still live. A node that can't be reached, or too old to
-/// know the ask, lets it start, saying so, as a holder's wait for its
-/// turn does. The node holds nothing once it answers, so a start of the
-/// same session elsewhere between its answer and this hold isn't caught.
+/// resuming one still live. A node that can't be reached, answers
+/// nothing within [`MAY_HOLD_WITHIN`], or is too old to know the ask,
+/// lets it start, saying so, as a holder's wait for its turn does. The
+/// node holds nothing once it answers, so a start of the same session,
+/// here or elsewhere, between its answer and this holder's start isn't
+/// caught.
 fn may_hold(socket: &Path, command: &[String]) -> io::Result<()> {
     if hold::turn::sessions_named(command).is_empty() {
         return Ok(());
     }
-    let asked = Client::connect(socket).and_then(|mut client| {
+    let asked = Client::connect_within(socket, MAY_HOLD_WITHIN).and_then(|mut client| {
         client.ask(&Request::MayHold {
             command: command.to_vec(),
         })
     });
+    // Only a node that doesn't know the ask lets it go unjudged: one that
+    // knows it but misread its words refuses, as any refusal does.
+    let old = |why: &str| why.starts_with("not a request") && why.contains("MayHold");
     match asked {
         Ok(Ok(_)) => Ok(()),
-        Ok(Err(why)) if why.starts_with("not a request") => {
+        Ok(Err(why)) if old(&why) => {
             tell!("mycelium: the node can't judge a hold's sessions, so this one starts unjudged");
             Ok(())
         }
-        Ok(Err(why)) => Err(io::Error::other(why)),
+        Ok(Err(why)) => Err(io::Error::other(format!(
+            "the node won't hold it: {why}; once it has ended, add the hold again"
+        ))),
         Err(error) => {
             tell!(
                 "mycelium: the node can't be asked of a hold's sessions ({error}), so this one \
@@ -4384,6 +4391,11 @@ fn may_hold(socket: &Path, command: &[String]) -> io::Result<()> {
         }
     }
 }
+
+/// How long `holds add` waits for the node to judge a hold: past the
+/// minute the node waits for a fresh judgement of its sessions, so a
+/// node stuck answering never blocks a move.
+const MAY_HOLD_WITHIN: std::time::Duration = std::time::Duration::from_secs(75);
 
 /// Holds `command`, started in `folder` or this one, and joins it from
 /// this terminal unless `detached`, when it prints its id instead.

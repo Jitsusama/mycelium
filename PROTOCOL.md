@@ -5796,10 +5796,13 @@ once the node says so: `holds add` asks `{"MayHold": {"command"}}`
 first, and the node judges it as a start relayed here would be, without
 needing the session to have ended here. One still live, parked, held,
 carried away or waiting for its turn is refused, with why, and nothing
-starts. A node that can't be reached, or too old to know the ask, lets
-the hold start, saying so. The node holds nothing once it answers, so a
-start of the same session elsewhere in the moment between its answer
-and the hold isn't caught.
+starts. A node that can't be reached, answers nothing within 75
+seconds, or is too old to know the ask, lets the hold start, saying so;
+one that knows it but can't read the words asked refuses. While it
+judges, the node holds the sessions named as a start's are held, so a
+start of one in those moments is refused as being reopened. It holds
+nothing once it answers, so a start of the same session, here or
+elsewhere, between its answer and the holder's start isn't caught.
 
 `mycelium holds <id> end` asks the node `{"End": {"held"}}` to end a
 held session for good, on whichever machine holds it: here, or over the
