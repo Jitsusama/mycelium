@@ -77,7 +77,7 @@ const LINGERS: jiff::SignedDuration = jiff::SignedDuration::from_secs(600);
 /// [`LINGERS`] before the newest, since a heard or a plain reply can
 /// cross a link ahead of the answer it names.
 #[must_use]
-pub fn kept(ask: &str, messages: Vec<Message>) -> Vec<Message> {
+pub fn kept(ask: &str, messages: Vec<Message>, _now: jiff::Timestamp) -> Vec<Message> {
     let threaded: Vec<String> = thread(ask, &messages)
         .iter()
         .map(|message| message.id.clone())
@@ -343,6 +343,10 @@ mod tests {
         }
         serde_json::from_value(message).expect("a message")
     }
+
+    /// When a follow keeps what it has heard, just after the last message
+    /// a follow case here sends.
+    const NOW: jiff::Timestamp = jiff::Timestamp::constant(1_796_154_360, 0);
 
     /// The receipt of [`ASK`] that `later` gives, its times in UTC.
     fn read(later: &[Message]) -> Receipt {
@@ -612,7 +616,7 @@ mod tests {
             &json!({}),
         );
         elsewhere.re = None;
-        let ids: Vec<String> = kept(ASK, vec![stale, early, unthreaded, elsewhere, answer])
+        let ids: Vec<String> = kept(ASK, vec![stale, early, unthreaded, elsewhere, answer], NOW)
             .into_iter()
             .map(|message| message.id)
             .collect();
@@ -625,6 +629,37 @@ mod tests {
             ],
             "an answer to something not yet come is kept for ten minutes past it, and one \
              older than that, or answering nothing, goes"
+        );
+    }
+
+    #[test]
+    fn a_message_dated_ahead_never_lets_an_early_heard_go() {
+        let early = said(
+            "1-F0BKO3-1-aaaa0004",
+            "F0BKO3",
+            43,
+            "1-launcher-1-aaaa0003",
+            "heard",
+            &json!({"heard": true}),
+        );
+        let mut ahead = said(
+            "1-x-1-aaaa0008",
+            "KELP01",
+            44,
+            "1-x-1-other",
+            "no",
+            &json!({}),
+        );
+        // A sender's clock a month fast, or a message held that long.
+        ahead.at = "2027-01-01T00:00:00Z".to_owned();
+        let ids: Vec<String> = kept(ASK, vec![early, ahead], NOW)
+            .into_iter()
+            .map(|message| message.id)
+            .collect();
+        assert_eq!(
+            ids,
+            ["1-F0BKO3-1-aaaa0004", "1-x-1-aaaa0008"],
+            "a sender's clock never ends the wait for an answer still to come"
         );
     }
 
@@ -646,10 +681,10 @@ mod tests {
             "yes",
             &json!({}),
         );
-        let mut followed = kept(ASK, vec![reply]);
+        let mut followed = kept(ASK, vec![reply], NOW);
         followed.push(answer);
         assert_eq!(
-            read(&kept(ASK, followed)).steps,
+            read(&kept(ASK, followed, NOW)).steps,
             [
                 "launcher answered at Tue 19:42 (aaaa0003): yes.",
                 "F0BKO3 replied at Tue 19:43: Kept."

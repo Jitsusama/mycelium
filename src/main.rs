@@ -2750,7 +2750,7 @@ fn receipt(socket: &Path, ask: &str, follow: bool, json: bool) -> io::Result<()>
         // Only the thread and what may yet join it are kept, so a long
         // follow holds its own messages and the realm's last few minutes
         // of answers rather than all it has heard.
-        kept = mycelium::receipt::kept(ask, kept);
+        kept = mycelium::receipt::kept(ask, kept, jiff::Timestamp::now());
         let thread = mycelium::receipt::thread(ask, &kept);
         let read = mycelium::receipt::receipt(ask, &kept, &zone);
         let mut out = io::stdout().lock();

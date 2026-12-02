@@ -80,11 +80,13 @@ fn answered(at: u8) -> serde_json::Value {
 /// The answer's id.
 const ANSWER: &str = "1-launcher-1-aaaa0003";
 
-/// A watch's first lines, its state holding `messages`.
+/// A watch's first lines, its state holding `messages`, every one after
+/// the ask.
 fn opening(messages: &[serde_json::Value]) -> Vec<String> {
     vec![
         r#"{"Ok":"Watching"}"#.to_owned(),
         r#"{"SessionsChanged":{"sessions":[]}}"#.to_owned(),
+        json!({"PickedUp": {"after": ASK}}).to_string(),
         json!({"MessagesChanged": {"messages": messages}}).to_string(),
     ]
 }
@@ -204,11 +206,37 @@ fn a_followed_receipt_ends_well_once_heard_and_failed_on_an_ask_not_held() {
         "an ask the node doesn't hold ends failed: {stderr}"
     );
     assert!(
-        stderr.contains(&format!("the node holds no message {ASK}")),
-        "and says why: {stderr}"
+        stderr.contains(&format!("the node can't pick up after {ASK}"))
+            && stderr.contains("or more came after it than"),
+        "and says why, either way it can be: {stderr}"
     );
     assert!(
         ran.stdout.is_empty(),
         "the latest messages aren't read as its thread"
+    );
+}
+
+#[test]
+fn a_node_too_old_to_pick_up_after_an_ask_is_refused_rather_than_read_as_quiet() {
+    let home = tempfile::tempdir().expect("a home");
+    let socket = home.path().join("work.sock");
+    // A node from before `after` gives the latest messages, telling neither
+    // that it picked up after the ask nor that it doesn't hold it.
+    let said = vec![
+        r#"{"Ok":"Watching"}"#.to_owned(),
+        r#"{"SessionsChanged":{"sessions":[]}}"#.to_owned(),
+        r#"{"MessagesChanged":{"messages":[]}}"#.to_owned(),
+    ];
+    let _asked = node_saying(&socket, said);
+    let ran = receipt(home.path(), &socket, &[ASK]);
+    let stderr = String::from_utf8_lossy(&ran.stderr);
+    assert_eq!(
+        (ran.status.code(), ran.stdout.is_empty()),
+        (Some(1), true),
+        "its silence isn't read as nothing answered: {stderr}"
+    );
+    assert!(
+        stderr.contains("too old to pick up after an ask"),
+        "and says why: {stderr}"
     );
 }
