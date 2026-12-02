@@ -8359,6 +8359,7 @@ impl<S: Store> Shared<S> {
     /// reads are folded one at a time, so none folded late lifts a taint
     /// a later one gave. Changes heard while a read runs make one read.
     async fn read_taints(self) {
+        use notify::Watcher as _;
         let Some(file) = self.demand.taints_file().map(Path::to_path_buf) else {
             return;
         };
