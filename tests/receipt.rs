@@ -2,8 +2,7 @@
 //! says a watch's first state and then the thread as it grows: following,
 //! it ends well on the first cell that says it heard an answer, and ends
 //! failed where the node holds no such ask, rather than reading the latest
-//! messages as its thread. Read once, it says where the ask stands now.
-//! Every run is bounded, so a receipt that never ends fails its case
+//! messages as its thread. Every run is bounded, so a receipt that never ends fails its case
 //! rather than holding the suite.
 
 use std::io::{BufRead, BufReader, Write};

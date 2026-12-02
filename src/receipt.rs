@@ -564,7 +564,15 @@ mod tests {
     }
 
     #[test]
-    fn a_follow_keeps_what_may_yet_join_the_thread_and_nothing_else() {
+    fn a_follow_keeps_what_may_yet_join_the_thread_for_ten_minutes() {
+        let stale = said(
+            "1-x-1-aaaa0002",
+            "KELP01",
+            34,
+            "1-x-1-older",
+            "heard",
+            &json!({"heard": true}),
+        );
         let early = said(
             "1-F0BKO3-1-aaaa0004",
             "F0BKO3",
@@ -573,7 +581,7 @@ mod tests {
             "heard",
             &json!({"heard": true}),
         );
-        let elsewhere = said(
+        let unthreaded = said(
             "1-x-1-aaaa0005",
             "KELP01",
             44,
@@ -581,6 +589,7 @@ mod tests {
             "no",
             &json!({}),
         );
+        let mut elsewhere = said("1-x-1-aaaa0007", "KELP01", 45, "", "news", &json!({}));
         let answer = said(
             "1-launcher-1-aaaa0006",
             "launcher",
@@ -589,14 +598,50 @@ mod tests {
             "yes",
             &json!({}),
         );
-        let ids: Vec<String> = kept(ASK, vec![early, elsewhere, answer])
+        elsewhere.re = None;
+        let ids: Vec<String> = kept(ASK, vec![stale, early, unthreaded, elsewhere, answer])
             .into_iter()
             .map(|message| message.id)
             .collect();
         assert_eq!(
             ids,
-            ["1-F0BKO3-1-aaaa0004", "1-launcher-1-aaaa0006"],
-            "a heard whose answer hasn't come is kept, and a message of no thread goes"
+            [
+                "1-F0BKO3-1-aaaa0004",
+                "1-x-1-aaaa0005",
+                "1-launcher-1-aaaa0006"
+            ],
+            "an answer to something not yet come is kept for ten minutes past it, and one \
+             older than that, or answering nothing, goes"
+        );
+    }
+
+    #[test]
+    fn a_plain_reply_followed_ahead_of_its_answer_joins_the_thread_once_it_comes() {
+        let reply = said(
+            "1-F0BKO3-1-aaaa0004",
+            "F0BKO3",
+            43,
+            "1-launcher-1-aaaa0003",
+            "Kept.",
+            &json!({}),
+        );
+        let answer = said(
+            "1-launcher-1-aaaa0003",
+            "launcher",
+            42,
+            ASK,
+            "yes",
+            &json!({}),
+        );
+        let mut followed = kept(ASK, vec![reply]);
+        followed.push(answer);
+        assert_eq!(
+            read(&kept(ASK, followed)).steps,
+            [
+                "launcher answered at Tue 19:42 (aaaa0003): yes.",
+                "F0BKO3 replied at Tue 19:43: Kept."
+            ],
+            "a plain reply that crossed ahead of its answer is a step once the answer comes"
         );
     }
 }
