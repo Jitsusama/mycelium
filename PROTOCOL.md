@@ -3068,6 +3068,17 @@ work may take its free places rather than ask for another machine. One
 made for the person or for `unknown` stays as booked, as does one whose
 start failed, which is let go, and one whose name, its provider's word,
 isn't a name as above.
+A start of the cloud that declares the agent fence and names no
+machine, needed or preferred, as the person's sprout to the cloud
+declares it, goes only to a machine named in `fence-rooms` beside the
+book, in the shape of `agent-rooms`, while that file is there: every
+other machine but this one refuses it as `keeps-no-fence`, so where no
+room it names has space it is refused rather than started strict on a
+room built before rooms kept that fence. Nothing a room says tells the
+two builds apart, so whoever proves a room's image names the room
+there; the node never writes it. A file that isn't there, can't be
+read or isn't a plain file names nothing, and placement goes on as
+though it weren't there.
 Every agent's start or run may be placed there, a granted session's
 and one from no one known included, whoever it is booked for, since
 its booking says who pays for it and may let it go,
