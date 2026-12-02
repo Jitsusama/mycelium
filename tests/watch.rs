@@ -104,10 +104,15 @@ fn a_watch_the_node_closes_names_the_last_message_it_printed() {
     let said = vec![
         FIRST_STATE[0],
         FIRST_STATE[1],
-        r#"{"MessagesChanged":{"messages":[{"id":"m-7","at":"2026-12-02T07:00:00.000Z",
-            "from":"4UHC5Q","groups":["peer.x"],"text":"one"}]}}"#,
-        r#"{"Message":{"message":{"id":"m-8","at":"2026-12-02T07:00:01.000Z",
-            "from":"4UHC5Q","groups":["peer.x"],"text":"two"}}}"#,
+        // Each a line of its own, as the node says them.
+        concat!(
+            r#"{"MessagesChanged":{"messages":[{"id":"m-7","at":"2026-12-02T07:00:00.000Z","#,
+            r#""from":"4UHC5Q","groups":["peer.x"],"text":"one"}]}}"#,
+        ),
+        concat!(
+            r#"{"Message":{"message":{"id":"m-8","at":"2026-12-02T07:00:01.000Z","#,
+            r#""from":"4UHC5Q","groups":["peer.x"],"text":"two"}}}"#,
+        ),
     ];
     let _asked = node_saying(&socket, said);
     let ran = watch(home.path(), &socket, &["peer.*"]);
