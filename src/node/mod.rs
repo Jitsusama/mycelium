@@ -30996,6 +30996,38 @@ esac
         }
     }
 
+    /// A watch of `peer.*` at `socket` past its first state, to learn by
+    /// when the node has taken in each message sent.
+    fn watching_peers(socket: &Path) -> Client {
+        let mut watch = Client::connect(socket).expect("the watch connects");
+        let watching = watch.ask(&Request::Watch {
+            groups: Some(Pattern::new("peer.*").expect("a valid pattern")),
+            recent: 0,
+            after: None,
+        });
+        assert_eq!(watching.expect("the node answers"), Ok(Response::Watching));
+        loop {
+            match watch.next_event().expect("the state comes") {
+                Some(Event::MessagesChanged { .. }) => return watch,
+                Some(_) => {}
+                None => panic!("the node ended the watch before its first messages"),
+            }
+        }
+    }
+
+    /// Waits on `watch` until the node has taken in the message `id`: its
+    /// `Sent` comes once the store holds it, before the node reads it back
+    /// (round 5 of #699).
+    fn taken_in(watch: &mut Client, id: &str) {
+        loop {
+            match watch.next_event().expect("the watch goes on") {
+                Some(Event::Message { message }) if message.id == id => return,
+                Some(_) => {}
+                None => panic!("the node ended the watch before it took in {id}"),
+            }
+        }
+    }
+
     #[tokio::test]
     async fn a_watch_after_a_message_starts_with_every_later_one_or_says_it_isnt_held() {
         let dir = tempfile::tempdir().expect("a temporary folder");
@@ -31005,6 +31037,7 @@ esac
         let (stop, node) = alone_with(&store, &socket, given);
         let asked = tokio::task::spawn_blocking(move || {
             let mut sender = Client::connect(&socket).expect("the sender connects");
+            let mut seen = watching_peers(&socket);
             // The order the node heard them in, which a watch picks up by.
             let mut heard = Vec::new();
             for text in ["one", "two", "three"] {
@@ -31021,6 +31054,7 @@ esac
                 let Ok(Response::Sent(sent)) = sent else {
                     panic!("the node sends it");
                 };
+                taken_in(&mut seen, &sent.id);
                 heard.push(sent.id);
             }
             // The order the node keeps them in, which the latest are taken
@@ -31070,7 +31104,10 @@ esac
                     proposes: false,
                 };
                 let sent = sender.ask(&Request::Send(draft)).expect("the node answers");
-                assert!(matches!(sent, Ok(Response::Sent(_))), "the node sends it");
+                let Ok(Response::Sent(sent)) = sent else {
+                    panic!("the node sends it");
+                };
+                taken_in(&mut seen, &sent.id);
             }
             assert_eq!(
                 first_messages(&socket, 1, Some(&heard[0])).0,
