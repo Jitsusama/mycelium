@@ -2732,7 +2732,7 @@ fn receipt(socket: &Path, ask: &str, follow: bool, json: bool) -> io::Result<()>
         Err(why) => return Err(io::Error::other(why)),
     }
     let zone = jiff::tz::TimeZone::system();
-    let mut kept: Vec<mycelium::record::Message> = Vec::new();
+    let mut follow = mycelium::receipt::Follow::default();
     let mut shown = BTreeSet::new();
     let mut picked_up = false;
     while let Some(event) = client.next_event()? {
@@ -2757,16 +2757,17 @@ fn receipt(socket: &Path, ask: &str, follow: bool, json: bool) -> io::Result<()>
                            restart it on this mycelium to read a receipt";
                 return Err(io::Error::new(io::ErrorKind::Unsupported, why));
             }
-            Event::MessagesChanged { messages } => kept = messages,
-            Event::Message { message } => kept.push(*message),
+            // Only the thread and what may yet join it are kept, so a long
+            // follow holds its own messages and the realm's last few
+            // minutes of answers rather than all it has heard.
+            Event::MessagesChanged { messages } => {
+                follow.restart(ask, messages, jiff::Timestamp::now());
+            }
+            Event::Message { message } => follow.take(ask, *message, jiff::Timestamp::now()),
             _ => continue,
         }
-        // Only the thread and what may yet join it are kept, so a long
-        // follow holds its own messages and the realm's last few minutes
-        // of answers rather than all it has heard.
-        kept = mycelium::receipt::kept(ask, kept, jiff::Timestamp::now());
-        let thread = mycelium::receipt::thread(ask, &kept);
-        let read = mycelium::receipt::receipt(ask, &kept, &zone);
+        let thread = mycelium::receipt::thread(ask, follow.messages());
+        let read = mycelium::receipt::receipt(ask, follow.messages(), &zone);
         let mut out = io::stdout().lock();
         // A step can come in ahead of one said already, so each is said
         // once by its message rather than by where it falls.

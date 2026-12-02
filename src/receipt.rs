@@ -104,6 +104,34 @@ pub fn kept(ask: &str, messages: Vec<Message>, now: jiff::Timestamp) -> Vec<Mess
         .collect()
 }
 
+/// What a followed receipt holds of what it has heard: the thread, and
+/// what may yet join it, as [`kept`] says.
+#[derive(Debug, Default)]
+pub struct Follow {
+    /// The messages kept, in the order heard.
+    messages: Vec<Message>,
+}
+
+impl Follow {
+    /// Starts over from `messages`, the node's whole answer, heard at `now`.
+    pub fn restart(&mut self, ask: &str, messages: Vec<Message>, now: jiff::Timestamp) {
+        self.messages = kept(ask, messages, now);
+    }
+
+    /// Takes `message`, heard at `now`.
+    pub fn take(&mut self, ask: &str, message: Message, now: jiff::Timestamp) {
+        let mut messages = std::mem::take(&mut self.messages);
+        messages.push(message);
+        self.messages = kept(ask, messages, now);
+    }
+
+    /// The messages kept, in the order heard.
+    #[must_use]
+    pub fn messages(&self) -> &[Message] {
+        &self.messages
+    }
+}
+
 /// Whether `message` carries the omni ask record's `field`, as anything
 /// but null or false.
 fn marked(message: &Message, field: &str) -> bool {
@@ -355,6 +383,20 @@ mod tests {
     /// When a follow keeps what it has heard, just after the last message
     /// a follow case here sends.
     const NOW: jiff::Timestamp = jiff::Timestamp::constant(1_796_154_360, 0);
+
+    /// 19:00 plus `minutes` on Tue 1 Dec, as [`said`] dates a message.
+    fn minute(minutes: i64) -> jiff::Timestamp {
+        jiff::Timestamp::from_second(1_796_151_600 + minutes * 60).expect("a time")
+    }
+
+    /// What `follow` keeps, by id, in the order heard.
+    fn ids(follow: &Follow) -> Vec<&str> {
+        follow
+            .messages()
+            .iter()
+            .map(|message| message.id.as_str())
+            .collect()
+    }
 
     /// The receipt of [`ASK`] that `later` gives, its times in UTC.
     fn read(later: &[Message]) -> Receipt {
@@ -624,12 +666,13 @@ mod tests {
             &json!({}),
         );
         elsewhere.re = None;
-        let ids: Vec<String> = kept(ASK, vec![stale, early, unthreaded, elsewhere, answer], NOW)
-            .into_iter()
-            .map(|message| message.id)
-            .collect();
+        let mut follow = Follow::default();
+        follow.take(ASK, stale, minute(34));
+        for message in [early, unthreaded, elsewhere, answer] {
+            follow.take(ASK, message, minute(45));
+        }
         assert_eq!(
-            ids,
+            ids(&follow),
             [
                 "1-F0BKO3-1-aaaa0004",
                 "1-x-1-aaaa0005",
@@ -660,14 +703,109 @@ mod tests {
         );
         // A sender's clock a month fast, or a message held that long.
         ahead.at = "2027-01-01T00:00:00Z".to_owned();
-        let ids: Vec<String> = kept(ASK, vec![early, ahead], NOW)
-            .into_iter()
-            .map(|message| message.id)
-            .collect();
+        let mut follow = Follow::default();
+        follow.take(ASK, early, NOW);
+        follow.take(ASK, ahead, NOW);
         assert_eq!(
-            ids,
+            ids(&follow),
             ["1-F0BKO3-1-aaaa0004", "1-x-1-aaaa0008"],
             "a sender's clock never ends the wait for an answer still to come"
+        );
+    }
+
+    #[test]
+    fn a_heard_from_a_slow_clock_waits_for_its_answer() {
+        // A cell whose clock runs forty minutes slow.
+        let heard = said(
+            "1-F0BKO3-1-aaaa0004",
+            "F0BKO3",
+            3,
+            "1-launcher-1-aaaa0003",
+            "heard",
+            &json!({"heard": true}),
+        );
+        let between = said(
+            "1-x-1-aaaa0005",
+            "KELP01",
+            44,
+            "1-x-1-other",
+            "no",
+            &json!({}),
+        );
+        let answer = said(
+            "1-launcher-1-aaaa0003",
+            "launcher",
+            45,
+            ASK,
+            "yes",
+            &json!({}),
+        );
+        let mut follow = Follow::default();
+        follow.take(ASK, heard, minute(43));
+        follow.take(ASK, between, minute(44));
+        follow.take(ASK, answer, minute(45));
+        assert_eq!(
+            read(follow.messages()).stands,
+            Stands::Heard,
+            "a heard waits for its answer by when it came, whatever its sender's clock said"
+        );
+    }
+
+    #[test]
+    fn a_heard_whose_date_reads_as_no_time_waits_for_its_answer() {
+        let mut heard = said(
+            "1-F0BKO3-1-aaaa0004",
+            "F0BKO3",
+            43,
+            "1-launcher-1-aaaa0003",
+            "heard",
+            &json!({"heard": true}),
+        );
+        heard.at = "soon".to_owned();
+        let answer = said(
+            "1-launcher-1-aaaa0003",
+            "launcher",
+            42,
+            ASK,
+            "yes",
+            &json!({}),
+        );
+        let mut follow = Follow::default();
+        follow.take(ASK, heard, NOW);
+        follow.take(ASK, answer, NOW);
+        assert_eq!(
+            read(follow.messages()).stands,
+            Stands::Heard,
+            "a heard dated in words no clock reads still waits for its answer"
+        );
+    }
+
+    #[test]
+    fn a_message_dated_ahead_goes_ten_minutes_after_it_came() {
+        let mut ahead = said(
+            "1-x-1-aaaa0008",
+            "KELP01",
+            44,
+            "1-x-1-other",
+            "no",
+            &json!({}),
+        );
+        ahead.at = "2027-01-01T00:00:00Z".to_owned();
+        let early = said(
+            "1-F0BKO3-1-aaaa0004",
+            "F0BKO3",
+            56,
+            "1-launcher-1-aaaa0003",
+            "heard",
+            &json!({"heard": true}),
+        );
+        let mut follow = Follow::default();
+        follow.take(ASK, ahead, minute(45));
+        follow.take(ASK, early, minute(56));
+        assert_eq!(
+            ids(&follow),
+            ["1-F0BKO3-1-aaaa0004"],
+            "a follow holds no more than its last ten minutes, whatever a sender's clock said"
         );
     }
 
@@ -689,10 +827,11 @@ mod tests {
             "yes",
             &json!({}),
         );
-        let mut followed = kept(ASK, vec![reply], NOW);
-        followed.push(answer);
+        let mut follow = Follow::default();
+        follow.take(ASK, reply, NOW);
+        follow.take(ASK, answer, NOW);
         assert_eq!(
-            read(&kept(ASK, followed, NOW)).steps,
+            read(follow.messages()).steps,
             [
                 "launcher answered at Tue 19:42 (aaaa0003): yes.",
                 "F0BKO3 replied at Tue 19:43: Kept."
