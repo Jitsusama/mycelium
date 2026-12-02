@@ -2479,13 +2479,19 @@ fn send(socket: &Path, mut draft: Draft, text: String, json: bool) -> io::Result
     let kept = kept_as_asked(proposes, &answer);
     // A lost proposal fails though its reader has gone, since the
     // message went all the same.
-    let printed = if json {
-        print_line(&answer).and_then(|()| sent_said(&answer).map(drop))
+    let said = sent_said(&answer);
+    if json {
+        // The line goes first, but a refusal fails whether it was read
+        // or not, since a reader gone reads as a want met.
+        let printed = print_line(&answer);
+        kept?;
+        said?;
+        printed
     } else {
-        sent_said(&answer).and_then(|said| writeln!(io::stdout().lock(), "{said}"))
-    };
-    kept?;
-    printed
+        let printed = said.and_then(|said| writeln!(io::stdout().lock(), "{said}"));
+        kept?;
+        printed
+    }
 }
 
 /// What a send's `answer` says to a person: which message went to which
