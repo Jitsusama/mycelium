@@ -927,17 +927,17 @@ struct Node {
     #[arg(long)]
     vias_file: Option<PathBuf>,
     /// A file of taints to give the machines this node links with, a
-    /// `MACHINE KEY WHY` line each, WHY optional, read at each placement,
-    /// so work that doesn't `--tolerate` KEY never goes to MACHINE. It
-    /// only narrows where work goes. It is refused as `--vias-file` is
-    /// where it isn't a plain file, another user owns it, or its group
-    /// or anyone may write it, and then, as when it can't be read, the
+    /// `MACHINE KEY WHY` line each, WHY optional, read as it changes and
+    /// each 30 seconds, so work that doesn't `--tolerate` KEY never goes
+    /// to MACHINE. It only narrows where work goes. It is refused as
+    /// `--vias-file` is where it isn't a plain file, another user owns
+    /// it, or its group or anyone may write it, or any folder above it,
+    /// unless sticky; then, as when it can't be read or isn't there, the
     /// taints held stand, or before any read was taken no work goes to
     /// another machine, and none is made. A taint lifts once two reads
-    /// running don't give it, as taking the file away lifts every one
-    /// where its folder is held as the file is, unless sticky, so write
-    /// it whole by renaming. A machine it names that said
-    /// nothing of itself takes no work.
+    /// running don't give it, so write it whole by renaming, and empty
+    /// to lift every one. A machine it names that said nothing of itself
+    /// takes no work.
     #[arg(long)]
     vias_taints: Option<PathBuf>,
     /// A provider's program to ask what machines it could make, by its

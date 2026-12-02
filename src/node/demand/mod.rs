@@ -9,7 +9,7 @@
 //! in its make's line or written with `--via-marks`, so no machine draws
 //! the cells that need a network such as [`WORLD`] by saying it reaches
 //! it. And the taints file `--vias-taints` names keeps work off the
-//! machines it names, read at each placement (`taints.rs`).
+//! machines it names, read by the node's one reader of it (`taints.rs`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -158,13 +158,20 @@ impl Demand {
         }
     }
 
-    /// What the taints file says now, read for a placement alone, and
-    /// held between its reads as `taints.rs` says: each read is one of
-    /// the two running a taint lifts at, so any other look reads
-    /// [`Demand::held_taints`].
+    /// What the taints file says now, read by the node's one reader of
+    /// it alone ([`super::Shared::read_taints`]), and held between its
+    /// reads as `taints.rs` says: each read is one of the two running a
+    /// taint lifts at, and may wait on a stalled disk, so every look at
+    /// the machines takes [`Demand::held_taints`].
     #[must_use]
     pub fn tainted(&self) -> Tainted {
         self.taints.read()
+    }
+
+    /// The taints file `--vias-taints` names, if any.
+    #[must_use]
+    pub fn taints_file(&self) -> Option<&std::path::Path> {
+        self.taints.file()
     }
 
     /// How many reads of the taints file were folded into what is held,
@@ -174,8 +181,8 @@ impl Demand {
         self.taints.reads()
     }
 
-    /// What is held of the taints file, as its last read for a placement
-    /// left it ([`Demand::tainted`]), moving no taint nearer its lift.
+    /// What is held of the taints file, as its reader's last read left it
+    /// ([`Demand::tainted`]), moving no taint nearer its lift.
     #[must_use]
     pub fn held_taints(&self) -> Tainted {
         self.taints.held()

@@ -7,5 +7,5 @@ module of its `tests` that shares its helpers:
   cells run there and let go once it stands empty a while, makes are held
   to a budget, starts pack onto a room before any make, a machine's
   world marks come from its maker, never from the machine, and the
-  taints file keeps work off the machines it names, read at each
-  placement alone.
+  taints file keeps work off the machines it names, read by its one
+  reader apart from every look at them.
