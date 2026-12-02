@@ -2716,8 +2716,68 @@ fn not_held(id: &str) -> io::Error {
 /// Says what became of the answers to `ask`, as [`mycelium::receipt`]
 /// reads its thread, or prints the thread's messages where `json` asks;
 /// following, it goes on until nothing more is waited for.
-fn receipt(_socket: &Path, _ask: &str, _follow: bool, _json: bool) -> io::Result<()> {
-    Err(io::Error::other("a receipt can't be read yet"))
+fn receipt(socket: &Path, ask: &str, follow: bool, json: bool) -> io::Result<()> {
+    let mut client = Client::connect(socket)?;
+    let every = Pattern::new(">").map_err(|why| io::Error::other(why.to_string()))?;
+    match client.ask(&Request::Watch {
+        groups: Some(every),
+        recent: 0,
+        after: Some(ask.to_owned()),
+    })? {
+        Ok(Response::Watching) => {}
+        Ok(other) => {
+            let why = format!("the node answered the watch with {other:?}");
+            return Err(io::Error::other(why));
+        }
+        Err(why) => return Err(io::Error::other(why)),
+    }
+    let zone = jiff::tz::TimeZone::system();
+    let mut thread: Vec<mycelium::record::Message> = Vec::new();
+    let mut shown = 0;
+    while let Some(event) = client.next_event()? {
+        match event {
+            Event::NotHeld { id } => {
+                let why = format!(
+                    "the node holds no message {id}; name the ask by its whole id, \
+                     as `mycelium messages` prints it"
+                );
+                return Err(io::Error::new(io::ErrorKind::NotFound, why));
+            }
+            Event::MessagesChanged { messages } => thread = messages,
+            Event::Message { message } => thread.push(*message),
+            _ => continue,
+        }
+        // Only the thread is kept, so a long follow holds its own few
+        // messages rather than every one the realm says: a message not
+        // in it now never joins it, since what it answers came before.
+        thread = mycelium::receipt::thread(ask, &thread)
+            .into_iter()
+            .cloned()
+            .collect();
+        let read = mycelium::receipt::receipt(ask, &thread, &zone);
+        let mut out = io::stdout().lock();
+        if json {
+            for message in &thread[shown..] {
+                write_line(&mut out, message)?;
+            }
+            shown = thread.len();
+        } else {
+            for step in &read.steps[shown..] {
+                writeln!(out, "{step}")?;
+            }
+            shown = read.steps.len();
+        }
+        if read.stands.done() || !follow {
+            if let Some(waiting) = read.stands.waiting().filter(|_| !json) {
+                writeln!(out, "{waiting}")?;
+            }
+            return Ok(());
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::ConnectionAborted,
+        "the node closed the watch before a cell heard an answer",
+    ))
 }
 
 /// Prints what the node says of `groups` as it says it, after the

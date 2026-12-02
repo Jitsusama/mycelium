@@ -472,7 +472,7 @@ fn names(list: &Value) -> String {
 }
 
 /// A message's id as the mesh's tools show and take it: its random tail.
-fn short_id(id: &str) -> &str {
+pub(crate) fn short_id(id: &str) -> &str {
     id.rsplit('-').next().unwrap_or(id)
 }
 

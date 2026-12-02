@@ -11,8 +11,11 @@
 //! steward's own `heard` closes an ask to the person.
 
 use jiff::tz::TimeZone;
+use serde_json::Value;
 
+use crate::forage::one_line;
 use crate::record::Message;
+use crate::unanswered::short_id;
 
 /// Where an ask's answers stand, each later one further along.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -31,13 +34,17 @@ impl Stands {
     /// Whether a receipt followed has nothing more to wait for.
     #[must_use]
     pub fn done(self) -> bool {
-        false
+        self >= Self::Heard
     }
 
     /// What a receipt read once says last, where something still waits.
     #[must_use]
     pub fn waiting(self) -> Option<&'static str> {
-        None
+        match self {
+            Self::Open => Some("Nothing has answered it yet."),
+            Self::Answered => Some("No cell has said it heard an answer yet."),
+            Self::Heard | Self::Ended => None,
+        }
     }
 }
 
@@ -52,18 +59,228 @@ pub struct Receipt {
 
 /// The messages of `ask`'s thread among `later`, oldest first.
 #[must_use]
-pub fn thread<'a>(_ask: &str, _later: &'a [Message]) -> Vec<&'a Message> {
-    Vec::new()
+pub fn thread<'a>(ask: &str, later: &'a [Message]) -> Vec<&'a Message> {
+    walked(ask, later)
+        .into_iter()
+        .map(|(message, _)| message)
+        .collect()
 }
 
 /// The receipt of `ask` that `later`, the messages kept after it, give,
 /// each time told in `zone`.
 #[must_use]
-pub fn receipt(_ask: &str, _later: &[Message], _zone: &TimeZone) -> Receipt {
-    Receipt {
-        steps: Vec::new(),
-        stands: Stands::Open,
+pub fn receipt(ask: &str, later: &[Message], zone: &TimeZone) -> Receipt {
+    let mut stands = Stands::Open;
+    let mut steps = Vec::new();
+    for (message, step) in walked(ask, later) {
+        stands = stands.max(step.stands());
+        steps.push(sentence(message, step, zone));
     }
+    Receipt { steps, stands }
+}
+
+/// What a message of an ask's thread is to it, by the omni ask record's
+/// fields: one to the ask itself (`re` it) is a proposal, an answer, or
+/// what moves the ask along; one to an answer is a cell hearing it or
+/// replying.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    /// An answer proposed, which answers nothing until confirmed.
+    Proposed,
+    /// An answer, with `answers`, or a plain reply, as asks are answered
+    /// on the mesh today.
+    Answered,
+    /// A cell took an answer into a turn.
+    Heard,
+    /// A cell's reply to an answer.
+    Replied,
+    /// Nothing more is wanted.
+    Settled,
+    /// It no longer applies.
+    Withdrawn,
+    /// Its date moved.
+    Redated,
+    /// The steward placed it in the person's list, or merged it.
+    Ranked,
+}
+
+impl Step {
+    /// What `message` is to `ask`'s thread, where `answers` are the
+    /// answers found before it, or nothing where it isn't in it. A
+    /// `heard` or `replies` names an answer, never the ask.
+    fn of(ask: &str, answers: &[&str], message: &Message) -> Option<Self> {
+        let re = message.re.as_deref()?;
+        let set = |field: &str| {
+            message
+                .rest
+                .get(field)
+                .is_some_and(|value| !matches!(value, Value::Null | Value::Bool(false)))
+        };
+        if answers.contains(&re) {
+            return Some(if set("heard") {
+                Self::Heard
+            } else {
+                Self::Replied
+            });
+        }
+        if re != ask || set("heard") || set("replies") {
+            return None;
+        }
+        Some(if set("proposes") {
+            Self::Proposed
+        } else if set("settles") {
+            Self::Settled
+        } else if set("withdraws") {
+            Self::Withdrawn
+        } else if set("redated") {
+            Self::Redated
+        } else if set("rank") || set("mergedInto") {
+            Self::Ranked
+        } else {
+            Self::Answered
+        })
+    }
+
+    /// Where it leaves the ask, at least.
+    fn stands(self) -> Stands {
+        match self {
+            Self::Proposed | Self::Replied | Self::Redated | Self::Ranked => Stands::Open,
+            Self::Answered => Stands::Answered,
+            Self::Heard => Stands::Heard,
+            Self::Settled | Self::Withdrawn => Stands::Ended,
+        }
+    }
+}
+
+/// Each message of `ask`'s thread among `later`, oldest first, with what
+/// it is to it. An answer is found before what answers it, as the node
+/// keeps them in the order sent.
+fn walked<'a>(ask: &str, later: &'a [Message]) -> Vec<(&'a Message, Step)> {
+    let mut answers: Vec<&str> = Vec::new();
+    let mut found = Vec::new();
+    for message in later {
+        let Some(step) = Step::of(ask, &answers, message) else {
+            continue;
+        };
+        if step == Step::Answered {
+            answers.push(&message.id);
+        }
+        found.push((message, step));
+    }
+    found
+}
+
+/// `message`, which is `step` to its ask, as a sentence, its time told
+/// in `zone`.
+fn sentence(message: &Message, step: Step, zone: &TimeZone) -> String {
+    let from = one_line(&message.from);
+    let at = clock(&message.at, zone);
+    let id = short_id(&message.id);
+    let rest = &message.rest;
+    // A field the message doesn't carry reads as null, as a JSON value's
+    // own index gives, since the map's own would panic.
+    let get = |name: &str| rest.get(name).unwrap_or(&Value::Null);
+    match step {
+        Step::Proposed => {
+            let what = chosen(&Value::Object(rest.clone())).unwrap_or("an answer".to_owned());
+            format!("{from} proposed {what} at {at} ({id}).")
+        }
+        Step::Answered => match rest.get("answers") {
+            Some(answers) => {
+                let what = chosen(answers)
+                    .map(|what| format!(" {what}"))
+                    .unwrap_or_default();
+                let face = field(answers, "face").map(|face| format!(" from {face}"));
+                let confirms = answers["confirms"]
+                    .as_str()
+                    .map(|proposal| format!(", confirming {}", one_line(short_id(proposal))));
+                let (face, confirms) = (face.unwrap_or_default(), confirms.unwrap_or_default());
+                format!("{from} answered{what} at {at}{face}{confirms} ({id}).")
+            }
+            None => ended(
+                &format!("{from} answered at {at} ({id})"),
+                &says(&message.text),
+            ),
+        },
+        Step::Heard => {
+            let answer = one_line(short_id(message.re.as_deref().unwrap_or_default()));
+            format!("{from} heard {answer} at {at}.")
+        }
+        Step::Replied => ended(&format!("{from} replied at {at}"), &says(&message.text)),
+        Step::Settled => format!("{from} settled it at {at}."),
+        Step::Withdrawn => {
+            let withdraws = get("withdraws");
+            let taking = field(withdraws, "default").map(|taken| format!(", taking \"{taken}\""));
+            let head = format!("{from} withdrew it at {at}{}", taking.unwrap_or_default());
+            ended(&head, &field(withdraws, "why").unwrap_or_default())
+        }
+        Step::Redated => {
+            let redated = get("redated");
+            let was = field(redated, "was").unwrap_or("no date".to_owned());
+            let now = field(redated, "now").unwrap_or("no date".to_owned());
+            let head = format!("{from} moved its date from {was} to {now} at {at}");
+            ended(&head, &field(redated, "why").unwrap_or_default())
+        }
+        Step::Ranked => match get("mergedInto").as_str() {
+            Some(into) => format!(
+                "{from} merged it into {} at {at}.",
+                one_line(short_id(into))
+            ),
+            None => format!(
+                "{from} ranked it {} at {at}.",
+                one_line(&get("rank").to_string())
+            ),
+        },
+    }
+}
+
+/// `head` ending a sentence, with `said` after a colon where there is
+/// any, and a full stop unless it already ends one.
+fn ended(head: &str, said: &str) -> String {
+    if said.is_empty() {
+        return format!("{head}.");
+    }
+    let stop = if said.ends_with(['.', '!', '?']) {
+        ""
+    } else {
+        "."
+    };
+    format!("{head}: {said}{stop}")
+}
+
+/// The choice or the words `record` gives, quoted, where it gives one.
+fn chosen(record: &Value) -> Option<String> {
+    field(record, "choice")
+        .or_else(|| field(record, "words"))
+        .filter(|what| !what.is_empty())
+        .map(|what| format!("\"{what}\""))
+}
+
+/// `record`'s text field `name`, drawn on one line, where it has one.
+fn field(record: &Value, name: &str) -> Option<String> {
+    record.get(name).and_then(Value::as_str).map(says)
+}
+
+/// `text` drawn on one line and safe, each line it held trimmed and
+/// joined by a space, blank ones dropped.
+fn says(text: &str) -> String {
+    // Drawn safe before it is trimmed, so a line of controls alone counts
+    // as blank.
+    let lines: Vec<String> = text
+        .lines()
+        .map(|line| one_line(line).trim().to_owned())
+        .filter(|line| !line.is_empty())
+        .collect();
+    lines.join(" ")
+}
+
+/// When `at` was, its day and time in `zone`, or `at` as it is drawn
+/// safe where it reads as no time.
+fn clock(at: &str, zone: &TimeZone) -> String {
+    at.parse::<jiff::Timestamp>().map_or_else(
+        |_| one_line(at),
+        |at| at.to_zoned(zone.clone()).strftime("%a %H:%M").to_string(),
+    )
 }
 
 #[cfg(test)]
