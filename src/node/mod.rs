@@ -53,7 +53,7 @@ use crate::run;
 use crate::served::{self, Served};
 use crate::share::exchange::Places;
 use crate::sprout;
-use crate::state::State;
+use crate::state::{Missed, State};
 use crate::steer::{self, Steer};
 use crate::store::{self, Change, Store};
 use crate::wire::{
@@ -5218,7 +5218,14 @@ impl<S: Store> Shared<S> {
             .filter_map(|id| mesh::message(&self.store.message(id)?))
             .filter(|message| self.takes(message))
             .partition(|message| message.for_realm.is_some());
-        self.lock().state.add_messages(messages);
+        {
+            // Each sent to the watches that hear it, as one heard live
+            // is, so a watch picking up after a later one misses none.
+            let mut inner = self.lock();
+            for message in inner.state.add_messages(messages) {
+                inner.send_message(message);
+            }
+        }
         self.wait_to_cross(waiting);
         self.said.messages_moved();
         said!(
@@ -13100,14 +13107,17 @@ impl<S: Store> Shared<S> {
                 Some((id, Ok(since))) => {
                     said.push(Event::PickedUp {
                         after: id.to_owned(),
-                        stored: false,
+                        stored: since.stored,
                     });
                     since.messages
                 }
-                Some((id, Err(_))) => {
+                Some((id, Err(missed))) => {
                     said.push(Event::NotHeld {
                         id: id.to_owned(),
-                        more_than: None,
+                        more_than: match missed {
+                            Missed::Unheld => None,
+                            Missed::MoreThan(most) => Some(most),
+                        },
                     });
                     inner.state.recent(groups, first.recent)
                 }

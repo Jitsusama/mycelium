@@ -2,7 +2,8 @@
 //! and the latest messages, each change returned as the event a watch
 //! sends.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::ops::Bound;
 use std::sync::Arc;
 
 use crate::group::{Group, Pattern};
@@ -42,12 +43,21 @@ pub struct State {
     /// Each shared, so a reader takes them all while the node is locked
     /// by counting each once more, and reads them once it is let go.
     messages: VecDeque<Arc<Message>>,
-    /// Each message held, by its id, with when it was heard among the
-    /// others: messages are kept in the order sent, but a watch picks up
-    /// in the order heard, so one caught up late is never behind it.
-    message_ids: HashMap<String, u64>,
-    /// How many messages have been heard, the next one's place.
-    heard: u64,
+    /// Each message held, by its id, with its place among the others in
+    /// the order heard: messages are kept in the order sent, but a watch
+    /// picks up in the order heard, so one caught up late is never behind
+    /// it. What the node's first read of its store held sits below
+    /// nought, before everything heard since, however the read and a
+    /// live message crossed.
+    message_ids: HashMap<String, i64>,
+    /// Each message held, by its place in the order heard, so a watch
+    /// reads only what came after the one it picks up after.
+    by_heard: BTreeMap<i64, Arc<Message>>,
+    /// The next message heard's place.
+    heard: i64,
+    /// Whether the node has read its store, so a later read is heard as
+    /// it comes.
+    read_store: bool,
     /// What waits among the messages, kept as each comes.
     unanswered: Unanswered,
 }
@@ -126,21 +136,31 @@ impl State {
         if self.message_ids.contains_key(&message.id) {
             return None;
         }
-        self.message_ids.insert(message.id.clone(), self.heard);
+        let place = self.heard;
         self.heard += 1;
-        let message = in_one_form(message, jiff::Timestamp::now());
+        Some(self.keep(in_one_form(message, jiff::Timestamp::now()), place))
+    }
+
+    /// Keeps `message`, new and in one form, at `place` in the order
+    /// heard, returning it.
+    fn keep(&mut self, message: Message, place: i64) -> Message {
+        let shared = Arc::new(message.clone());
+        self.message_ids.insert(message.id.clone(), place);
+        self.by_heard.insert(place, Arc::clone(&shared));
         let at = self
             .messages
             .partition_point(|held| sent_first(held, &message));
-        self.messages.insert(at, Arc::new(message.clone()));
+        self.messages.insert(at, shared);
         self.unanswered
             .add(&message, jiff::Timestamp::now().as_millisecond());
         while self.messages.len() > KEPT_MESSAGES {
-            if let Some(gone) = self.messages.pop_front() {
-                self.message_ids.remove(&gone.id);
+            if let Some(gone) = self.messages.pop_front()
+                && let Some(place) = self.message_ids.remove(&gone.id)
+            {
+                self.by_heard.remove(&place);
             }
         }
-        Some(message)
+        message
     }
 
     /// The questions waiting and holds standing among the messages held,
@@ -157,18 +177,38 @@ impl State {
     }
 
     /// Keeps many messages at once, as when a node reads its store,
-    /// returning those that are new.
+    /// returning those that are new, in the order sent. The first read is
+    /// heard before every message heard live, since the store held it
+    /// before the node started; a later one, as a rescan, is heard as it
+    /// is read.
     pub fn add_messages(&mut self, messages: Vec<Message>) -> Vec<Message> {
         let heard = jiff::Timestamp::now();
+        let mut seen = HashSet::new();
         let mut messages: Vec<Message> = messages
             .into_iter()
+            .filter(|message| {
+                !self.message_ids.contains_key(&message.id) && seen.insert(message.id.clone())
+            })
             .map(|message| in_one_form(message, heard))
             .collect();
         messages.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.id.cmp(&b.id)));
+        let first = !self.read_store;
+        self.read_store = true;
+        // Below nought, ending just before the first message heard live.
+        let mut place = if first {
+            -i64::try_from(messages.len()).unwrap_or(i64::MAX)
+        } else {
+            self.heard
+        };
+        let mut kept = Vec::with_capacity(messages.len());
         for message in messages {
-            self.add_message(message);
+            kept.push(self.keep(message, place));
+            place += 1;
         }
-        Vec::new()
+        if !first {
+            self.heard = place;
+        }
+        kept
     }
 
     /// The latest `limit` messages to the groups `groups` hears, oldest
@@ -187,38 +227,33 @@ impl State {
     }
 
     /// Every message to the groups `groups` hears that was heard after the
-    /// message `id`, in the order heard, or none while `id` isn't held, as
-    /// once it is older than every message kept, or more than `at_most`
-    /// came after it. Heard, not sent: one caught up late over a link, or
-    /// sent by a machine whose clock runs behind, sorts before messages a
-    /// reader has already read, yet is still to come. A message to a group
-    /// not heard still marks where to pick up. A node that restarts hears
-    /// its store again in the order sent.
-    #[must_use]
+    /// message `id`, in the order heard. Heard, not sent: one caught up
+    /// late over a link, or sent by a machine whose clock runs behind,
+    /// sorts before messages a reader has already read, yet is still to
+    /// come. A message to a group not heard still marks where to pick up.
+    /// A node that restarts hears its store again in the order sent, and
+    /// says so of one picked up after from there.
+    ///
+    /// # Errors
+    ///
+    /// When `id` isn't held, as once it is older than every message kept,
+    /// or more than `at_most` came after it.
     pub fn since(&self, groups: &Pattern, id: &str, at_most: usize) -> Result<Since, Missed> {
         let mark = *self.message_ids.get(id).ok_or(Missed::Unheld)?;
-        let mut after: Vec<(u64, &Arc<Message>)> = Vec::new();
-        for message in &self.messages {
-            if !message.groups.iter().any(|group| groups.matches(group)) {
-                continue;
-            }
-            let Some(&heard) = self.message_ids.get(&message.id) else {
-                continue;
-            };
-            if heard > mark {
-                if after.len() == at_most {
-                    return Err(Missed::Unheld);
-                }
-                after.push((heard, message));
-            }
+        let messages: Vec<Message> = self
+            .by_heard
+            .range((Bound::Excluded(mark), Bound::Unbounded))
+            .map(|(_, message)| message)
+            .filter(|message| message.groups.iter().any(|group| groups.matches(group)))
+            .take(at_most.saturating_add(1))
+            .map(|message| Message::clone(message))
+            .collect();
+        if messages.len() > at_most {
+            return Err(Missed::MoreThan(at_most));
         }
-        after.sort_unstable_by_key(|(heard, _)| *heard);
         Ok(Since {
-            messages: after
-                .into_iter()
-                .map(|(_, message)| Message::clone(message))
-                .collect(),
-            stored: false,
+            messages,
+            stored: mark < 0,
         })
     }
 

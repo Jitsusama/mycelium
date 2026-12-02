@@ -4203,18 +4203,24 @@ again for the whole state. Its first messages are the latest `recent`,
 or, where it names `"after"`, a message's id, every one the node heard
 after it, in the order heard, so a reader coming back picks up where it
 stopped. Heard, not sent: a message caught up over a link late, or sent
-by a machine whose clock runs behind, still comes. A node that restarts
-hears its store again in the order sent. `"after"` is read only with
-`"groups"`, as a watch of sessions alone has no messages.
+by a machine whose clock runs behind, still comes, as does one a rescan
+of the store reads, which every watch hearing it is sent. A node that
+restarts hears its store again in the order sent, before anything that
+comes while it reads. `"after"` is read only with `"groups"`, as a watch
+of sessions alone has no messages.
 `{"PickedUp": {"after"}}` comes just before the first `MessagesChanged`
-when it holds them all. Where the node holds no message `"after"`
-names, as once it is older than all it keeps, or more than 1,000 came
-after it, `{"NotHeld": {"id"}}` comes there instead, and the first
-`MessagesChanged` holds the latest `recent`. A node older than
-`"after"` says neither, and `mycelium watch` says so. `mycelium watch`
-ends 1 once the node closes the watch, even partway through a line,
-saying so, since a reader can't otherwise tell a node gone from a watch
-that ended.
+when it holds every one heard since the node started, with
+`"stored": true` where the node read `"after"` from its store as it
+started: the order heard before a start isn't kept, so one caught up
+late before it may not come. Where the node holds no message `"after"`
+names, as once it is older than all it keeps, `{"NotHeld": {"id"}}`
+comes there instead, and the first `MessagesChanged` holds the latest
+`recent`; where more than 1,000 came after it, the same, with
+`"more_than": 1000`. A node older than `"after"` says neither, and
+`mycelium watch` says so. `mycelium watch` ends 1 once the node closes
+the watch, even partway through a line, saying so, since a reader can't
+otherwise tell a node gone from a watch that ended, and ends 1 saying it
+couldn't read a line the node sent, rather than skipping it.
 
 A group is named by dot-separated tokens: the mesh's `#quest/4uhc5q` is
 `quest.4uhc5q`, and a peer's `@4UHC5Q` is `peer.4uhc5q`. A pattern takes

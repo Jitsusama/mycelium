@@ -64,14 +64,24 @@ impl Client {
         self.next()
     }
 
+    /// The next line, read as `T`: a node letting go partway through a
+    /// line is unexpected EOF, and a whole line that doesn't read as `T`
+    /// invalid data, so a reader can tell a node gone from one saying what
+    /// this side doesn't know.
     fn next<T: for<'de> serde::Deserialize<'de>>(&mut self) -> io::Result<Option<T>> {
         let mut line = String::new();
         if self.reading.read_line(&mut line)? == 0 {
             return Ok(None);
         }
+        if !line.ends_with('\n') {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "the node hung up partway through a line",
+            ));
+        }
         serde_json::from_str(&line)
             .map(Some)
-            .map_err(io::Error::other)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
     }
 
     fn read<T: for<'de> serde::Deserialize<'de>>(&mut self) -> io::Result<T> {

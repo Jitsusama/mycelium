@@ -2711,6 +2711,14 @@ fn watch(socket: &Path, groups: Pattern, recent: usize, after: Option<String>) -
         let event = match client.next_event() {
             Ok(Some(event)) => event,
             Ok(None) => break,
+            // A line this command can't read ends the watch rather than
+            // skipping what it said, which may have been a message.
+            Err(why) if why.kind() == io::ErrorKind::InvalidData => {
+                return Err(io::Error::new(
+                    io::ErrorKind::ConnectionAborted,
+                    format!("the watch ended: mycelium couldn't read what the node said: {why}"),
+                ));
+            }
             // A node letting go partway through a line ends the watch as surely.
             Err(why) => {
                 return Err(io::Error::new(
@@ -2720,13 +2728,31 @@ fn watch(socket: &Path, groups: Pattern, recent: usize, after: Option<String>) -
             }
         };
         match &event {
+            Event::NotHeld {
+                id,
+                more_than: Some(most),
+            } => {
+                unsaid = None;
+                tell!(
+                    "mycelium: more than {most} came after {id}, so the latest {recent} \
+                     come instead"
+                );
+            }
             Event::NotHeld { id, .. } => {
                 unsaid = None;
                 tell!(
                     "mycelium: the node holds no message {id}, so the latest {recent} come instead"
                 );
             }
-            Event::PickedUp { .. } => unsaid = None,
+            Event::PickedUp { after, stored } => {
+                unsaid = None;
+                if *stored {
+                    tell!(
+                        "mycelium: the node started after {after}, so one caught up late before \
+                         it started may not come"
+                    );
+                }
+            }
             Event::MessagesChanged { .. } => {
                 if let Some(id) = unsaid.take() {
                     tell!(
