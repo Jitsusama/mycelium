@@ -156,6 +156,14 @@ The harness mesh's messages and presence, carried between machines:
   each whole as a JSON line. `mycelium said` prints what you said to
   sessions through this machine, with when each was taken up and
   answered.
+- `mycelium receipt ASK` says what became of the answers to one ask, a
+  sentence a step: each proposal, answer and reply, and each cell that
+  says it heard an answer, read from the fields of the omni ask record
+  its thread carries; a question put on the ask answers nothing.
+  `--follow` goes on until a cell has heard one or the ask is settled,
+  withdrawn, merged or replaced, failing if the node closes the watch
+  first; `--json` prints the thread's messages instead. It names the ask
+  by its whole id, and fails where the node no longer holds it.
 - `mycelium swarm` shows the realm's teams in a terminal, nested as
   they are and those needing you first, with how many of each one's
   sessions need you, are stuck, move or wait; `mycelium swarm <TEAM>`

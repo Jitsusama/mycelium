@@ -52,6 +52,7 @@
 //! - [`mesh`]: the harness mesh's files read as records
 //! - [`state`]: what one node holds in memory
 //! - [`unanswered`]: the questions waiting and holds standing on the mesh
+//! - [`receipt`]: what became of the answers to one ask, a step a sentence
 //! - [`words`]: the person's own words to sessions, and what became of
 //!   each
 //! - [`node`]: the node itself
@@ -131,6 +132,7 @@ pub mod placement;
 pub mod placements;
 pub mod places;
 pub mod reach;
+pub mod receipt;
 pub mod receptor;
 pub mod record;
 pub mod rejoin;
