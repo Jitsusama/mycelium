@@ -1,6 +1,7 @@
 //! The tests of machines made from demand ([`crate::node::demand`]): a
 //! room kept while it is used, the budget makes are held to, starts
-//! packed onto a room, and marks taken from a machine's maker.
+//! packed onto a room, marks taken from a machine's maker, and the
+//! taints file read by its one reader apart from every placement.
 //!
 //! Long because its cases share the room, book and budget its helpers
 //! make, and a case split from them would make those again elsewhere.
@@ -12,6 +13,10 @@ use super::*;
 use crate::declared::{Effect, Taint};
 use crate::made::{Doubt, Marks, Via};
 use crate::node::demand::{self, Demand, EMPTY_FOR, Makes, Use, WORLD};
+
+/// The account a build's sandbox shows root as, which owns the folders
+/// above a test's own there, trusted above its taints file.
+const SANDBOX: [u32; 1] = [65534];
 
 /// The time of day the tests take as now, so none hangs on the clock.
 fn pinned_now() -> jiff::Timestamp {
@@ -687,6 +692,7 @@ fn a_via_machine_is_marked_only_by_its_via_marks() {
             via_marks: given,
             makes_within: None,
             taints: None,
+            taint_owners: Vec::new(),
         },
         "work",
     );
@@ -766,6 +772,7 @@ async fn a_via_machine_given_a_cost_is_counted_by_the_budget_once_it_links() {
             via_marks: demand::via_marks(&programs, said).expect("each marks a --via"),
             makes_within: Some(dir.path().join("budget.json")),
             taints: None,
+            taint_owners: Vec::new(),
         },
         "work",
     );
@@ -822,6 +829,7 @@ fn a_node_started_again_keeps_world_machines_off_ground_work() {
             .expect("it marks a --via"),
         makes_within: None,
         taints: None,
+        taint_owners: Vec::new(),
     };
     let membership = Realm {
         name: "work".to_owned(),
@@ -885,6 +893,7 @@ fn the_taints_file_keeps_work_off_a_machine_till_its_line_goes() {
     given.book = Book::at(dir.path().join("made.jsonl")).of_realm("work");
     given.demand = demand::Given {
         taints: Some(taints.clone()),
+        taint_owners: SANDBOX.to_vec(),
         ..demand::Given::default()
     };
     let membership = Realm {
@@ -902,6 +911,8 @@ fn the_taints_file_keeps_work_off_a_machine_till_its_line_goes() {
         .store
         .put_machine(&claiming("harbour", &["basin"]))
         .expect("what it says is kept");
+    // The node's reader reads it; here, each read is taken by hand.
+    let _ = shared.demand.tainted();
 
     let person = Admits::Asker(made::PERSON.to_owned());
     let mut on_it = work(vec![Need::Machine("harbour".to_owned())]);
@@ -920,14 +931,140 @@ fn the_taints_file_keeps_work_off_a_machine_till_its_line_goes() {
 
     fs::write(&taints, "# shown now\n").expect("written");
     on_it.tolerates.clear();
+    let _ = shared.demand.tainted();
     assert!(
         !placed(&on_it),
         "its line gone at one read, which may have caught a write part-way, it waits"
     );
+    let _ = shared.demand.tainted();
     assert!(
         placed(&on_it),
         "read again unchanged, it takes work again with no restart"
     );
+}
+
+// Every placement read the taints file on the node's own thread, so a
+// file on a stalled disk stalled every ask, and asking took the reads a
+// taint lifts at.
+#[test]
+fn no_look_at_the_machines_reads_the_taints_file() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let taints = dir.path().join("vias-taints");
+    fs::write(&taints, "harbour unshown not yet shown\n").expect("written");
+    fs::set_permissions(&taints, fs::Permissions::from_mode(0o644)).expect("set");
+    let mut given = bare("/nowhere/steer".into(), None);
+    given.book = Book::at(dir.path().join("made.jsonl")).of_realm("work");
+    given.demand = demand::Given {
+        taints: Some(taints.clone()),
+        taint_owners: SANDBOX.to_vec(),
+        ..demand::Given::default()
+    };
+    let membership = Realm {
+        name: "work".to_owned(),
+        machine: "skiff".to_owned(),
+    };
+    let (to_dial, _) = mpsc::unbounded_channel();
+    let (shared, _) = Shared::of(
+        Memory::default(),
+        (membership.hello(), "/nowhere/node".into()),
+        given,
+        to_dial,
+    );
+    shared
+        .store
+        .put_machine(&claiming("harbour", &["basin"]))
+        .expect("what it says is kept");
+    let person = Admits::Asker(made::PERSON.to_owned());
+    let on_it = work(vec![Need::Machine("harbour".to_owned())]);
+    let placed = || {
+        matches!(
+            shared.place(&on_it, Counts::Never, None, Screen::Ground, &person),
+            Placement::Placed { .. }
+        )
+    };
+    let _ = shared.demand.tainted();
+    assert!(!placed(), "the file taints harbour");
+
+    fs::write(&taints, "# shown now\n").expect("written");
+    for _ in 0..3 {
+        let _ = shared.machines();
+        let _ = shared.known_machines();
+        assert!(
+            !placed(),
+            "no look at the machines reads it, placements' included"
+        );
+    }
+    let _ = shared.demand.tainted();
+    assert!(!placed(), "the reader's first read to lack it holds it");
+    let _ = shared.demand.tainted();
+    assert!(placed(), "and its next lifts it");
+}
+
+// The taints file was read only as work was placed, so a node placing
+// nothing never saw a line go, and one placing much read it all day.
+#[tokio::test]
+async fn a_node_reads_its_taints_file_apart_as_it_changes() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let taints = dir.path().join("vias-taints");
+    fs::write(&taints, "harbour unshown not yet shown\n").expect("written");
+    fs::set_permissions(&taints, fs::Permissions::from_mode(0o644)).expect("set");
+    let mut given = bare("/nowhere/steer".into(), None);
+    given.book = Book::at(dir.path().join("made.jsonl")).of_realm("work");
+    given.demand = demand::Given {
+        taints: Some(taints.clone()),
+        taint_owners: SANDBOX.to_vec(),
+        ..demand::Given::default()
+    };
+    let membership = Realm {
+        name: "work".to_owned(),
+        machine: "skiff".to_owned(),
+    };
+    let (to_dial, _) = mpsc::unbounded_channel();
+    let (shared, _) = Shared::of(
+        Memory::default(),
+        (membership.hello(), "/nowhere/node".into()),
+        given,
+        to_dial,
+    );
+    shared
+        .store
+        .put_machine(&claiming("harbour", &["basin"]))
+        .expect("what it says is kept");
+    let person = Admits::Asker(made::PERSON.to_owned());
+    let on_it = work(vec![Need::Machine("harbour".to_owned())]);
+    let placed = || {
+        matches!(
+            shared.place(&on_it, Counts::Never, None, Screen::Ground, &person),
+            Placement::Placed { .. }
+        )
+    };
+    let mut reads = shared.demand.taint_reads();
+    let reading = tokio::spawn(shared.clone().read_taints());
+
+    tokio::time::timeout(Duration::from_secs(30), reads.wait_for(|read| *read >= 1))
+        .await
+        .expect("it reads the file as it begins")
+        .expect("the reader reads");
+    assert!(!placed(), "what it read keeps work off harbour");
+    // Written again at each read till the line lifts, so each read waits on
+    // a write heard, never on the reader's clock.
+    let mut writes = 0;
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while !placed() {
+            fs::write(&taints, format!("# shown now, write {writes}\n")).expect("written");
+            writes += 1;
+            reads.changed().await.expect("the reader reads");
+        }
+    })
+    .await
+    .expect("hearing the file change, it reads it till the line lifts");
+    assert!(
+        *reads.borrow() >= 3,
+        "at two reads lacking it, beside the first"
+    );
+    reading.abort();
 }
 
 // A taints file refused as the node started keeps work off every machine,
@@ -943,6 +1080,7 @@ async fn no_machine_is_made_while_the_taints_file_was_never_read() {
     let mut given = bare("/nowhere/steer".into(), None);
     given.demand = demand::Given {
         taints: Some(taints.clone()),
+        taint_owners: SANDBOX.to_vec(),
         ..demand::Given::default()
     };
     let membership = Realm {
@@ -967,6 +1105,7 @@ async fn no_machine_is_made_while_the_taints_file_was_never_read() {
         once: None,
         strict: false,
     };
+    let _ = shared.demand.tainted();
     for refused in [
         shared
             .start_on_free(start(), "nowhere".to_owned(), None)
@@ -980,6 +1119,7 @@ async fn no_machine_is_made_while_the_taints_file_was_never_read() {
         );
     }
     fs::set_permissions(&taints, fs::Permissions::from_mode(0o644)).expect("set");
+    let _ = shared.demand.tainted();
     let why = shared
         .start_on_free(start(), "nowhere".to_owned(), None)
         .await

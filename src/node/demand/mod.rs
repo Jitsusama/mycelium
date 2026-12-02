@@ -8,7 +8,8 @@
 //! what a machine reaches and refuses is taken from its maker's word, kept
 //! in its make's line or written with `--via-marks`, so no machine draws
 //! the cells that need a network such as [`WORLD`] by saying it reaches
-//! it.
+//! it. And the taints file `--vias-taints` names keeps work off the
+//! machines it names, read by the node's one reader of it (`taints.rs`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -20,14 +21,15 @@ use serde::Deserialize;
 use crate::declared::{Declared, Effect, Taint};
 use crate::facts;
 use crate::handover;
-use crate::link::dial::Program;
-use crate::made::{Book, Doubt, Made, Marks, Via};
+use crate::made::{Book, Doubt, Made, Marks};
 use crate::offer::Costs;
 
+mod given;
 mod taints;
 
+pub use given::{Given, ViaMarks, via_marks};
 use taints::Taints;
-pub use taints::{Tainted, taint, taints_said};
+pub use taints::{HEARD, Tainted, names_it, taint, taints_said};
 
 /// How long a room made for agents stands with no work in it or on its
 /// way ([`Seen::room_use`]) before it is let go: long enough that a cell
@@ -105,42 +107,6 @@ impl Drop for Running {
     }
 }
 
-/// Each `--via` machine's name, as its dial learns it once linked, with
-/// what its `--via-marks` said of it.
-pub type ViaMarks = Vec<(Arc<OnceLock<String>>, Via)>;
-
-/// What a node is given of its makes' demand: each `--via` machine's
-/// marks, by the name its dial learns, and the budget file, if any.
-#[derive(Default)]
-pub struct Given {
-    /// Each `--via` machine's name, as its dial learns it, and its marks.
-    pub via_marks: ViaMarks,
-    /// The file `--makes-within` names.
-    pub makes_within: Option<PathBuf>,
-    /// The file `--vias-taints` names.
-    pub taints: Option<PathBuf>,
-}
-
-/// Each `--via-marks` given, by the name its `--via` machine's dial learns
-/// as it links, so the marks follow the machine rather than its place.
-///
-/// # Errors
-///
-/// When one names a place no `--via` of `programs` dials, as a mistyped
-/// place would leave the machine it meant unmarked.
-pub fn via_marks(programs: &[Program], marks: Vec<(String, Via)>) -> Result<ViaMarks, String> {
-    marks
-        .into_iter()
-        .map(|(place, marks)| {
-            let program = programs
-                .iter()
-                .find(|program| program.place == place)
-                .ok_or_else(|| format!("--via-marks names {place}, but no --via dials it"))?;
-            Ok((program.named.clone(), marks))
-        })
-        .collect()
-}
-
 impl Demand {
     /// What a node of `realm` keeps, from what it was given.
     pub fn of(given: Given, realm: &str) -> Self {
@@ -153,20 +119,43 @@ impl Demand {
             via: given.via_marks,
             kept: Mutex::default(),
             makes: Arc::new(Makes::at(given.makes_within, realm).counting(costing)),
-            taints: Taints::at(given.taints),
+            taints: Taints::at(given.taints, given.taint_owners),
         }
     }
 
-    /// What the taints file says now, read at each ask, as the agent
-    /// rooms are, and held between its reads as `taints.rs` says.
+    /// What the taints file says now, read by the node's one reader of
+    /// it alone ([`super::Shared::read_taints`]), and held between its
+    /// reads as `taints.rs` says: each read is one of the two running a
+    /// taint lifts at, and may wait on a stalled disk, so every look at
+    /// the machines takes [`Demand::held_taints`].
     #[must_use]
     pub fn tainted(&self) -> Tainted {
         self.taints.read()
     }
 
+    /// The taints file `--vias-taints` names, if any.
+    #[must_use]
+    pub fn taints_file(&self) -> Option<&std::path::Path> {
+        self.taints.file()
+    }
+
+    /// How many reads of the taints file were folded into what is held,
+    /// told as each is.
+    #[cfg(test)]
+    pub fn taint_reads(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.taints.reads()
+    }
+
+    /// What is held of the taints file, as its reader's last read left it
+    /// ([`Demand::tainted`]), moving no taint nearer its lift.
+    #[must_use]
+    pub fn held_taints(&self) -> Tainted {
+        self.taints.held()
+    }
+
     /// Why no machine may be made now, where the taints file has never
-    /// been read ([`Demand::tainted`]): one made would be kept from work
-    /// as every other machine is, and let go unused.
+    /// been read ([`Demand::held_taints`]): one made would be kept from
+    /// work as every other machine is, and let go unused.
     #[must_use]
     pub fn makes_nothing(&self) -> Option<String> {
         self.taints.makes_nothing()
@@ -781,19 +770,4 @@ fn dollars(billionths: u128) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn amounts_read_in_billionths_without_rounding() {
-        assert_eq!(nanos("0.12"), Some(120_000_000));
-        assert_eq!(nanos("2"), Some(2_000_000_000));
-        assert_eq!(nanos(".5"), Some(500_000_000));
-        assert_eq!(nanos("1.0000000001"), None, "finer than a billionth");
-        assert_eq!(nanos("1.5000000000"), Some(1_500_000_000));
-        assert_eq!(nanos("one"), None);
-        assert_eq!(nanos("."), None);
-        assert_eq!(dollars(1_500_000_000), "1.5");
-        assert_eq!(dollars(2_000_000_000), "2");
-    }
-}
+mod tests;

@@ -3240,9 +3240,10 @@ it, lasts only until a restart, which loses nothing, since such a
 machine never reaches `world`.
 
 A node started with `--vias-taints FILE` gives the machines it links
-with taints beside their own, read again at each placement, so a
-machine may be kept from work, or let back to it, without the node
-starting again: a `MACHINE KEY WHY` line each, MACHINE the name the
+with taints beside their own, read by one reader apart from every look
+at the machines, as its folder says it changed and at least every 30
+seconds, so a machine may be kept from work, or let back to it, without
+the node starting again: a `MACHINE KEY WHY` line each, MACHINE the name the
 machine says for itself, WHY optional, blank lines and those starting
 `#` passed over. Each line's taint is `never`, so work that doesn't
 tolerate KEY never goes to MACHINE, as `--tolerate KEY` on a start lets
@@ -3253,21 +3254,34 @@ said nothing of itself is held out of reach instead, taking no work
 while the file names it, since a carry takes a room that says something
 as the person's own. The file is refused as `--vias-file` is: where it
 isn't a plain file, a user other than the node's or root owns it, or
-its group or anyone may write it, judged on the file it opened. What a
-read adds holds at once, but a taint lifts only once two reads running
-don't give it, whatever else changed, as a links file's line goes.
-Placements may read it moments apart, so that guards little against a
-file written in place: write it whole, by renaming a new file into its
-place, so no read finds it short. A file refused, or one that can't be
-read, keeps the taints held, so a slip keeps work where it was kept;
-before any read of it could be taken, as when the node starts on one
-refused, no work goes to another machine, and none is made, until one
-can. A file taken away gives none, which is how its taints are lifted,
-so its folder is held to the same owners, and may be written by others
-only where it is sticky; a file gone from any other folder is refused,
-as is a link left pointing nowhere. Each change in that, and a file not
-there, is said in the node's journal once. A node older than the flag
-refuses to start with it.
+its group or anyone may write it, judged on the file it opened, and so
+is one below a folder a user other than the node's or root owns, or
+its group or anyone may write unless it is sticky, each folder judged
+as the path is given and as it resolves, so nobody else can swap a
+folder above it. A file that is a link is held, link by link, to the
+same for each folder it passes through, and each link to having been
+made by the node's user, root or a trusted owner, so a link planted in
+a sticky folder lifts nothing. A relative path is named from where the
+node starts. What a read adds holds at once, but a taint lifts only once
+two reads running don't give it, whatever else changed, as a links
+file's line goes. The watch hears the file made, renamed, removed, its
+mode or its folder's changed and, on Linux, its writer closing it, not
+each write part-way; elsewhere each write is heard, so a write in place
+may be read moments apart: write it whole, by renaming a new file into
+its place, so no read finds it short. A folder that can't be watched is
+said, and the file read every 30 seconds alone. A read that fails is
+said, and the next taken as ever. A file refused, one
+that can't be read, or one not there keeps the taints held, so a slip
+keeps work where it was kept; before any read of it could be taken, as
+when the node starts on one refused or not yet written, no work goes to
+another machine, and none is made, until one can. Writing the file
+empty is how its taints are lifted: a file not there is never read as
+saying nothing, so taking it away, or a path given wrong, lifts
+nothing, and a link left pointing nowhere is refused. Each change in
+that is said in the node's journal once. Every look at the machines,
+placements, status asks and makes alike, takes what the last read
+held, so none waits on a file on a stalled disk, and asking lifts
+nothing. A node older than the flag refuses to start with it.
 
 The node holds its own makes to a budget it reads from a plain JSON
 file named by `--makes-within FILE`, read again at each make, so it may

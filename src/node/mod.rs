@@ -241,6 +241,13 @@ const LEAVING_EVERY: Duration = Duration::from_secs(60);
 /// second.
 const FENCES_SEEN_EVERY: Duration = Duration::from_secs(2);
 
+/// How often at least the taints file is read, for a change its folder's
+/// watch can't hear: one to what a link points at, to a folder above its
+/// own, or a watch that couldn't be made, which is said. Two reads
+/// running lift a taint, so a line taken out lifts within twice this
+/// unheard.
+const TAINTS_READ_EVERY: Duration = Duration::from_secs(30);
+
 /// The longest a session is held as being reopened by a start running
 /// here, relayed or asked of this node, that hasn't answered. One
 /// answered is let go at once, since its holder's record then says it is
@@ -1891,6 +1898,7 @@ where
     let seeing_fences = tokio::spawn(shared.clone().see_fences());
     let signalling = tokio::spawn(shared.clone().signal_receptors());
     let feeding = tokio::spawn(shared.clone().feed_cells());
+    let reading_taints = tokio::spawn(shared.clone().read_taints());
     let easing = eases.map(|eases| tokio::spawn(shared.clone().ease(eases)));
     let Kept {
         sharing,
@@ -2030,6 +2038,7 @@ where
     seeing_fences.abort();
     signalling.abort();
     feeding.abort();
+    reading_taints.abort();
     // Neither the easing nor the keeping of receptors outlives the node.
     for task in [&easing, &keeping_receptors].into_iter().flatten() {
         task.abort();
@@ -6514,13 +6523,13 @@ impl<S: Store> Shared<S> {
     /// Each other machine of the realm that hasn't left, as its links last
     /// carried it, held for agents where this node names it a room
     /// ([`made::Book::agent_rooms`]), reaching and refusing as its maker
-    /// marked it ([`demand::Demand::mark`]), and refusing too what the
-    /// taints file gives it ([`demand::Demand::tainted`]).
+    /// marked it ([`demand::Demand::mark`]), and refusing too what is
+    /// held of the taints file ([`demand::Demand::held_taints`]).
     fn others(&self) -> Vec<facts::Machine> {
         let now = jiff::Timestamp::now();
         let rooms = self.book.agent_rooms();
         let doubt = self.book.ends().doubt;
-        let tainted = self.demand.tainted();
+        let tainted = self.demand.held_taints();
         self.store
             .machines()
             .into_iter()
@@ -8340,6 +8349,81 @@ impl<S: Store> Shared<S> {
             .iter()
             .filter_map(|presence| asker::Claim::of(&presence.session, &presence.body))
             .collect()
+    }
+
+    /// Reads the taints file `--vias-taints` names, apart from every look
+    /// at the machines, which take what its last read held: as it begins,
+    /// each time its folder says the file changed, and at least each
+    /// [`TAINTS_READ_EVERY`], for a change no watch can hear, such as one
+    /// to what a link points at. Each read is taken off the node's
+    /// threads, so a file on a stalled disk stalls nothing but this, and
+    /// reads are folded one at a time, so none folded late lifts a taint
+    /// a later one gave. Changes heard while a read runs make one read. A
+    /// read that panics is said and the next taken as ever, so what is
+    /// held never freezes unsaid.
+    async fn read_taints(self) {
+        let Some(file) = self.demand.taints_file().map(Path::to_path_buf) else {
+            return;
+        };
+        let (tell, mut told) = mpsc::unbounded_channel();
+        // Kept while this reads; one that can't be made leaves the reads
+        // to the clock alone.
+        let watching = match Self::taints_watch(&file, tell) {
+            Ok(watcher) => Some(watcher),
+            Err(why) => {
+                eprintln!(
+                    "the taints file {} is read each {} s alone, as its folder can't be \
+                     watched: {why}",
+                    file.display(),
+                    TAINTS_READ_EVERY.as_secs()
+                );
+                None
+            }
+        };
+        let mut hearing = watching.is_some();
+        let mut every = ticking(TAINTS_READ_EVERY);
+        every.tick().await;
+        loop {
+            let demand = Arc::clone(&self.demand);
+            match tokio::task::spawn_blocking(move || demand.tainted()).await {
+                Ok(_) => {}
+                Err(error) if error.is_panic() => eprintln!(
+                    "a read of the taints file {} panicked, so what was held stands: {error}",
+                    file.display()
+                ),
+                Err(_) => return,
+            }
+            tokio::select! {
+                _ = every.tick() => {}
+                heard = told.recv(), if hearing => hearing = heard.is_some(),
+            }
+            while told.try_recv().is_ok() {}
+        }
+    }
+
+    /// A watch of the taints file `file`'s folder, telling `tell` of each
+    /// change it hears that names the file or the folder
+    /// ([`demand::names_it`]).
+    fn taints_watch(
+        file: &Path,
+        tell: mpsc::UnboundedSender<()>,
+    ) -> Result<notify::RecommendedWatcher, String> {
+        use notify::Watcher as _;
+        let folder = file.parent().ok_or("it has no folder")?;
+        let named = file.to_path_buf();
+        let mut watcher = crate::watching::hearing(
+            move |event: notify::Result<notify::Event>| {
+                if demand::names_it(&event, &named) {
+                    let _ = tell.send(());
+                }
+            },
+            demand::HEARD,
+        )
+        .map_err(|error| error.to_string())?;
+        watcher
+            .watch(folder, notify::RecursiveMode::NonRecursive)
+            .map_err(|error| error.to_string())?;
+        Ok(watcher)
     }
 
     /// Keeps the strictest fence each session here shows, looking again

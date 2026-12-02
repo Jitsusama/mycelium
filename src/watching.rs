@@ -37,7 +37,21 @@ pub const CHANGES: EventKindMask = EventKindMask::CREATE
 ///
 /// When the system's watch can't be made.
 pub fn watcher<F: EventHandler>(handler: F) -> notify::Result<RecommendedWatcher> {
-    RecommendedWatcher::new(handler, Config::default().with_event_kinds(CHANGES))
+    hearing(handler, CHANGES)
+}
+
+/// A watcher telling `handler` only the `kinds` of change in the folders
+/// it is then asked to watch, for a watch that needs other than
+/// [`CHANGES`], such as a writer closing a file.
+///
+/// # Errors
+///
+/// When the system's watch can't be made.
+pub fn hearing<F: EventHandler>(
+    handler: F,
+    kinds: EventKindMask,
+) -> notify::Result<RecommendedWatcher> {
+    RecommendedWatcher::new(handler, Config::default().with_event_kinds(kinds))
 }
 
 /// What became of a path a change asked a watcher to watch.
