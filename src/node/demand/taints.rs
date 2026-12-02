@@ -977,6 +977,34 @@ mod tests {
         );
     }
 
+    // Light round council-20261202T174111933-000019: a Mac's events name
+    // a file by its real path, /private/var for /var, so a taints file
+    // named through a link was never heard and waited on the clock.
+    #[test]
+    fn a_file_named_through_a_linked_folder_is_heard_by_its_real_path() {
+        use notify::event::{CreateKind, EventKind};
+        let dir = tempfile::tempdir().expect("a folder");
+        let real = dir.path().join("real");
+        std::fs::create_dir(&real).expect("made");
+        std::os::unix::fs::symlink(&real, dir.path().join("linked")).expect("linked");
+        let file = dir.path().join("linked").join("vias-taints");
+        let made = |path: PathBuf| {
+            Ok(notify::Event::new(EventKind::Create(CreateKind::File)).add_path(path))
+        };
+        assert!(
+            names_it(&made(real.join("vias-taints")), &file),
+            "the file, by its real path"
+        );
+        assert!(
+            names_it(&made(real.clone()), &file),
+            "its folder, by its real path"
+        );
+        assert!(
+            !names_it(&made(real.join("another")), &file),
+            "but not another file there"
+        );
+    }
+
     // Taking the file away lifted its taints, so a folder others may
     // write let them lift every one, and a link left pointing nowhere
     // lifted them though nobody took the file away; a file never there
