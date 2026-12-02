@@ -88,6 +88,7 @@ pub use hub::{
 mod link_end;
 mod network;
 mod once;
+mod room_trees;
 pub use network::{Holding, Standing, records as network_records};
 mod signals;
 mod spares;
@@ -12237,6 +12238,7 @@ impl<S: Store> Shared<S> {
                 within
             };
             asked.work.fence = declaring_at_least(asked.work.fence, fence);
+            self.seated_on_room(&machine, &mut asked).await;
             return self.asked_there(&machine, asked, false, within).await;
         }
         // Held only while it starts here, never as it waited for room or
