@@ -11029,6 +11029,32 @@ impl<S: Store> Shared<S> {
         started
     }
 
+    /// Whether a holder of `command` a terminal starts here would bring
+    /// back a session something here brings back already, judged as a
+    /// start relayed here of it is ([`Self::relayed_over`]), but needing
+    /// no session to have ended here, since a session moved into a hold
+    /// may be one a pi host here closed a moment ago. It holds nothing
+    /// once answered, so a hold started after it may meet another
+    /// started meanwhile; it shuts out the person's own mistake, a second
+    /// pi resuming a session still live, rather than a race.
+    async fn may_hold(&self, command: &[String]) -> Reply {
+        let sessions = hold::turn::sessions_named(command);
+        if sessions.is_empty() {
+            return Ok(Response::MayHold);
+        }
+        let begins = hold::turn::words_named(command);
+        let mut holds = self.hold_reopenings(&sessions, None, &begins)?;
+        let judging = match self.judged_since_asked().await {
+            Ok(()) => self.reopenable(&sessions, &begins, false),
+            Err(why) => Err(why),
+        };
+        if let Ok(begun) = &judging {
+            holds.extend_from_slice(begun);
+        }
+        self.let_reopenings_go(&holds);
+        judging.map(|_| Response::MayHold)
+    }
+
     /// As [`Self::relayed_over`], over a link whose key proved nothing.
     #[cfg(test)]
     async fn relayed(&self, from: &str, asked: Start) -> Reply {
@@ -13243,7 +13269,7 @@ async fn answered<S: Store>(shared: &Shared<S>, request: Result<Request, String>
         }
         Ok(Request::Orchestrating) => shared.orchestrating().await.into(),
         Ok(Request::Free { quest }) => shared.frees(quest).await.into(),
-        Ok(Request::MayHold { .. }) => Answer::Ok(Response::MayHold),
+        Ok(Request::MayHold { command }) => shared.may_hold(&command).await.into(),
         Ok(Request::Starts { act }) => shared.starts_asked(act).await.into(),
         Ok(Request::Rooms { act, machine }) => shared.rooms_asked(act, machine).await.into(),
         Ok(Request::Spawned {
@@ -28016,7 +28042,7 @@ esac
         );
         for (command, why) in [
             (&["pi", "--session", "s-ended"][..], "a session that ended"),
-            (&["pi", "--session", "s-ended"][..], "the same, asked again, held by nothing"),
+            (&["pi", "--session", "s-ended"][..], "the same, asked again"),
             (&["pi"][..], "a program resuming none"),
         ] {
             assert_eq!(

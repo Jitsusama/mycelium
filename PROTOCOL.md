@@ -2004,6 +2004,7 @@ reads one reply, `{"Ok": ...}` or `{"Err": "why"}`.
 | `{"Steer": {"address", "steer"}}` | `{"Steered": {"machine", "by", "carries_on", "carries_with"}}`, where it was put, who ordered a carry, whether the node carries it on, and whether with those it named |
 | `{"Orchestrates": {"heads", "quests"}}` | `"Orchestrated"`, recorded (A Carry an Orchestrator Orders) |
 | `{"Free": {"quest"}}` | `"Orchestrated"`, freed, from the person's own login |
+| `{"MayHold": {"command"}}` | `"MayHold"`, where nothing here brings back a session `command` resumes, or why one is; holds nothing (A Held Session) |
 | `{"Starts": {"act"}}` | `{"Starts": {"stopped", "newest"}}`, `stop`, `resume` or `list` from the person's own login |
 | `{"Rooms": {"act", "machine"}}` | `{"Rooms": {"rooms"}}`, after `add` or `remove` names `machine` a room or takes it out, or `list`, as the rooms below say |
 | `{"Update": {"machine"}}` | `{"Updated": ending}`, as its updater said it |
@@ -5789,6 +5790,16 @@ machine. `hold` is the same as `holds`, and the older spellings,
 work. The holder is its own process, in a session of its own, rather
 than the node's: restarting the node's service stops everything the node
 started, and a closing window hangs up on its own session only.
+
+A program resuming a session, as `pi --session <id>` does, is held only
+once the node says so: `holds add` asks `{"MayHold": {"command"}}`
+first, and the node judges it as a start relayed here would be, without
+needing the session to have ended here. One still live, parked, held,
+carried away or waiting for its turn is refused, with why, and nothing
+starts. A node that can't be reached, or too old to know the ask, lets
+the hold start, saying so. The node holds nothing once it answers, so a
+start of the same session elsewhere in the moment between its answer
+and the hold isn't caught.
 
 `mycelium holds <id> end` asks the node `{"End": {"held"}}` to end a
 held session for good, on whichever machine holds it: here, or over the
