@@ -97,6 +97,15 @@ fn unnamed_in(words: &[String]) -> bool {
         .any(|(at, word)| RESUMING_UNNAMED.contains(&word.as_str()) && !is_script(words, at + 1))
 }
 
+/// Whether a session `command` names is one its shell works out as it
+/// runs, as `--session "$S"` names one, so the words judged aren't the
+/// session it resumes.
+#[must_use]
+pub fn names_by_shell(command: &[String]) -> bool {
+    let _ = command;
+    false
+}
+
 /// Each word [`sessions_named`] finds, as `command` writes it, never the
 /// id a log's path ends in: the words pi may take for the start of an
 /// id, which a path's tail never is.
@@ -379,8 +388,14 @@ mod tests {
     // as `pi --continue`, skipped the ask without a word.
     #[test]
     fn a_command_resuming_a_session_it_doesnt_name_is_found() {
-        let cases: [(&[&str], bool); 8] = [
+        let cases: [(&[&str], bool); 12] = [
             (&["pi", "--continue"], true),
+            // Round council-20261202T100852211-000009: another program's
+            // `-c` or `-r` is its own, resuming no session of pi's.
+            (&["grep", "-r", "x"], false),
+            (&["python3", "-c", "print()"], false),
+            (&["sh", "-c", "grep -c x f"], false),
+            (&["true", "--continue"], false),
             (&["pi", "-c", "--model", "m"], true),
             (&["pi", "--resume"], true),
             (&["/nix/store/x-pi/bin/pi", "-r"], true),
@@ -392,6 +407,22 @@ mod tests {
         ];
         for (command, unnamed) in cases {
             assert_eq!(resumes_unnamed(&words(command)), unnamed, "{command:?}");
+        }
+    }
+
+    // Round council-20261202T100852211-000009: a script naming its session
+    // through a variable was judged by the variable's name.
+    #[test]
+    fn a_session_the_shell_works_out_is_found() {
+        let cases: [(&[&str], bool); 5] = [
+            (&["sh", "-c", "S=s-1; exec pi --session \"$S\""], true),
+            (&["sh", "-c", "exec pi --session=$S"], true),
+            (&["bash", "-c", "exec pi --session `cat id`"], true),
+            (&["sh", "-c", "exec pi --session s-1"], false),
+            (&["pi", "--session", "s-1"], false),
+        ];
+        for (command, worked_out) in cases {
+            assert_eq!(names_by_shell(&words(command)), worked_out, "{command:?}");
         }
     }
 
