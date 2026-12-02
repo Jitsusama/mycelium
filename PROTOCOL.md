@@ -4199,7 +4199,11 @@ code, or 255 when it couldn't run.
 A watch sends the whole state first, `SessionsChanged` and
 `MessagesChanged`, then each change: `SessionChanged`, `SessionForgotten`
 and `Message`. A client that falls too far behind is let go, and connects
-again for the whole state. Its first messages are the latest `recent`,
+again for the whole state, as one may be when a rescan brings more
+messages at once than a watch holds unread; `mycelium watch` then names
+the last message it printed, to pick up after. The node keeps the
+messages it heard last, so one is let go only once every message heard
+before it has been. Its first messages are the latest `recent`,
 or, where it names `"after"`, a message's id, every one the node heard
 after it, in the order heard, so a reader coming back picks up where it
 stopped. Heard, not sent: a message caught up over a link late, or sent

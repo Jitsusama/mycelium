@@ -686,7 +686,7 @@ enum Action {
     /// Each is a JSON line, the latest messages first. It ends failed,
     /// saying so, once the node closes the watch, as it does going down
     /// or letting go of a watch that fell behind.
-    #[command(after_help = "Example:\n  mycelium watch quest.* --after 2f95756a")]
+    #[command(after_help = "Example:\n  mycelium watch quest.* --after 1764661234567-2f95756a")]
     Watch {
         /// Which groups' messages, such as `quest.*`.
         #[arg(default_value = ">")]
@@ -2707,6 +2707,13 @@ fn watch(socket: &Path, groups: Pattern, recent: usize, after: Option<String>) -
         after: after.clone(),
     })?)?;
     let mut unsaid = after;
+    // The last message printed, which a reader the node lets go passes to
+    // --after to pick up where it stopped.
+    let mut last: Option<String> = None;
+    let closed = |last: Option<&str>| match last {
+        Some(id) => format!("the node closed the watch; pick up with --after {id}"),
+        None => "the node closed the watch".to_owned(),
+    };
     loop {
         let event = match client.next_event() {
             Ok(Some(event)) => event,
@@ -2723,10 +2730,19 @@ fn watch(socket: &Path, groups: Pattern, recent: usize, after: Option<String>) -
             Err(why) => {
                 return Err(io::Error::new(
                     io::ErrorKind::ConnectionAborted,
-                    format!("the node closed the watch: {why}"),
+                    format!("{}: {why}", closed(last.as_deref())),
                 ));
             }
         };
+        match &event {
+            Event::Message { message } => last = Some(message.id.clone()),
+            Event::MessagesChanged { messages } => {
+                if let Some(message) = messages.last() {
+                    last = Some(message.id.clone());
+                }
+            }
+            _ => {}
+        }
         match &event {
             Event::NotHeld {
                 id,
@@ -2767,7 +2783,7 @@ fn watch(socket: &Path, groups: Pattern, recent: usize, after: Option<String>) -
     }
     Err(io::Error::new(
         io::ErrorKind::ConnectionAborted,
-        "the node closed the watch",
+        closed(last.as_deref()),
     ))
 }
 

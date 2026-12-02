@@ -11,9 +11,9 @@ use crate::record::{Message, Session};
 use crate::unanswered::{Open, Unanswered};
 use crate::wire::Event;
 
-/// How many messages the node keeps in memory, oldest let go first. The
-/// mesh keeps a week of them, a few thousand, so this holds all of them
-/// with room to spare.
+/// How many messages the node keeps in memory, the first heard let go
+/// first. The mesh keeps a week of them, a few thousand, so this holds
+/// all of them with room to spare.
 pub const KEPT_MESSAGES: usize = 50_000;
 
 /// Why a watch can't pick up after a message.
@@ -153,11 +153,20 @@ impl State {
         self.messages.insert(at, shared);
         self.unanswered
             .add(&message, jiff::Timestamp::now().as_millisecond());
+        // Let go in the order heard, as a watch picks up after a message
+        // in that order: one caught up late after a reader's mark then
+        // goes only once the mark has, and a pick-up after the mark is
+        // refused rather than missing it.
         while self.messages.len() > KEPT_MESSAGES {
-            if let Some(gone) = self.messages.pop_front()
-                && let Some(place) = self.message_ids.remove(&gone.id)
-            {
-                self.by_heard.remove(&place);
+            let Some((_, gone)) = self.by_heard.pop_first() else {
+                break;
+            };
+            self.message_ids.remove(&gone.id);
+            let at = self
+                .messages
+                .partition_point(|held| sent_first(held, &gone));
+            if self.messages.get(at).is_some_and(|held| held.id == gone.id) {
+                self.messages.remove(at);
             }
         }
         message
