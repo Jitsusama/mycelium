@@ -66,22 +66,33 @@ pub fn thread<'a>(ask: &str, later: &'a [Message]) -> Vec<&'a Message> {
         .collect()
 }
 
+/// How long past the newest message a followed receipt keeps one that
+/// answers something it hasn't seen. A heard or a reply crosses a link
+/// ahead of its answer by seconds, so ten minutes waits that out many
+/// times over, while a long follow holds only the realm's last minutes.
+const LINGERS: jiff::SignedDuration = jiff::SignedDuration::from_secs(600);
+
 /// What a followed receipt keeps of `messages`: the thread, and what may
-/// yet join it, a cell's heard or reply naming an answer not yet come,
-/// since it can cross a link ahead of that answer.
+/// yet join it, any message answering something, sent no more than
+/// [`LINGERS`] before the newest, since a heard or a plain reply can
+/// cross a link ahead of the answer it names.
 #[must_use]
 pub fn kept(ask: &str, messages: Vec<Message>) -> Vec<Message> {
     let threaded: Vec<String> = thread(ask, &messages)
         .iter()
         .map(|message| message.id.clone())
         .collect();
+    let sent = |message: &Message| message.at.parse::<jiff::Timestamp>().ok();
+    let newest = messages.iter().filter_map(sent).max();
+    let lingers = |message: &Message| {
+        message.re.is_some()
+            && newest
+                .zip(sent(message))
+                .is_some_and(|(newest, at)| newest.duration_since(at) <= LINGERS)
+    };
     messages
         .into_iter()
-        .filter(|message| {
-            threaded.contains(&message.id)
-                || (message.re.is_some()
-                    && (marked(message, "heard") || marked(message, "replies")))
-        })
+        .filter(|message| threaded.contains(&message.id) || lingers(message))
         .collect()
 }
 
