@@ -66,6 +66,13 @@ pub fn thread<'a>(ask: &str, later: &'a [Message]) -> Vec<&'a Message> {
         .collect()
 }
 
+/// What a followed receipt keeps of `messages`: the thread, and what may
+/// yet join it.
+#[must_use]
+pub fn kept(_ask: &str, messages: Vec<Message>) -> Vec<Message> {
+    messages
+}
+
 /// The receipt of `ask` that `later`, the messages kept after it, give,
 /// each time told in `zone`.
 #[must_use]
@@ -490,12 +497,90 @@ mod tests {
             "ok\u{7}\r\nfine",
             &json!({}),
         );
-        let read = read(&[reply]);
-        assert!(
-            read.steps[0].chars().all(|each| !each.is_control()),
-            "no control character reaches the terminal: {:?}",
-            read.steps
+        let proposal = said(
+            "1-x-1-\u{1b}[2Jaa",
+            "KELP01",
+            41,
+            ASK,
+            "",
+            &json!({"proposes": true}),
         );
-        assert!(!read.steps[0].contains('\n'), "a step is one line");
+        let read = read(&[reply, proposal]);
+        for step in &read.steps {
+            assert!(
+                step.chars().all(|each| !each.is_control()),
+                "no control character reaches the terminal, an id's included: {step:?}"
+            );
+            assert!(!step.contains('\n'), "a step is one line");
+        }
+    }
+
+    #[test]
+    fn a_heard_ahead_of_its_answer_is_in_its_thread_in_the_order_sent() {
+        let heard = said(
+            "1-F0BKO3-1-aaaa0004",
+            "F0BKO3",
+            43,
+            "1-launcher-1-aaaa0003",
+            "heard",
+            &json!({"heard": true}),
+        );
+        let answer = said(
+            "1-launcher-1-aaaa0003",
+            "launcher",
+            42,
+            ASK,
+            "Keep It",
+            &json!({}),
+        );
+        let read = read(&[heard, answer]);
+        assert_eq!(
+            (read.steps, read.stands),
+            (
+                vec![
+                    "launcher answered at Tue 19:42 (aaaa0003): Keep It.".to_owned(),
+                    "F0BKO3 heard aaaa0003 at Tue 19:43.".to_owned(),
+                ],
+                Stands::Heard
+            ),
+            "a heard that crossed a link ahead of its answer still hears it"
+        );
+    }
+
+    #[test]
+    fn a_follow_keeps_what_may_yet_join_the_thread_and_nothing_else() {
+        let early = said(
+            "1-F0BKO3-1-aaaa0004",
+            "F0BKO3",
+            43,
+            "1-launcher-1-aaaa0003",
+            "heard",
+            &json!({"heard": true}),
+        );
+        let elsewhere = said(
+            "1-x-1-aaaa0005",
+            "KELP01",
+            44,
+            "1-x-1-other",
+            "no",
+            &json!({}),
+        );
+        let answer = said(
+            "1-launcher-1-aaaa0006",
+            "launcher",
+            45,
+            ASK,
+            "yes",
+            &json!({}),
+        );
+        let ids: Vec<String> = kept(ASK, vec![early, elsewhere, answer])
+            .into_iter()
+            .map(|message| message.id)
+            .collect();
+        assert_eq!(
+            ids,
+            ["1-F0BKO3-1-aaaa0004", "1-launcher-1-aaaa0006"],
+            "a heard whose answer hasn't come is kept, and a message of no thread goes"
+        );
     }
 }
