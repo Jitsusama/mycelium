@@ -2844,6 +2844,10 @@ impl Drop for Stops {
     }
 }
 
+/// The carrying lock held ([`Shared::carrying`]), over the ordered
+/// carries told lately.
+type Carrying = tokio::sync::OwnedMutexGuard<Vec<ToldCarry>>;
+
 /// An ordered carry this node told a session here, kept a while so the
 /// command telling several of a quest's sessions in a row may have the
 /// node carry them all on with the last it tells, as it names them
@@ -3304,7 +3308,8 @@ struct Shared<S> {
     /// at work, so the node's loop keeps it awake by what was just read.
     judged: mpsc::UnboundedSender<bool>,
     /// How many judgements apart have begun and which last ended, so an
-    /// ask that weighs who may reopen what waits for one begun after it
+    /// ask that weighs who may reopen what, or a round of easing that
+    /// carries, waits for one begun after it
     /// ([`Shared::judged_since_asked`]).
     judgements: Arc<Judgements>,
 }
@@ -4087,8 +4092,9 @@ struct Judgements {
     ended: watch::Sender<u64>,
 }
 
-/// The longest an ask that weighs a reopening waits for a judgement of
-/// the sessions begun after it ([`Shared::judged_since_asked`]): the
+/// The longest an ask that weighs a reopening, or the node's own carry
+/// to ease its machine, waits for a judgement of the sessions begun
+/// after it ([`Shared::judged_since_asked`]): the
 /// presence folder waited on a contended disk for seconds on 29
 /// November, and one past this is refused rather than judged stale.
 const JUDGED_WITHIN: Duration = Duration::from_secs(60);
@@ -5202,12 +5208,14 @@ impl<S: Store> Shared<S> {
     }
 
     /// Waits for a judgement of the sessions begun after this ask, asking
-    /// for one, so who may reopen what is weighed from a presence written
-    /// just before the ask, never from the judgement before it: a session
-    /// that ended a moment ago, or an asker that just wrote its own
-    /// presence, would be judged as it stood before. Refused where none
-    /// ends within [`JUDGED_WITHIN`], since a reopening weighed stale may
-    /// slip its fence.
+    /// for one, so who may reopen what, or which session the node may
+    /// carry to ease its machine, is weighed from a presence written just
+    /// before the ask, never from the judgement before it: a session that
+    /// ended or began a turn a moment ago, or an asker that just wrote its
+    /// own presence, would be judged as it stood before. Refused where
+    /// none ends within [`JUDGED_WITHIN`], since a reopening weighed stale
+    /// may slip its fence, and an easing carry may take a session
+    /// mid-turn.
     async fn judged_since_asked(&self) -> Result<(), String> {
         let asked = self
             .judgements
@@ -8272,19 +8280,32 @@ impl<S: Store> Shared<S> {
             let Some(easing) = easing.as_mut() else {
                 continue;
             };
+            // A round that can't carry still looks, putting sessions to
+            // sleep and waking them, but carries none and says why. One
+            // that waited on its sessions looks as of when they were
+            // judged.
+            let ready = self.ready_to_ease(&eases, easing, now).await;
+            let now = if ready.as_ref().is_ok_and(Option::is_some) {
+                jiff::Timestamp::now()
+            } else {
+                now
+            };
+            let carrying = match ready {
+                Ok(carrying) => {
+                    easing.bar(None);
+                    carrying
+                }
+                Err(why) => {
+                    easing.bar(Some(why));
+                    None
+                }
+            };
             let (line, back) = self
                 .look_to_ease(easing, &eases.onto, std::mem::take(&mut sampler), now)
                 .await;
             sampler = back;
-            if !easing.still_short()
-                && let Some(held) = parking.take_if(|held| !held.is_empty())
-            {
-                let (back, woken) = Self::unpark(held).await;
-                easing.woken(&woken);
-                parking = Some(back);
-            }
             if let Some(line) = line {
-                let mut line = self.act_to_ease(eases.carries, line).await;
+                let mut line = self.act_to_ease(carrying, line).await;
                 // Its record is kept before the session is told, so one
                 // refused then would stand ordered, on its way, till stuck.
                 if let Some(chosen) = easing::chosen(&line)
@@ -8296,6 +8317,15 @@ impl<S: Store> Shared<S> {
                     self.sleep_to_ease(&mut line, parking, easing, now).await;
                 }
                 self.keep_easing(&eases.folder, now, line).await;
+            }
+            // Woken once its carry is made and the carrying lock let go,
+            // so no ordered carry waits on the wakings.
+            if !easing.still_short()
+                && let Some(held) = parking.take_if(|held| !held.is_empty())
+            {
+                let (back, woken) = Self::unpark(held).await;
+                easing.woken(&woken);
+                parking = Some(back);
             }
         }
     }
@@ -8408,15 +8438,81 @@ impl<S: Store> Shared<S> {
         })
     }
 
-    /// `line`, a look's choice, once its carry is made where `carries`
-    /// says to, saying how that went; a carry refused still counts as
+    /// What a round of easing that carries (`eases.carries`) holds before
+    /// it looks: a judgement of the sessions begun after the round began,
+    /// and the carrying lock, taken only where no other carry holds it, so
+    /// the look and its carry weigh each session as it is now. Where it
+    /// lacks either, why, which bars its look from carrying
+    /// ([`Easing::bar`]). A round that only says its choices holds
+    /// nothing, and one whose look `now` could carry none, as
+    /// `easing` says, holds nothing and waits on no judgement, so its
+    /// sleeps and wakings wait on no disk.
+    async fn ready_to_ease(
+        &self,
+        eases: &Eases,
+        easing: &Easing,
+        now: jiff::Timestamp,
+    ) -> Result<Option<Carrying>, String> {
+        if !eases.carries {
+            return Ok(None);
+        }
+        if !easing.may_carry(now) {
+            return Err(format!(
+                "{} hasn't been over for {} minutes, so this round carries none",
+                self.machine,
+                ease::HOT_FOR.as_mins()
+            ));
+        }
+        self.judged_to_ease().await.map(Some)
+    }
+
+    /// The carrying lock, once the sessions here are judged again after
+    /// this ask, taken only where no other carry holds it: one waited for
+    /// would leave the judgement as old as that carry is long, and one
+    /// held while judging would hold every other carry behind the disk.
+    async fn judged_to_ease(&self) -> Result<Carrying, String> {
+        self.judged_since_asked().await.map_err(|_| {
+            format!(
+                "the sessions on {} weren't judged again within {} s, so this round carries \
+                 none",
+                self.machine,
+                JUDGED_WITHIN.as_secs(),
+            )
+        })?;
+        Arc::clone(&self.carrying)
+            .try_lock_owned()
+            .map_err(|_| "another carry is under way, so this round carries none".to_owned())
+    }
+
+    /// `line`, a look's choice, once its carry is made where `carrying`
+    /// is held, saying how that went; a carry refused still counts as
     /// made, as the look counted it.
-    async fn act_to_ease(&self, carries: bool, mut line: serde_json::Value) -> serde_json::Value {
-        if carries && let Some(chosen) = easing::chosen(&line) {
-            let done = self.carry_to_ease(&chosen, line.get("reading")).await;
+    async fn act_to_ease(
+        &self,
+        carrying: Option<Carrying>,
+        mut line: serde_json::Value,
+    ) -> serde_json::Value {
+        if let Some(carrying) = carrying
+            && let Some(chosen) = easing::chosen(&line)
+        {
+            let done = self
+                .carry_held_to_ease(&carrying, &chosen, line.get("reading"))
+                .await;
             easing::acted(&mut line, &done);
         }
         line
+    }
+
+    /// Carries `chosen` as a round of easing does, once it holds what the
+    /// round holds ([`Shared::judged_to_ease`]).
+    #[cfg(test)]
+    async fn carry_to_ease(
+        &self,
+        chosen: &easing::Chosen,
+        reading: Option<&serde_json::Value>,
+    ) -> Result<(), String> {
+        let carrying = self.judged_to_ease().await?;
+        self.carry_held_to_ease(&carrying, chosen, reading).await
     }
 
     /// The carries kept here within a day of `now`, or why they can't be
@@ -9370,18 +9466,18 @@ impl<S: Store> Shared<S> {
     }
 
     /// Carries the session a look `chosen` to ease this machine, under
-    /// this node's own name, keeping the `reading` it was chosen by. It is
-    /// found as an order finds its session, and judged again as it is now:
-    /// one in a turn since, or carried since by anyone, stays, and its
-    /// quest is the one the quests' record holds it in, never its claim.
-    async fn carry_to_ease(
+    /// this node's own name, keeping the `reading` it was chosen by, while
+    /// `_carrying` holds the carrying lock ([`Shared::judged_to_ease`]).
+    /// It is found as an order finds its session, as the judgement its
+    /// round waited for left it: one in a turn, or carried since by
+    /// anyone, stays, and its quest is the one the quests' record holds
+    /// it in, never its claim.
+    async fn carry_held_to_ease(
         &self,
+        _carrying: &Carrying,
         chosen: &easing::Chosen,
         reading: Option<&serde_json::Value>,
     ) -> Result<(), String> {
-        // Its sessions are read once the lock is held, so one carried or
-        // in a turn since is seen.
-        let _carrying = self.carrying.lock().await;
         let sessions = self.lock().state.sessions();
         let session = &chosen.session;
         let found = sessions
@@ -18920,6 +19016,144 @@ esac
     }
 
     #[tokio::test]
+    async fn a_node_judges_its_session_again_before_carrying_it() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let socket = dir.path().join("skiff").join("work.sock");
+        let shared = easing_skiff(&socket, &["remote"]).await;
+        // HARBOR began a turn since the node last judged its sessions,
+        // and no judgement has run since.
+        shared.store.start_here(
+            "s-harbour",
+            json!({"session": "s-harbour", "addresses": ["harbor"], "groups": [],
+                   "busy": true, "state": "working",
+                   "at": jiff::Timestamp::now().to_string(),
+                   "quest": "QEST-20261115-HARBOR", "fence": "strict",
+                   "owner": {"pid": 7003, "startTicks": started_at(7003)}}),
+            true,
+        );
+        assert_eq!(
+            shared
+                .carry_to_ease(&chose("s-harbour", "tern"), None)
+                .await,
+            Err("HARBOR is in a turn, so it isn't carried".to_owned()),
+            "a session is weighed as it is now, never as the last judgement left it"
+        );
+        assert!(
+            !socket.with_file_name("carries.jsonl").exists(),
+            "so nothing is kept"
+        );
+    }
+
+    /// The carrying lock, as a round of easing that carries holds it.
+    async fn carrying_held(shared: &Shared<Memory>) -> Option<Carrying> {
+        Some(Arc::clone(&shared.carrying).lock_owned().await)
+    }
+
+    // Round 2 of council-20261202T030323666-000011: the easing carry
+    // waited for the carrying lock after its judgement, so an ordered
+    // carry's disk reads left that judgement as old as they were long.
+    #[tokio::test]
+    async fn judging_to_ease_waits_for_no_other_carry_under_way() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let socket = dir.path().join("skiff").join("work.sock");
+        let shared = easing_skiff(&socket, &["remote"]).await;
+        let ordered = shared.carrying.lock().await;
+        let ready = tokio::time::timeout(Duration::from_secs(30), shared.judged_to_ease())
+            .await
+            .expect("it waits for no other carry");
+        assert_eq!(
+            ready.err(),
+            Some("another carry is under way, so this round carries none".to_owned()),
+        );
+        drop(ordered);
+        assert!(
+            shared.judged_to_ease().await.is_ok(),
+            "with none under way, it holds the lock once its sessions are judged"
+        );
+    }
+
+    // Round council-20261202T073301568-000002: each round that carries
+    // waited up to a minute for its sessions to be judged before it slept
+    // or woke any, and held every ordered carry back meanwhile, though
+    // its look could carry none.
+    #[tokio::test]
+    async fn a_round_that_cant_carry_yet_judges_nothing_and_takes_no_lock() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let socket = dir.path().join("skiff").join("work.sock");
+        let shared = easing_skiff(&socket, &["remote"]).await;
+        let eases = Eases {
+            folder: dir.path().join("eases"),
+            every: Duration::from_secs(60),
+            carries: true,
+            sleeps: None,
+            onto: std::collections::BTreeSet::new(),
+        };
+        let ordered = shared.carrying.lock().await;
+        let ready = shared
+            .ready_to_ease(&eases, &Easing::default(), jiff::Timestamp::now())
+            .await;
+        assert_eq!(
+            ready.err(),
+            Some(format!(
+                "{} hasn't been over for {} minutes, so this round carries none",
+                shared.machine,
+                ease::HOT_FOR.as_mins()
+            )),
+            "a look that can't carry yet asks for no lock"
+        );
+        drop(ordered);
+    }
+
+    // Round 2 of council-20261202T030323666-000011: a judgement that
+    // never came held the easing round, and every ordered carry behind
+    // it, without limit.
+    #[tokio::test]
+    async fn judging_to_ease_waits_a_minute_at_most_and_holds_no_carry_back() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let socket = dir.path().join("skiff").join("work.sock");
+        let shared = easing_skiff(&socket, &["remote"]).await;
+        // A judgement counted as running that never ends, once any the
+        // node began has.
+        shared.judged_since_asked().await.expect("judged once");
+        while shared.judging.asked().running {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(shared.judging.begin(), "none runs");
+        tokio::time::pause();
+        let waiting = tokio::spawn({
+            let shared = shared.clone();
+            async move { shared.judged_to_ease().await.err() }
+        });
+        // The test's runtime runs one task at a time, so the wait has
+        // begun and holds until its minute is out.
+        tokio::task::yield_now().await;
+        assert!(!waiting.is_finished(), "it waits for its sessions");
+        assert!(
+            shared.carrying.try_lock().is_ok(),
+            "and holds no carry back meanwhile"
+        );
+        let began = tokio::time::Instant::now();
+        // Paused, the clock runs on while every task waits, so a wait
+        // with no end fails here rather than holding the test.
+        let ended = tokio::time::timeout(JUDGED_WITHIN * 2, waiting)
+            .await
+            .expect("the wait ends")
+            .expect("the wait runs");
+        assert_eq!(
+            ended,
+            Some(format!(
+                "the sessions on {} weren't judged again within 60 s, so this round carries none",
+                shared.machine
+            )),
+        );
+        assert!(
+            began.elapsed() >= JUDGED_WITHIN,
+            "after a minute: {:?}",
+            began.elapsed()
+        );
+    }
+
+    #[tokio::test]
     async fn a_node_carries_no_session_two_run_as_or_another_carry_moved() {
         let dir = tempfile::tempdir().expect("a temporary folder");
         let socket = dir.path().join("twice").join("work.sock");
@@ -19080,7 +19314,7 @@ esac
         let saying = dir.path().join("says").join("work.sock");
         let shared = easing_skiff(&saying, &["remote"]).await;
         assert_eq!(
-            shared.act_to_ease(false, line("tern")).await,
+            shared.act_to_ease(None, line("tern")).await,
             line("tern"),
             "a node run only to say its choices says them"
         );
@@ -19092,7 +19326,9 @@ esac
         let sleep = json!({"at": "2026-11-19T07:00:00Z", "would": true,
                            "choice": "sleep", "sessions": ["s-harbour"]});
         assert_eq!(
-            shared.act_to_ease(true, sleep.clone()).await,
+            shared
+                .act_to_ease(carrying_held(&shared).await, sleep.clone())
+                .await,
             sleep,
             "nor does one run to carry put a session to sleep"
         );
@@ -19104,14 +19340,18 @@ esac
         refused["refused"] =
             json!("osprey isn't one of this realm's machines, so nothing is carried there");
         assert_eq!(
-            shared.act_to_ease(true, line("osprey")).await,
+            shared
+                .act_to_ease(carrying_held(&shared).await, line("osprey"))
+                .await,
             refused,
             "one run to carry says why where its carry is refused"
         );
         let mut made = line("tern");
         made["would"] = json!(false);
         assert_eq!(
-            shared.act_to_ease(true, line("tern")).await,
+            shared
+                .act_to_ease(carrying_held(&shared).await, line("tern"))
+                .await,
             made,
             "and makes the carry and says so"
         );

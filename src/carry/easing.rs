@@ -685,6 +685,8 @@ pub struct Easing {
     said: Option<(String, Option<String>)>,
     /// Why who orchestrates can't be told, while it can't.
     doubt: Option<String>,
+    /// Why the looks carry none, while they may not ([`Easing::bar`]).
+    barred: Option<String>,
 }
 
 impl Easing {
@@ -777,6 +779,14 @@ impl Easing {
         self.history.still_short()
     }
 
+    /// Whether a look `now` could choose a carry, as
+    /// [`History::may_carry`] says, so a round that holds what a carry
+    /// needs only when it could.
+    #[must_use]
+    pub fn may_carry(&self, now: Timestamp) -> bool {
+        self.history.may_carry(now)
+    }
+
     /// Takes `why` who orchestrates can't be told, or none once it can,
     /// for the lines that follow to say.
     pub fn doubt(&mut self, why: Option<String>) {
@@ -809,6 +819,15 @@ impl Easing {
                 .is_none_or(|refused| *refused < one.at)
         });
         self.history.on_way(on_way);
+    }
+
+    /// Bars the looks from carrying while `why` says why, as where a
+    /// round can't weigh its sessions as they are now: a look that would
+    /// carry says `why` instead, once while it holds, and counts nothing,
+    /// so no session is passed over and no carry spent; it still puts
+    /// sessions to sleep and wakes them. `None` lifts it.
+    pub fn bar(&mut self, why: Option<String>) {
+        self.barred = why;
     }
 
     /// Notes that the carry of `session` its look chose was refused as
@@ -870,7 +889,14 @@ impl Easing {
                 cell
             })
             .collect();
-        let choice = ease::choose(here, &cells, &reading, &self.history, now);
+        let choice = ease::choose_barred(
+            here,
+            &cells,
+            &reading,
+            &self.history,
+            now,
+            self.barred.as_deref(),
+        );
         let mut line = json!({"at": now.to_string(), "would": true});
         match &choice {
             Choice::Nothing { why } => {
@@ -2590,6 +2616,103 @@ mod tests {
             .iter()
             .map(|line| line["choice"].as_str().expect("a choice"))
             .collect()
+    }
+
+    // Round council-20261202T044059688-000012: a round that couldn't
+    // carry looked at nothing, so it put no session to sleep and woke
+    // none, and its record went on saying so once rounds could carry.
+    #[test]
+    fn a_look_barred_from_carrying_still_sleeps_and_carries_none() {
+        let why = "another carry is under way, so this round carries none";
+        let waiting = Cell {
+            asleep: false,
+            ..cell("s1")
+        };
+        let mut easing = Easing::default();
+        easing.bar(Some(why.to_owned()));
+        let chose = chosen(&looks(&mut easing, std::slice::from_ref(&waiting))).join(" ");
+        assert!(
+            chose.contains("sleep"),
+            "it still puts one to sleep: {chose}"
+        );
+        assert!(!chose.contains("carry"), "but carries none: {chose}");
+    }
+
+    // Round council-20261202T073301568-000002: where a look would have
+    // carried one asleep rather than put one waiting anew to sleep, a bar
+    // turned that carry into nothing, so the one waiting never slept.
+    #[test]
+    fn a_look_barred_from_carrying_puts_one_waiting_anew_to_sleep() {
+        let why = "another carry is under way, so this round carries none";
+        let machines = short_realm();
+        let declared = declaring(&[Kind::Fence]);
+        let here = Here {
+            name: "skiff",
+            declared: Some(&declared),
+            machines: &machines,
+            loads: &Loads::new(),
+            workers: &BTreeSet::new(),
+        };
+        let waiting = |id: &str| Cell {
+            asleep: false,
+            ..cell(id)
+        };
+        let mut easing = Easing::default();
+        easing.bar(Some(why.to_owned()));
+        let lines: Vec<Value> = (0..=20)
+            .filter_map(|minute| {
+                let at = ago(20 - minute);
+                // s1 sleeps once skiff has been over ease::HOT_FOR, and s2
+                // begins waiting after that sleep has had ease::SETTLE.
+                let cells = if minute < 16 {
+                    vec![waiting("s1")]
+                } else {
+                    vec![waiting("s1"), waiting("s2")]
+                };
+                let reading = balance::read(&machines, &[], at);
+                easing.look(&here, reading, cells, &BTreeMap::new(), Ok(0), at)
+            })
+            .collect();
+        let slept = lines.iter().any(|line| {
+            line["choice"] == "sleep"
+                && line["sessions"]
+                    .as_array()
+                    .is_some_and(|sessions| sessions.contains(&json!("s2")))
+        });
+        assert!(slept, "the one waiting anew sleeps: {lines:?}");
+        assert_eq!(first_carry(&lines), None, "and none is carried: {lines:?}");
+    }
+
+    // Round council-20261202T073301568-000002: each round that carries
+    // waited for its sessions to be judged, up to a minute, before it
+    // slept or woke any, though no look could carry until skiff had been
+    // over a while.
+    #[test]
+    fn an_easing_may_carry_only_once_over_long_enough() {
+        let mut easing = Easing::default();
+        assert!(!easing.may_carry(now()), "not before any reading");
+        easing.bar(Some("barred".to_owned()));
+        looks(&mut easing, &[cell("s1")]);
+        assert!(easing.may_carry(now()), "but once over ease::HOT_FOR");
+    }
+
+    #[test]
+    fn a_look_barred_from_carrying_says_why_once_and_counts_nothing() {
+        let why = "another carry is under way, so this round carries none";
+        let mut easing = Easing::default();
+        easing.bar(Some(why.to_owned()));
+        let lines = looks(&mut easing, &[cell("s1")]);
+        assert_eq!(first_carry(&lines), None, "it carries none: {lines:?}");
+        assert_eq!(
+            lines.iter().filter(|line| line["why"] == why).count(),
+            1,
+            "and says why once: {lines:?}"
+        );
+        easing.bar(None);
+        assert!(
+            first_carry(&looks(&mut easing, &[cell("s1")])).is_some(),
+            "a carry it was barred from passes its session over for none after"
+        );
     }
 
     #[test]
