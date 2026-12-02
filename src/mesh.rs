@@ -181,9 +181,30 @@ pub fn written(draft: &Draft, pid: u32) -> (String, Value) {
     (id, body)
 }
 
-/// The message a mesh message's file holds, if it goes to any group.
+/// How deep a message's body may nest, a field holding a scalar being one
+/// deep: far under the 128 levels a reader takes, so a watch's line,
+/// which holds it a few levels deeper still, always reads back whole.
+const NESTED_AT_MOST: usize = 64;
+
+/// How deep `value` nests, a scalar being none deep.
+fn depth(value: &Value) -> usize {
+    match value {
+        Value::Array(items) => 1 + items.iter().map(depth).max().unwrap_or(0),
+        Value::Object(fields) => 1 + fields.values().map(depth).max().unwrap_or(0),
+        _ => 0,
+    }
+}
+
+/// The message a mesh message's file holds, if it goes to any group. One
+/// whose id isn't a mesh name, or that nests more than 64 deep, is none,
+/// since a watch couldn't say it back whole, nor its id as the mark to
+/// pick up after.
 pub fn message(body: &Value) -> Option<Message> {
+    if depth(body) > NESTED_AT_MOST {
+        return None;
+    }
     let sent = Sent::deserialize(body).ok()?;
+    crate::store::folders::safe(&sent.id).ok()?;
     let groups: Vec<Group> = sent.to.iter().filter_map(|to| group_for(to)).collect();
     if groups.is_empty() {
         return None;
@@ -785,9 +806,6 @@ mod tests {
         assert!(!message.hosted, "a whole process's own");
         assert_eq!(message.invite, None);
     }
-
-    /// How deep a message may nest, as the fix will say it.
-    const NESTED_AT_MOST: usize = 64;
 
     #[test]
     fn a_message_whose_id_isnt_a_mesh_name_is_refused() {

@@ -2052,6 +2052,9 @@ file says, as a hold's `starts` and `ends`, a watch says as the file
 does, beside these, so a field a sender adds reaches those reading
 through a node built before it. None of them crosses into another
 realm, and a link carries a message's file whole, as it always has.
+A file whose `id` isn't letters, digits, `-`, `_` and `@`, or that
+nests more than 64 deep, is no message, since a watch couldn't say it
+back whole, nor its id as the mark to pick up after.
 
 A `Present` connection counts the process at its other end, as the
 kernel names it, present until the connection closes; then every session
