@@ -366,7 +366,9 @@ pub const HEARD: EventKindMask = EventKindMask::CREATE
 /// Whether `event`, heard in the folder of the taints file `file`, is
 /// one its reader reads the file again for: one naming the file or the
 /// folder itself, whose mode a fix may change, but for a write part-way
-/// on Linux ([`HEARD`]), or one saying what was missed.
+/// on Linux ([`HEARD`]), or one saying what was missed. A path is matched
+/// as given and by its folder's real place, since a Mac's events name the
+/// real one, /private/var for /var.
 #[must_use]
 pub fn names_it(event: &notify::Result<notify::Event>, file: &Path) -> bool {
     use notify::event::{EventKind, ModifyKind};
@@ -380,10 +382,25 @@ pub fn names_it(event: &notify::Result<notify::Event>, file: &Path) -> bool {
     if part_way && cfg!(target_os = "linux") {
         return false;
     }
-    event
+    let folder = file.parent();
+    if event
         .paths
         .iter()
-        .any(|path| path == file || Some(path.as_path()) == file.parent())
+        .any(|path| path == file || Some(path.as_path()) == folder)
+    {
+        return true;
+    }
+    // The file may be gone, so only its folder is resolved.
+    let Some(real) = folder.and_then(|folder| std::fs::canonicalize(folder).ok()) else {
+        return false;
+    };
+    event.paths.iter().any(|path| {
+        *path == real
+            || (path.file_name() == file.file_name()
+                && path
+                    .parent()
+                    .is_some_and(|its| std::fs::canonicalize(its).ok().as_ref() == Some(&real)))
+    })
 }
 
 /// The hold kept on every machine while no read of the taints file has
