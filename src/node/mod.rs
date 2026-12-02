@@ -19040,7 +19040,7 @@ esac
     // waited for the carrying lock after its judgement, so an ordered
     // carry's disk reads left that judgement as old as they were long.
     #[tokio::test]
-    async fn a_round_of_easing_looks_at_nothing_while_another_carry_is_under_way() {
+    async fn judging_to_ease_waits_for_no_other_carry_under_way() {
         let dir = tempfile::tempdir().expect("a temporary folder");
         let socket = dir.path().join("skiff").join("work.sock");
         let shared = easing_skiff(&socket, &["remote"]).await;
@@ -19050,7 +19050,7 @@ esac
             .expect("it waits for no other carry");
         assert_eq!(
             ready.err(),
-            Some("another carry is under way, so this round looks at nothing".to_owned()),
+            Some("another carry is under way, so this round carries none".to_owned()),
         );
         drop(ordered);
         assert!(
@@ -19063,7 +19063,7 @@ esac
     // its look had chosen still counted, so a judgement that never came
     // passed its session over for a day rather than for a round.
     #[tokio::test]
-    async fn a_round_of_easing_whose_sessions_arent_judged_in_time_looks_at_nothing() {
+    async fn judging_to_ease_waits_a_minute_at_most_and_holds_no_carry_back() {
         let dir = tempfile::tempdir().expect("a temporary folder");
         let socket = dir.path().join("skiff").join("work.sock");
         let shared = easing_skiff(&socket, &["remote"]).await;
@@ -19075,17 +19075,24 @@ esac
         }
         assert!(shared.judging.begin(), "none runs");
         tokio::time::pause();
-        assert_eq!(
-            shared.judged_to_ease().await.err(),
-            Some(format!(
-                "the sessions on {} weren't judged again within 60 s, so this round looks at \
-                 nothing",
-                shared.machine
-            )),
-        );
+        let waiting = tokio::spawn({
+            let shared = shared.clone();
+            async move { shared.judged_to_ease().await.err() }
+        });
+        // The test's runtime runs one task at a time, so the wait has
+        // begun and holds until its minute is out.
+        tokio::task::yield_now().await;
+        assert!(!waiting.is_finished(), "it waits for its sessions");
         assert!(
             shared.carrying.try_lock().is_ok(),
-            "and it holds no carry back meanwhile"
+            "and holds no carry back meanwhile"
+        );
+        assert_eq!(
+            waiting.await.expect("the wait ends"),
+            Some(format!(
+                "the sessions on {} weren't judged again within 60 s, so this round carries none",
+                shared.machine
+            )),
         );
     }
 

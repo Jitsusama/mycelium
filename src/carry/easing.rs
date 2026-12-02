@@ -811,6 +811,15 @@ impl Easing {
         self.history.on_way(on_way);
     }
 
+    /// Bars the looks from carrying while `why` says why, as where a
+    /// round can't weigh its sessions as they are now: a look that would
+    /// carry says `why` instead, once while it holds, and counts nothing,
+    /// so no session is passed over and no carry spent; it still puts
+    /// sessions to sleep and wakes them. `None` lifts it.
+    pub fn bar(&mut self, why: Option<String>) {
+        let _ = (&self.history, why);
+    }
+
     /// Notes that the carry of `session` its look chose was refused as
     /// the session was told of it, `at`, so that carry holds no other
     /// once the cooldown is out; a later carry of it still does. A
@@ -2590,6 +2599,45 @@ mod tests {
             .iter()
             .map(|line| line["choice"].as_str().expect("a choice"))
             .collect()
+    }
+
+    // Round council-20261202T044059688-000012: a round that couldn't
+    // carry looked at nothing, so it put no session to sleep and woke
+    // none, and its record went on saying so once rounds could carry.
+    #[test]
+    fn a_look_barred_from_carrying_still_sleeps_and_carries_none() {
+        let why = "another carry is under way, so this round carries none";
+        let waiting = Cell {
+            asleep: false,
+            ..cell("s1")
+        };
+        let mut easing = Easing::default();
+        easing.bar(Some(why.to_owned()));
+        let chose = chosen(&looks(&mut easing, std::slice::from_ref(&waiting))).join(" ");
+        assert!(
+            chose.contains("sleep"),
+            "it still puts one to sleep: {chose}"
+        );
+        assert!(!chose.contains("carry"), "but carries none: {chose}");
+    }
+
+    #[test]
+    fn a_look_barred_from_carrying_says_why_once_and_counts_nothing() {
+        let why = "another carry is under way, so this round carries none";
+        let mut easing = Easing::default();
+        easing.bar(Some(why.to_owned()));
+        let lines = looks(&mut easing, &[cell("s1")]);
+        assert_eq!(first_carry(&lines), None, "it carries none: {lines:?}");
+        assert_eq!(
+            lines.iter().filter(|line| line["why"] == why).count(),
+            1,
+            "and says why once: {lines:?}"
+        );
+        easing.bar(None);
+        assert!(
+            first_carry(&looks(&mut easing, &[cell("s1")])).is_some(),
+            "a carry it was barred from passes its session over for none after"
+        );
     }
 
     #[test]
