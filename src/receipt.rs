@@ -67,10 +67,31 @@ pub fn thread<'a>(ask: &str, later: &'a [Message]) -> Vec<&'a Message> {
 }
 
 /// What a followed receipt keeps of `messages`: the thread, and what may
-/// yet join it.
+/// yet join it, a cell's heard or reply naming an answer not yet come,
+/// since it can cross a link ahead of that answer.
 #[must_use]
-pub fn kept(_ask: &str, messages: Vec<Message>) -> Vec<Message> {
+pub fn kept(ask: &str, messages: Vec<Message>) -> Vec<Message> {
+    let threaded: Vec<String> = thread(ask, &messages)
+        .iter()
+        .map(|message| message.id.clone())
+        .collect();
     messages
+        .into_iter()
+        .filter(|message| {
+            threaded.contains(&message.id)
+                || (message.re.is_some()
+                    && (marked(message, "heard") || marked(message, "replies")))
+        })
+        .collect()
+}
+
+/// Whether `message` carries the omni ask record's `field`, as anything
+/// but null or false.
+fn marked(message: &Message, field: &str) -> bool {
+    message
+        .rest
+        .get(field)
+        .is_some_and(|value| !matches!(value, Value::Null | Value::Bool(false)))
 }
 
 /// The receipt of `ask` that `later`, the messages kept after it, give,
@@ -117,12 +138,7 @@ impl Step {
     /// `heard` or `replies` names an answer, never the ask.
     fn of(ask: &str, answers: &[&str], message: &Message) -> Option<Self> {
         let re = message.re.as_deref()?;
-        let set = |field: &str| {
-            message
-                .rest
-                .get(field)
-                .is_some_and(|value| !matches!(value, Value::Null | Value::Bool(false)))
-        };
+        let set = |field: &str| marked(message, field);
         if answers.contains(&re) {
             return Some(if set("heard") {
                 Self::Heard
@@ -159,21 +175,21 @@ impl Step {
     }
 }
 
-/// Each message of `ask`'s thread among `later`, oldest first, with what
-/// it is to it. An answer is found before what answers it, as the node
-/// keeps them in the order sent.
+/// Each message of `ask`'s thread among `later`, in the order sent, with
+/// what it is to it. A heard can cross a link ahead of the answer it
+/// names, so every answer is found before anything is read against them,
+/// and the steps go by when each was sent rather than when it came.
 fn walked<'a>(ask: &str, later: &'a [Message]) -> Vec<(&'a Message, Step)> {
-    let mut answers: Vec<&str> = Vec::new();
-    let mut found = Vec::new();
-    for message in later {
-        let Some(step) = Step::of(ask, &answers, message) else {
-            continue;
-        };
-        if step == Step::Answered {
-            answers.push(&message.id);
-        }
-        found.push((message, step));
-    }
+    let answers: Vec<&str> = later
+        .iter()
+        .filter(|message| Step::of(ask, &[], message) == Some(Step::Answered))
+        .map(|message| message.id.as_str())
+        .collect();
+    let mut found: Vec<(&Message, Step)> = later
+        .iter()
+        .filter_map(|message| Step::of(ask, &answers, message).map(|step| (message, step)))
+        .collect();
+    found.sort_by_key(|(message, _)| message.at.parse::<jiff::Timestamp>().ok());
     found
 }
 
@@ -182,7 +198,7 @@ fn walked<'a>(ask: &str, later: &'a [Message]) -> Vec<(&'a Message, Step)> {
 fn sentence(message: &Message, step: Step, zone: &TimeZone) -> String {
     let from = one_line(&message.from);
     let at = clock(&message.at, zone);
-    let id = short_id(&message.id);
+    let id = one_line(short_id(&message.id));
     let rest = &message.rest;
     // A field the message doesn't carry reads as null, as a JSON value's
     // own index gives, since the map's own would panic.

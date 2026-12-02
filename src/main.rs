@@ -2732,8 +2732,8 @@ fn receipt(socket: &Path, ask: &str, follow: bool, json: bool) -> io::Result<()>
         Err(why) => return Err(io::Error::other(why)),
     }
     let zone = jiff::tz::TimeZone::system();
-    let mut thread: Vec<mycelium::record::Message> = Vec::new();
-    let mut shown = 0;
+    let mut kept: Vec<mycelium::record::Message> = Vec::new();
+    let mut shown = BTreeSet::new();
     while let Some(event) = client.next_event()? {
         match event {
             Event::NotHeld { id } => {
@@ -2743,29 +2743,27 @@ fn receipt(socket: &Path, ask: &str, follow: bool, json: bool) -> io::Result<()>
                 );
                 return Err(io::Error::new(io::ErrorKind::NotFound, why));
             }
-            Event::MessagesChanged { messages } => thread = messages,
-            Event::Message { message } => thread.push(*message),
+            Event::MessagesChanged { messages } => kept = messages,
+            Event::Message { message } => kept.push(*message),
             _ => continue,
         }
-        // Only the thread is kept, so a long follow holds its own few
-        // messages rather than every one the realm says: a message not
-        // in it now never joins it, since what it answers came before.
-        thread = mycelium::receipt::thread(ask, &thread)
-            .into_iter()
-            .cloned()
-            .collect();
-        let read = mycelium::receipt::receipt(ask, &thread, &zone);
+        // Only the thread and what may yet join it are kept, so a long
+        // follow holds its own few messages rather than the realm's.
+        kept = mycelium::receipt::kept(ask, kept);
+        let thread = mycelium::receipt::thread(ask, &kept);
+        let read = mycelium::receipt::receipt(ask, &kept, &zone);
         let mut out = io::stdout().lock();
-        if json {
-            for message in &thread[shown..] {
-                write_line(&mut out, message)?;
+        // A step can come in ahead of one said already, so each is said
+        // once by its message rather than by where it falls.
+        for (message, step) in thread.iter().zip(&read.steps) {
+            if !shown.insert(message.id.clone()) {
+                continue;
             }
-            shown = thread.len();
-        } else {
-            for step in &read.steps[shown..] {
+            if json {
+                write_line(&mut out, message)?;
+            } else {
                 writeln!(out, "{step}")?;
             }
-            shown = read.steps.len();
         }
         if read.stands.done() || !follow {
             if let Some(waiting) = read.stands.waiting().filter(|_| !json) {
