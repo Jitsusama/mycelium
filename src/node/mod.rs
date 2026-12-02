@@ -8244,12 +8244,9 @@ impl<S: Store> Shared<S> {
             parking = Some(sleep::Parking::new(folder, left));
         }
         let mut every = ticking(eases.every);
-        let mut unready = None;
         loop {
             every.tick().await;
-            let Ok(carrying) = self.ready_to_ease(&eases, &mut unready).await else {
-                continue;
-            };
+            let ready = self.ready_to_ease(&eases).await;
             let now = jiff::Timestamp::now();
             if easing.is_none() {
                 let (folder, machine) = (eases.folder.clone(), self.machine.clone());
@@ -8283,6 +8280,18 @@ impl<S: Store> Shared<S> {
             }
             let Some(easing) = easing.as_mut() else {
                 continue;
+            };
+            // A round that can't carry still looks, putting sessions to
+            // sleep and waking them, but carries none and says why.
+            let carrying = match ready {
+                Ok(carrying) => {
+                    easing.bar(None);
+                    carrying
+                }
+                Err(why) => {
+                    easing.bar(Some(why));
+                    None
+                }
             };
             let (line, back) = self
                 .look_to_ease(easing, &eases.onto, std::mem::take(&mut sampler), now)
@@ -8424,33 +8433,14 @@ impl<S: Store> Shared<S> {
     /// it looks: a judgement of the sessions begun after the round began,
     /// and the carrying lock, taken only where no other carry holds it, so
     /// the look and its carry weigh each session as it is now. Where it
-    /// gets neither the round looks at nothing, so nothing is counted or
-    /// passed over, and says why on the easing record once (`unready`).
-    /// A round that only says its choices holds nothing.
-    async fn ready_to_ease(
-        &self,
-        eases: &Eases,
-        unready: &mut Option<String>,
-    ) -> Result<Option<Carrying>, ()> {
+    /// lacks either, why, which bars its look from carrying
+    /// ([`Easing::bar`]). A round that only says its choices holds
+    /// nothing.
+    async fn ready_to_ease(&self, eases: &Eases) -> Result<Option<Carrying>, String> {
         if !eases.carries {
             return Ok(None);
         }
-        match self.judged_to_ease().await {
-            Ok(carrying) => {
-                *unready = None;
-                Ok(Some(carrying))
-            }
-            Err(why) if unready.as_ref() == Some(&why) => Err(()),
-            Err(why) => {
-                let now = jiff::Timestamp::now();
-                let line = serde_json::json!({
-                    "at": now.to_string(), "would": true, "choice": "nothing", "why": why,
-                });
-                *unready = Some(why);
-                self.keep_easing(&eases.folder, now, line).await;
-                Err(())
-            }
-        }
+        self.judged_to_ease().await.map(Some)
     }
 
     /// The carrying lock, once the sessions here are judged again after
@@ -8460,15 +8450,15 @@ impl<S: Store> Shared<S> {
     async fn judged_to_ease(&self) -> Result<Carrying, String> {
         self.judged_since_asked().await.map_err(|_| {
             format!(
-                "the sessions on {} weren't judged again within {} s, so this round looks at \
-                 nothing",
+                "the sessions on {} weren't judged again within {} s, so this round carries \
+                 none",
                 self.machine,
                 JUDGED_WITHIN.as_secs(),
             )
         })?;
         Arc::clone(&self.carrying)
             .try_lock_owned()
-            .map_err(|_| "another carry is under way, so this round looks at nothing".to_owned())
+            .map_err(|_| "another carry is under way, so this round carries none".to_owned())
     }
 
     /// `line`, a look's choice, once its carry is made where `carrying`

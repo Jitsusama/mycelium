@@ -685,6 +685,8 @@ pub struct Easing {
     said: Option<(String, Option<String>)>,
     /// Why who orchestrates can't be told, while it can't.
     doubt: Option<String>,
+    /// Why the looks carry none, while they may not ([`Easing::bar`]).
+    barred: Option<String>,
 }
 
 impl Easing {
@@ -817,7 +819,7 @@ impl Easing {
     /// so no session is passed over and no carry spent; it still puts
     /// sessions to sleep and wakes them. `None` lifts it.
     pub fn bar(&mut self, why: Option<String>) {
-        let _ = (&self.history, why);
+        self.barred = why;
     }
 
     /// Notes that the carry of `session` its look chose was refused as
@@ -879,7 +881,13 @@ impl Easing {
                 cell
             })
             .collect();
-        let choice = ease::choose(here, &cells, &reading, &self.history, now);
+        let choice = match (
+            ease::choose(here, &cells, &reading, &self.history, now),
+            &self.barred,
+        ) {
+            (Choice::Carry { .. }, Some(why)) => Choice::Nothing { why: why.clone() },
+            (choice, _) => choice,
+        };
         let mut line = json!({"at": now.to_string(), "would": true});
         match &choice {
             Choice::Nothing { why } => {

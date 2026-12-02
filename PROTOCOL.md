@@ -125,10 +125,13 @@ now, and is refused where none ends within 60 seconds, to be asked
 again. A round of the node's own easing that carries waits likewise
 before it looks, then takes the carrying lock only where no other
 carry holds it, so its look and its carry see each session as it is
-now, and pass over one in a turn; a round with neither looks at
-nothing, counting and passing over no session, and its record says
-why. The steer either sends is taken between turns, so no carry ends
-a turn; the easing carry passes over a session in a turn because it
+now, and pass over one in a turn. A round lacking either still looks,
+putting sessions to sleep and waking them, but carries none, counting
+and passing over no session, and its record says why once while that
+holds. An ordered carry, or one a session asks of itself, that comes
+during a carrying round's look waits for that look's reads. The steer
+either sends is taken between turns, so no carry ends a turn; the
+easing carry passes over a session in a turn because it
 chooses for itself, where an ordered carry, or one a session asks of
 itself, was chosen by whoever asked, and waits for that turn's end.
 
