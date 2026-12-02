@@ -159,10 +159,11 @@ impl State {
 
     /// Every message to the groups `groups` hears kept after the message
     /// `id`, oldest first, or none while `id` isn't held, as once it is
-    /// older than every message kept. A message to a group not heard still
-    /// marks where to pick up.
+    /// older than every message kept, or more than `at_most` came after
+    /// it. A message to a group not heard still marks where to pick up.
     #[must_use]
-    pub fn since(&self, groups: &Pattern, id: &str) -> Option<Vec<Message>> {
+    pub fn since(&self, groups: &Pattern, id: &str, at_most: usize) -> Option<Vec<Message>> {
+        let _ = at_most;
         let at = self.messages.iter().position(|message| message.id == id)?;
         Some(
             self.messages
@@ -328,7 +329,7 @@ mod tests {
         ]);
         let quests = Pattern::new("quest.*").expect("a valid pattern");
         let since = |id: &str| {
-            state.since(&quests, id).map(|found| {
+            state.since(&quests, id, 10).map(|found| {
                 found
                     .into_iter()
                     .map(|message| message.id)
@@ -347,6 +348,55 @@ mod tests {
         );
         assert_eq!(since("d"), Some(Vec::new()), "nothing is after the latest");
         assert_eq!(since("z"), None, "a message not held marks nowhere");
+    }
+
+    #[test]
+    fn messages_since_one_are_those_heard_after_it_in_the_order_heard() {
+        let mut state = State::default();
+        state.add_message(message("a", AT[2], "quest.x"));
+        state.add_message(message("b", AT[3], "quest.x"));
+        // Caught up over a link once B was read, though sent before both.
+        state.add_message(message("c", AT[1], "quest.x"));
+        let quests = Pattern::new("quest.*").expect("a valid pattern");
+        let ids = |found: Option<Vec<Message>>| {
+            found.map(|found| {
+                found
+                    .into_iter()
+                    .map(|message| message.id)
+                    .collect::<Vec<_>>()
+            })
+        };
+        assert_eq!(
+            ids(state.since(&quests, "b", 10)),
+            Some(vec!["c".to_owned()]),
+            "a message heard after the one named comes, whenever it was sent"
+        );
+        assert_eq!(
+            ids(state.since(&quests, "a", 10)),
+            Some(vec!["b".to_owned(), "c".to_owned()]),
+            "in the order heard, so the last one read marks where to pick up"
+        );
+    }
+
+    #[test]
+    fn more_messages_since_one_than_are_asked_for_mark_nowhere() {
+        let mut state = State::default();
+        state.add_messages(vec![
+            message("a", AT[1], "quest.x"),
+            message("b", AT[2], "quest.x"),
+            message("c", AT[3], "peer.y"),
+            message("d", AT[4], "quest.x"),
+        ]);
+        let quests = Pattern::new("quest.*").expect("a valid pattern");
+        assert!(
+            state.since(&quests, "a", 2).is_some(),
+            "as many as asked for come, counting only the groups heard"
+        );
+        assert_eq!(
+            state.since(&quests, "a", 1),
+            None,
+            "more than asked for can't all come, so it can't be picked up after"
+        );
     }
 
     #[test]

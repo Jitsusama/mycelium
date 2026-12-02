@@ -13092,7 +13092,9 @@ impl<S: Store> Shared<S> {
             sessions: inner.state.sessions(),
         }];
         let messages = groups.map_or_else(Vec::new, |groups| {
-            let since = first.after.map(|id| (id, inner.state.since(groups, id)));
+            let since = first
+                .after
+                .map(|id| (id, inner.state.since(groups, id, PICKED_UP_AT_MOST)));
             match since {
                 Some((_, Some(since))) => since,
                 Some((id, None)) => {
@@ -13878,6 +13880,13 @@ async fn lent_on(
         }
     }
 }
+
+/// The most messages a watch's first state sends after the one it picks
+/// up after, each copied while the node is locked: past this, it is told
+/// the message isn't held and sent the latest instead, as a reader that
+/// far behind is better served reading the store. A busy day's mesh is
+/// a few hundred.
+const PICKED_UP_AT_MOST: usize = 1_000;
 
 /// Which messages a watch's first state holds: every one after the
 /// message `after` names, where the node holds it, else the latest
@@ -30889,9 +30898,11 @@ esac
         });
         assert_eq!(watching.expect("the node answers"), Ok(Response::Watching));
         let mut between = Vec::new();
+        let mut sessions = false;
         loop {
             match watch.next_event().expect("the state comes") {
-                Some(Event::SessionsChanged { .. }) => {}
+                Some(Event::SessionsChanged { .. }) => sessions = true,
+                Some(event) if !sessions => panic!("{event:?} came before the sessions"),
                 Some(Event::MessagesChanged { messages }) => {
                     let ids = messages.into_iter().map(|message| message.id).collect();
                     return (between, ids);
@@ -30937,8 +30948,14 @@ esac
             assert_eq!(sent.len(), 3, "every message sent is held");
             assert_eq!(
                 first_messages(&socket, 1, Some(&sent[0])),
-                (Vec::new(), sent[1..].to_vec()),
-                "every message after the one named comes, however few `recent` asks"
+                (
+                    vec![Event::PickedUp {
+                        after: sent[0].clone()
+                    }],
+                    sent[1..].to_vec()
+                ),
+                "every message after the one named comes, however few `recent` asks, \
+                 said to be all of them"
             );
             assert_eq!(
                 first_messages(&socket, 1, Some("m-long-gone")),

@@ -802,12 +802,21 @@ pub enum Event {
         messages: Vec<Message>,
     },
     /// The message a watch asked to pick up after is one the node doesn't
-    /// hold, as once it is older than every message kept, so the first
-    /// state holds the latest instead. Only a watch that named one hears
-    /// it, just before its first `MessagesChanged`.
+    /// hold, as once it is older than every message kept, or more came
+    /// after it than a first state sends, so the first state holds the
+    /// latest instead. Only a watch that named one hears it, just before
+    /// its first `MessagesChanged`.
     NotHeld {
         /// The message's id, as the watch named it.
         id: String,
+    },
+    /// The first state holds every message after the one a watch asked
+    /// to pick up after, so a reader knows it missed none: a node too old
+    /// to read `after` says neither this nor `NotHeld`. Only a watch that
+    /// named one hears it, just before its first `MessagesChanged`.
+    PickedUp {
+        /// The message's id, as the watch named it.
+        after: String,
     },
     /// A message went to a group the watch hears.
     Message {
