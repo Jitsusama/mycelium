@@ -9,6 +9,10 @@
 //! after the ask holds only what came later, so who asked isn't read: the
 //! receipt is whole once any cell says it heard an answer, as the
 //! steward's own `heard` closes an ask to the person.
+//!
+//! Long because its tests sit beside it: each case of a thread's order
+//! and of how long a follow keeps an early message reads best next to the
+//! fold it pins. The code itself is under 360 lines.
 
 use jiff::tz::TimeZone;
 use serde_json::Value;
