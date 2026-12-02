@@ -474,7 +474,7 @@ mod tests {
             &json!({"settles": true}),
         );
         assert_eq!(
-            super::receipt(ASK, &[settled], &TimeZone::UTC).steps,
+            receipt(ASK, &[settled], &TimeZone::UTC).steps,
             ["F0BKO3 settled it at Tue 19:51."],
             "a settling ends it too"
         );
