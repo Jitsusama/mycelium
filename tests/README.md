@@ -31,6 +31,8 @@ The rest of the tests sit beside the code they prove, in `src/`.
   is gone, and joining it once it's back
 - `held.rs`: a holder told to end as its scope's stop tells it, with a
   window joined, ending as its program does
+- `holds_add.rs`: `holds add` of a program resuming a session the node
+  refuses, starting nothing and saying why
 - `hubs.rs`: the node's hub records made for `realm/`'s ten thousand
   cells within 18.56 MB, their holders read within 18.38 MB, in time
   that grows with them, and for ten thousand cells each saying 24

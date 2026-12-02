@@ -6944,6 +6944,7 @@ impl<S: Store> Shared<S> {
                 Err("an orchestration read is answered by `orchestrating`".to_owned())
             }
             Request::Free { .. } => Err("freeing a quest is answered by `frees`".to_owned()),
+            Request::MayHold { .. } => Err("a hold's sessions are judged by `may_hold`".to_owned()),
             Request::Starts { .. } => Err("starts are answered by `starts_asked`".to_owned()),
             Request::Rooms { .. } => Err("rooms are answered by `rooms_asked`".to_owned()),
             Request::Spawned { .. } => Err("a spawner is answered by `spawned`".to_owned()),
@@ -13242,6 +13243,7 @@ async fn answered<S: Store>(shared: &Shared<S>, request: Result<Request, String>
         }
         Ok(Request::Orchestrating) => shared.orchestrating().await.into(),
         Ok(Request::Free { quest }) => shared.frees(quest).await.into(),
+        Ok(Request::MayHold { .. }) => Answer::Ok(Response::MayHold),
         Ok(Request::Starts { act }) => shared.starts_asked(act).await.into(),
         Ok(Request::Rooms { act, machine }) => shared.rooms_asked(act, machine).await.into(),
         Ok(Request::Spawned {
@@ -27981,6 +27983,48 @@ esac
             Err("skiff's node starts no sessions".to_owned()),
             "a reopening that failed to start holds it no longer"
         );
+    }
+
+    // A hold a terminal starts, as `holds add -- pi --session <id>` does
+    // to move a pi host's session into a hold, is judged as a start of it
+    // would be, so no second pi resumes a session still live beside the
+    // first, and the ask holds nothing once answered.
+    #[tokio::test]
+    async fn a_hold_is_judged_by_the_sessions_its_program_resumes() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let socket = dir.path().join("skiff").join("work.sock");
+        let store = Memory::default();
+        let (_stop, _node, _client) =
+            orchestrated_in(&store, &socket, &orchestrations(), &[]).await;
+        store.start_here(
+            "s-live",
+            json!({"session": "s-live", "addresses": ["LIVE01"], "at": "2026-11-19T06:00:00Z"}),
+            true,
+        );
+        store.start_here(
+            "s-ended",
+            json!({"session": "s-ended", "addresses": ["ENDED1"], "at": "2026-11-19T06:00:00Z"}),
+            false,
+        );
+        let may_hold = |command: &[&str]| Request::MayHold {
+            command: command.iter().map(|word| (*word).to_owned()).collect(),
+        };
+        assert_eq!(
+            ask(socket.clone(), may_hold(&["pi", "--session", "s-live"])).await,
+            Err("s-live is still live on skiff, so it isn't reopened".to_owned()),
+            "a live session is refused"
+        );
+        for (command, why) in [
+            (&["pi", "--session", "s-ended"][..], "a session that ended"),
+            (&["pi", "--session", "s-ended"][..], "the same, asked again, held by nothing"),
+            (&["pi"][..], "a program resuming none"),
+        ] {
+            assert_eq!(
+                ask(socket.clone(), may_hold(command)).await,
+                Ok(Response::MayHold),
+                "{why} may be held"
+            );
+        }
     }
 
     // Rounds council-20261125T103525593-000003 and
