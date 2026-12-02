@@ -2192,6 +2192,11 @@ async fn linking(
             if let Err(error) = refusals.remember(&words, why) {
                 said!("its refusal isn't remembered past this node: {error}");
             }
+            // A machine that turns this one away answered, so it isn't
+            // stopped, and its refusal is said as any other's is.
+            if let Some(machine) = dial.machine() {
+                store::no_longer_stopped(&store, &machine);
+            }
             refusals.withdrawn(&words).await;
             wait = REDIAL_FIRST;
             continue;
@@ -2206,7 +2211,13 @@ async fn linking(
                 wait = REDIAL_FIRST;
                 continue;
             }
-            Heeded::Redials => {}
+            // Its way in said something other than stopped this time, so
+            // nothing says it is stopped now.
+            Heeded::Redials => {
+                if let Some(machine) = dial.machine() {
+                    store::no_longer_stopped(&store, &machine);
+                }
+            }
         }
         match ended {
             Ok(link::Ending::HandedOver) if kept() => said!(
@@ -2598,17 +2609,30 @@ async fn stood_aside(dial: &impl Dial, store: &impl Store, whose: &Whose, write:
         return;
     };
     let (at, by) = (jiff::Timestamp::now(), refused::stopped_by(said));
-    match dial.machine() {
-        Some(machine) if store::stopped_unheld(store, &machine, at, by) => {
-            said!("{machine} reads stopped till it is named afresh");
-        }
-        Some(machine) => {
-            said!("{machine} is said stopped, but another link holds it, so it stays");
-        }
-        None => said!(
+    let Some(machine) = dial.machine() else {
+        said!(
             "{} is said stopped, but no link has named its machine, so it reads as it did",
             dial.describe()
-        ),
+        );
+        named.afresh(write).await;
+        return;
+    };
+    match store::stopped_unheld(store, &machine, at, by) {
+        store::StopSaid::Reads(Readiness::Stopped) => {
+            said!("{machine} reads stopped till it is named afresh");
+        }
+        store::StopSaid::Reads(_) => {
+            said!(
+                "{machine} is said stopped, but declared nothing, so it reads out of reach till \
+                 it is named afresh"
+            );
+        }
+        store::StopSaid::Unkept => {
+            said!("{machine} is said stopped, but that isn't kept, so it reads as it did");
+        }
+        store::StopSaid::Held => {
+            said!("{machine} is said stopped, but another link holds it, so it stays");
+        }
     }
     named.afresh(write).await;
 }
@@ -2701,9 +2725,18 @@ fn unreached(
         machines
             .iter()
             .find(|one| one.name == *name)
-            .is_none_or(|one| one.state != Readiness::Ready)
+            .is_none_or(|one| unreached_as(one.state))
     };
     released.into_iter().filter(unreached).collect()
+}
+
+/// Whether a machine reading `state` is one no link reaches, as
+/// [`let_go_ended`] judges one: out of reach, or stopped, since a stopped
+/// machine past its time is spent, its provider having ended it then
+/// whatever its state. Named, so a state added later fails toward
+/// keeping it.
+fn unreached_as(state: Readiness) -> bool {
+    matches!(state, Readiness::Unreachable | Readiness::Stopped)
 }
 
 /// Lets go of each machine `book` says was made and stands, though its
@@ -2713,9 +2746,9 @@ fn unreached(
 /// asks, or kept before makes named their realm, would otherwise stay
 /// among the realm's machines, out of reach, for good.
 ///
-/// Only one the realm lists as out of reach, or doesn't list, is let go:
-/// one a link reaches is alive, and a state that comes later fails
-/// toward keeping it. A name a make not yet ended holds is that make's,
+/// Only one the realm lists as out of reach or stopped, or doesn't list,
+/// is let go ([`unreached_as`]): one a link reaches is alive, and a state
+/// that comes later fails toward keeping it. A name a make not yet ended holds is that make's,
 /// so none ended under it leaves the realm's machines. One this realm's
 /// book names is booked as let go; one that names no realm is nobody's
 /// to book, so it only leaves this realm's machines, once, and only
@@ -2743,15 +2776,14 @@ fn let_go_ended(book: &Book, store: &impl Store, now: jiff::Timestamp) -> Vec<Ma
         .map(|made| made.machine.as_str())
         .collect();
     let listed = |name: &str| machines.iter().find(|one| one.name == name);
-    // A stopped machine is no more reached than one lost.
-    let unreached = |name: &str| listed(name).is_none_or(|one| one.state != Readiness::Ready);
+    let unreached = |name: &str| listed(name).is_none_or(|one| unreached_as(one.state));
     // One that declared nothing has no time to leave by, as
     // [`store::left`] says, and one already left needn't be again, so
     // neither is tried each minute.
     let leaves = |name: &str| {
         !living.contains(name)
             && listed(name).is_some_and(|one| {
-                one.state != Readiness::Ready
+                unreached_as(one.state)
                     && one
                         .declared
                         .as_ref()
@@ -6550,10 +6582,17 @@ impl<S: Store> Shared<S> {
             one.heard = store::last_linked(&self.store, &one.name)
                 .is_some_and(|at| at >= self.began)
                 .into();
-            // One said stopped was said so by this node's own way in, not
-            // by a record a session could write, so it stays stopped.
-            if one.heard.is_unheard() && one.state == Readiness::Ready {
+            // A stopped record stands only where this node's own way in
+            // said so since it began; one left from before, or written
+            // by a session, would read a lost machine as well.
+            let said_here = one
+                .stopped
+                .as_ref()
+                .is_some_and(|stopped| stopped.said >= self.began.div_euclid(1000));
+            let stands = one.state == Readiness::Stopped && said_here;
+            if one.heard.is_unheard() && !stands {
                 one.state = Readiness::Unreachable;
+                one.stopped = None;
             }
         }
         machines
@@ -6691,6 +6730,13 @@ impl<S: Store> Shared<S> {
                     said!(
                         "a start of {program} waited for {machine}'s link, which dropped \
                          lately, and the machine is no longer known"
+                    );
+                    return;
+                }
+                Back::Stopped => {
+                    eprintln!(
+                        "a start of {program} waited for {machine}'s link, which dropped \
+                         lately, and the machine was stopped"
                     );
                     return;
                 }
@@ -12739,8 +12785,11 @@ impl<S: Store> Shared<S> {
             .booked
             .get(&made.machine)
             .is_none_or(|(place, _)| *place == made.place);
-        if ours {
-            store::stopped(&self.store, &made.machine, at, by);
+        if ours && store::stopped(&self.store, &made.machine, at, by) == store::StopSaid::Held {
+            eprintln!(
+                "{} is said stopped, but another link holds it, so it stays",
+                made.machine
+            );
         }
         drop(inner);
     }
@@ -13414,7 +13463,8 @@ fn held_or_run(unfenced: bool, by: By) -> Screen {
 /// The machine `work` names, other than `here`, that `machines` hold out
 /// of reach and whose link `dropped_lately` says dropped lately: the one a
 /// start waits for, since the next dial may mend the drop. None where it
-/// names no such machine.
+/// names no such machine; one stopped isn't waited for, since no dial
+/// mends a stop.
 fn redial_awaited<'a>(
     work: &'a Work,
     here: &str,
@@ -13444,6 +13494,9 @@ enum Back {
     Linked,
     /// No longer among the realm's machines, so nothing comes back.
     Gone,
+    /// Stopped on purpose, which no dial mends, so nothing comes back
+    /// until someone starts it.
+    Stopped,
 }
 
 /// How `machine` stands among `machines`, for [`Shared::awaits_redial`],
@@ -13455,6 +13508,7 @@ enum Back {
 fn link_back(machines: &[facts::Machine], machine: &str, reached: bool) -> Back {
     match machines.iter().find(|one| one.name == machine) {
         None => Back::Gone,
+        Some(one) if one.state == Readiness::Stopped => Back::Stopped,
         Some(one) if one.state != Readiness::Ready || !reached => Back::Unreachable,
         Some(_) => Back::Linked,
     }
