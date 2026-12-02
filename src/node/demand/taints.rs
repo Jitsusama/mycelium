@@ -31,6 +31,9 @@ const UNREAD: &str = "taints-unread";
 /// The file `--vias-taints` names, if any, and what is held of it.
 pub(super) struct Taints {
     file: Option<PathBuf>,
+    /// The accounts besides root and the node's own that may own a
+    /// folder above it (`kept_above`).
+    owners: Vec<u32>,
     held: Mutex<Held>,
     /// How many reads were folded into what is held, told as each is.
     reads: tokio::sync::watch::Sender<u64>,
@@ -83,12 +86,13 @@ pub fn taints_said(said: &str) -> Tainted {
     tainted
 }
 
-/// Refuses a taints file below a folder a user other than the node's or
-/// root owns, or one its group or anyone may write but for a sticky one,
+/// Refuses a taints file below a folder a user other than the node's,
+/// root or one of `owners` owns, or one its group or anyone may write
+/// but for a sticky one,
 /// each folder judged as the file is given and as its folder resolves:
 /// whoever could write such a folder could swap what is below it for a
 /// file of their own, as SSH holds the folders above its keys.
-fn kept_above(file: &Path) -> Result<(), String> {
+fn kept_above(file: &Path, owners: &[u32]) -> Result<(), String> {
     use std::os::unix::fs::MetadataExt as _;
     let given = std::path::absolute(file).map_err(|error| format!("its path: {error}"))?;
     let resolved = given
@@ -101,7 +105,7 @@ fn kept_above(file: &Path) -> Result<(), String> {
     for folder in folders.chain(resolved.iter().flat_map(|folder| folder.ancestors())) {
         let about = std::fs::metadata(folder)
             .map_err(|error| format!("its folder {}: {error}", folder.display()))?;
-        if ![0, me].contains(&about.uid()) {
+        if ![0, me].contains(&about.uid()) && !owners.contains(&about.uid()) {
             return Err(format!(
                 "another user owns {}, a folder above it",
                 folder.display()
@@ -171,13 +175,14 @@ pub fn taint(machine: &mut facts::Machine, tainted: &Tainted) {
 impl Taints {
     /// What is held of `file`, before any read of it: where one is named,
     /// work kept off every other machine till a read is taken.
-    pub(super) fn at(file: Option<PathBuf>) -> Self {
+    pub(super) fn at(file: Option<PathBuf>, owners: Vec<u32>) -> Self {
         let mut held = Held::default();
         if file.is_some() {
             held.last = unread_hold("hasn't been read yet");
         }
         Self {
             file,
+            owners,
             held: Mutex::new(held),
             reads: tokio::sync::watch::Sender::new(0),
         }
@@ -235,7 +240,7 @@ impl Taints {
         let Some(file) = &self.file else {
             return Tainted::new();
         };
-        let read = found(file);
+        let read = found(file, &self.owners);
         let mut held = self.lock();
         let unread = match &read {
             Err(why) if held.taken => {
@@ -284,8 +289,8 @@ impl Taints {
 /// folder others may write (`kept_above`), not there, or refused as the
 /// links file is. A link pointing nowhere is read, and refused as a file
 /// that can't be.
-fn found(file: &Path) -> Result<String, String> {
-    kept_above(file)?;
+fn found(file: &Path, owners: &[u32]) -> Result<String, String> {
+    kept_above(file, owners)?;
     if matches!(
         std::fs::symlink_metadata(file),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound
@@ -311,6 +316,10 @@ mod tests {
     use super::super::{Demand, Given, said_nothing};
     use super::*;
     use crate::declared::Declared;
+
+    /// The account a build's sandbox shows root as, which owns the
+    /// folders above a test's own there.
+    const SANDBOX: [u32; 1] = [65534];
 
     fn heard(name: &str) -> facts::Machine {
         facts::measure(name, &facts::Sources::nowhere())
@@ -439,6 +448,7 @@ mod tests {
         let demand = Demand::of(
             Given {
                 taints: Some(file.clone()),
+                taint_owners: SANDBOX.to_vec(),
                 ..Given::default()
             },
             "work",
@@ -513,6 +523,7 @@ mod tests {
         let demand = Demand::of(
             Given {
                 taints: Some(file.clone()),
+                taint_owners: SANDBOX.to_vec(),
                 ..Given::default()
             },
             "work",
@@ -556,6 +567,7 @@ mod tests {
         let demand = Demand::of(
             Given {
                 taints: Some(file.clone()),
+                taint_owners: SANDBOX.to_vec(),
                 ..Given::default()
             },
             "work",
@@ -597,6 +609,7 @@ mod tests {
         let demand = Demand::of(
             Given {
                 taints: Some(file.clone()),
+                taint_owners: SANDBOX.to_vec(),
                 ..Given::default()
             },
             "work",
@@ -642,6 +655,7 @@ mod tests {
         let demand = Demand::of(
             Given {
                 taints: Some(file.clone()),
+                taint_owners: SANDBOX.to_vec(),
                 ..Given::default()
             },
             "work",
@@ -690,6 +704,7 @@ mod tests {
         let demand = Demand::of(
             Given {
                 taints: Some(file.clone()),
+                taint_owners: SANDBOX.to_vec(),
                 ..Given::default()
             },
             "work",
@@ -743,6 +758,7 @@ mod tests {
         let demand = Demand::of(
             Given {
                 taints: Some(kept.join("taints").join("vias-taints")),
+                taint_owners: SANDBOX.to_vec(),
                 ..Given::default()
             },
             "work",
@@ -774,6 +790,7 @@ mod tests {
             let demand = Demand::of(
                 Given {
                     taints: Some(file.to_owned()),
+                    taint_owners: SANDBOX.to_vec(),
                     ..Given::default()
                 },
                 "work",
@@ -817,6 +834,7 @@ mod tests {
         let unwritten = Demand::of(
             Given {
                 taints: Some(file.clone()),
+                taint_owners: SANDBOX.to_vec(),
                 ..Given::default()
             },
             "work",

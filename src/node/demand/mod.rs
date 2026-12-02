@@ -21,12 +21,13 @@ use serde::Deserialize;
 use crate::declared::{Declared, Effect, Taint};
 use crate::facts;
 use crate::handover;
-use crate::link::dial::Program;
-use crate::made::{Book, Doubt, Made, Marks, Via};
+use crate::made::{Book, Doubt, Made, Marks};
 use crate::offer::Costs;
 
+mod given;
 mod taints;
 
+pub use given::{Given, ViaMarks, via_marks};
 use taints::Taints;
 pub use taints::{Tainted, taint, taints_said};
 
@@ -106,42 +107,6 @@ impl Drop for Running {
     }
 }
 
-/// Each `--via` machine's name, as its dial learns it once linked, with
-/// what its `--via-marks` said of it.
-pub type ViaMarks = Vec<(Arc<OnceLock<String>>, Via)>;
-
-/// What a node is given of its makes' demand: each `--via` machine's
-/// marks, by the name its dial learns, and the budget file, if any.
-#[derive(Default)]
-pub struct Given {
-    /// Each `--via` machine's name, as its dial learns it, and its marks.
-    pub via_marks: ViaMarks,
-    /// The file `--makes-within` names.
-    pub makes_within: Option<PathBuf>,
-    /// The file `--vias-taints` names.
-    pub taints: Option<PathBuf>,
-}
-
-/// Each `--via-marks` given, by the name its `--via` machine's dial learns
-/// as it links, so the marks follow the machine rather than its place.
-///
-/// # Errors
-///
-/// When one names a place no `--via` of `programs` dials, as a mistyped
-/// place would leave the machine it meant unmarked.
-pub fn via_marks(programs: &[Program], marks: Vec<(String, Via)>) -> Result<ViaMarks, String> {
-    marks
-        .into_iter()
-        .map(|(place, marks)| {
-            let program = programs
-                .iter()
-                .find(|program| program.place == place)
-                .ok_or_else(|| format!("--via-marks names {place}, but no --via dials it"))?;
-            Ok((program.named.clone(), marks))
-        })
-        .collect()
-}
-
 impl Demand {
     /// What a node of `realm` keeps, from what it was given.
     pub fn of(given: Given, realm: &str) -> Self {
@@ -154,7 +119,7 @@ impl Demand {
             via: given.via_marks,
             kept: Mutex::default(),
             makes: Arc::new(Makes::at(given.makes_within, realm).counting(costing)),
-            taints: Taints::at(given.taints),
+            taints: Taints::at(given.taints, given.taint_owners),
         }
     }
 

@@ -14,6 +14,10 @@ use crate::declared::{Effect, Taint};
 use crate::made::{Doubt, Marks, Via};
 use crate::node::demand::{self, Demand, EMPTY_FOR, Makes, Use, WORLD};
 
+/// The account a build's sandbox shows root as, which owns the folders
+/// above a test's own there, trusted above its taints file.
+const SANDBOX: [u32; 1] = [65534];
+
 /// The time of day the tests take as now, so none hangs on the clock.
 fn pinned_now() -> jiff::Timestamp {
     jiff::Timestamp::from_second(1_800_000_000).expect("a time")
@@ -688,6 +692,7 @@ fn a_via_machine_is_marked_only_by_its_via_marks() {
             via_marks: given,
             makes_within: None,
             taints: None,
+            taint_owners: Vec::new(),
         },
         "work",
     );
@@ -767,6 +772,7 @@ async fn a_via_machine_given_a_cost_is_counted_by_the_budget_once_it_links() {
             via_marks: demand::via_marks(&programs, said).expect("each marks a --via"),
             makes_within: Some(dir.path().join("budget.json")),
             taints: None,
+            taint_owners: Vec::new(),
         },
         "work",
     );
@@ -823,6 +829,7 @@ fn a_node_started_again_keeps_world_machines_off_ground_work() {
             .expect("it marks a --via"),
         makes_within: None,
         taints: None,
+        taint_owners: Vec::new(),
     };
     let membership = Realm {
         name: "work".to_owned(),
@@ -886,6 +893,7 @@ fn the_taints_file_keeps_work_off_a_machine_till_its_line_goes() {
     given.book = Book::at(dir.path().join("made.jsonl")).of_realm("work");
     given.demand = demand::Given {
         taints: Some(taints.clone()),
+        taint_owners: SANDBOX.to_vec(),
         ..demand::Given::default()
     };
     let membership = Realm {
@@ -949,6 +957,7 @@ fn no_look_at_the_machines_reads_the_taints_file() {
     given.book = Book::at(dir.path().join("made.jsonl")).of_realm("work");
     given.demand = demand::Given {
         taints: Some(taints.clone()),
+        taint_owners: SANDBOX.to_vec(),
         ..demand::Given::default()
     };
     let membership = Realm {
@@ -1005,6 +1014,7 @@ async fn a_node_reads_its_taints_file_apart_as_it_changes() {
     given.book = Book::at(dir.path().join("made.jsonl")).of_realm("work");
     given.demand = demand::Given {
         taints: Some(taints.clone()),
+        taint_owners: SANDBOX.to_vec(),
         ..demand::Given::default()
     };
     let membership = Realm {
@@ -1066,6 +1076,7 @@ async fn no_machine_is_made_while_the_taints_file_was_never_read() {
     let mut given = bare("/nowhere/steer".into(), None);
     given.demand = demand::Given {
         taints: Some(taints.clone()),
+        taint_owners: SANDBOX.to_vec(),
         ..demand::Given::default()
     };
     let membership = Realm {

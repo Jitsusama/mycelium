@@ -2773,6 +2773,8 @@ fn demand_given(
         via_marks: node::demand::via_marks(programs, via_marks).map_err(asked_wrongly_by)?,
         makes_within,
         taints,
+        // Root and the node's own account alone own a folder above it.
+        taint_owners: Vec::new(),
     })
 }
 
