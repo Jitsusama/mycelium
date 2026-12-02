@@ -8364,23 +8364,13 @@ impl<S: Store> Shared<S> {
             return;
         };
         let (tell, mut told) = mpsc::unbounded_channel();
-        let name = file.file_name().map(std::ffi::OsStr::to_owned);
+        let named = file.clone();
         // Kept while this reads; one that can't be made leaves the reads
         // to the clock alone.
         let watching = file.parent().and_then(|folder| {
             let mut watcher =
                 crate::watching::watcher(move |event: notify::Result<notify::Event>| {
-                    let names_it = match &event {
-                        Ok(event) => {
-                            event.need_rescan()
-                                || event
-                                    .paths
-                                    .iter()
-                                    .any(|path| path.file_name() == name.as_deref())
-                        }
-                        Err(_) => true,
-                    };
-                    if names_it {
+                    if demand::names_it(&event, &named) {
                         let _ = tell.send(());
                     }
                 })

@@ -300,6 +300,22 @@ fn found(file: &Path, owners: &[u32]) -> Result<String, String> {
     crate::link::discovery::read(file)
 }
 
+/// Whether `event`, heard in the folder of the taints file `file`, is
+/// one its reader reads the file again for.
+#[must_use]
+pub fn names_it(event: &notify::Result<notify::Event>, file: &Path) -> bool {
+    match event {
+        Ok(event) => {
+            event.need_rescan()
+                || event
+                    .paths
+                    .iter()
+                    .any(|path| path.file_name() == file.file_name())
+        }
+        Err(_) => true,
+    }
+}
+
 /// The hold kept on every machine while no read of the taints file has
 /// been taken, saying `why`.
 fn unread_hold(why: &str) -> Tainted {
@@ -774,6 +790,116 @@ mod tests {
             demand.tainted().into_keys().collect::<Vec<_>>(),
             ["wren"],
             "kept as it resolves too, it is read"
+        );
+    }
+
+    // Round 2 of #693: only the file's folder was resolved, so a taints
+    // file that is itself a link was never held to the folder it points
+    // into, which whoever could write could swap.
+    #[test]
+    fn a_taints_file_that_is_a_link_is_held_to_the_folder_it_points_into() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let root = tempfile::tempdir().expect("a temporary folder");
+        let open = root.path().join("open");
+        std::fs::create_dir(&open).expect("made");
+        std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).expect("set");
+        std::fs::write(open.join("vias-taints"), "wren unshown\n").expect("written");
+        std::fs::set_permissions(
+            open.join("vias-taints"),
+            std::fs::Permissions::from_mode(0o644),
+        )
+        .expect("set");
+        let kept = root.path().join("kept");
+        std::fs::create_dir(&kept).expect("made");
+        std::fs::set_permissions(&kept, std::fs::Permissions::from_mode(0o755)).expect("set");
+        // Relative, as a link a tool makes beside its target often is.
+        std::os::unix::fs::symlink("../open/vias-taints", kept.join("vias-taints"))
+            .expect("linked");
+        let demand = Demand::of(
+            Given {
+                taints: Some(kept.join("vias-taints")),
+                taint_owners: SANDBOX.to_vec(),
+                ..Given::default()
+            },
+            "work",
+        );
+
+        let why = every_machine(&demand.tainted()).expect("every machine is held");
+        assert!(
+            why.contains("anyone may write"),
+            "the folder the file links into is held as its own: {why}"
+        );
+        std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755)).expect("set");
+        assert_eq!(
+            demand.tainted().into_keys().collect::<Vec<_>>(),
+            ["wren"],
+            "kept where it points too, it is read"
+        );
+    }
+
+    // Round 2 of #693: a taints file given by a bare name had no folder to
+    // watch, so its changes waited on the clock.
+    #[test]
+    fn a_taints_file_given_by_a_bare_name_is_watched_where_it_is() {
+        let demand = Demand::of(
+            Given {
+                taints: Some(PathBuf::from("vias-taints")),
+                ..Given::default()
+            },
+            "work",
+        );
+        let here = std::env::current_dir().expect("where the tests run");
+        assert_eq!(
+            demand.taints_file(),
+            Some(here.join("vias-taints").as_path()),
+            "it is named by where it is, so its folder is watched"
+        );
+    }
+
+    // Round 2 of #693: each write heard was read, so a file written in place
+    // line by line was read part-way twice running, and lifted what its
+    // later lines gave.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_write_heard_part_way_is_not_read_but_its_close_is() {
+        use notify::event::{AccessKind, AccessMode, DataChange, EventKind, ModifyKind};
+        let file = PathBuf::from("/kept/vias-taints");
+        let heard = |kind| Ok(notify::Event::new(kind).add_path(file.clone()));
+        assert!(
+            !names_it(
+                &heard(EventKind::Modify(ModifyKind::Data(DataChange::Any))),
+                &file
+            ),
+            "a write part-way isn't read"
+        );
+        assert!(
+            names_it(
+                &heard(EventKind::Access(AccessKind::Close(AccessMode::Write))),
+                &file
+            ),
+            "the writer closing it is"
+        );
+    }
+
+    // Round 2 of #693: a mode fixed on the file's folder was never heard, so
+    // a file refused for it waited on the clock.
+    #[test]
+    fn a_mode_changed_on_the_file_s_folder_is_heard() {
+        use notify::event::{EventKind, MetadataKind, ModifyKind};
+        let file = PathBuf::from("/kept/vias-taints");
+        let moded = |path: &str| {
+            Ok(
+                notify::Event::new(EventKind::Modify(ModifyKind::Metadata(
+                    MetadataKind::Permissions,
+                )))
+                .add_path(PathBuf::from(path)),
+            )
+        };
+        assert!(names_it(&moded("/kept"), &file), "its folder's mode is heard");
+        assert!(names_it(&moded("/kept/vias-taints"), &file), "as is its own");
+        assert!(
+            !names_it(&moded("/kept/another"), &file),
+            "but not another file's"
         );
     }
 

@@ -1,7 +1,7 @@
 //! The tests of machines made from demand ([`crate::node::demand`]): a
 //! room kept while it is used, the budget makes are held to, starts
 //! packed onto a room, marks taken from a machine's maker, and the
-//! taints file read at each placement alone.
+//! taints file read by its one reader apart from every placement.
 //!
 //! Long because its cases share the room, book and budget its helpers
 //! make, and a case split from them would make those again elsewhere.
@@ -1048,9 +1048,13 @@ async fn a_node_reads_its_taints_file_apart_as_it_changes() {
         .expect("it reads the file as it begins")
         .expect("the reader reads");
     assert!(!placed(), "what it read keeps work off harbour");
-    fs::write(&taints, "# shown now\n").expect("written");
+    // Written again at each read till the line lifts, so each read waits on
+    // a write heard, never on the reader's clock.
+    let mut writes = 0;
     tokio::time::timeout(Duration::from_secs(30), async {
         while !placed() {
+            fs::write(&taints, format!("# shown now, write {writes}\n")).expect("written");
+            writes += 1;
             reads.changed().await.expect("the reader reads");
         }
     })
