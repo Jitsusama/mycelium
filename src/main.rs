@@ -2732,7 +2732,7 @@ fn receipt(socket: &Path, ask: &str, follow: bool, json: bool) -> io::Result<()>
         Err(why) => return Err(io::Error::other(why)),
     }
     let zone = jiff::tz::TimeZone::system();
-    let mut follow = mycelium::receipt::Follow::default();
+    let mut held = mycelium::receipt::Follow::default();
     let mut shown = BTreeSet::new();
     let mut picked_up = false;
     while let Some(event) = client.next_event()? {
@@ -2761,13 +2761,13 @@ fn receipt(socket: &Path, ask: &str, follow: bool, json: bool) -> io::Result<()>
             // follow holds its own messages and the realm's last few
             // minutes of answers rather than all it has heard.
             Event::MessagesChanged { messages } => {
-                follow.restart(ask, messages, jiff::Timestamp::now());
+                held.restart(ask, messages, jiff::Timestamp::now());
             }
-            Event::Message { message } => follow.take(ask, *message, jiff::Timestamp::now()),
+            Event::Message { message } => held.take(ask, *message, jiff::Timestamp::now()),
             _ => continue,
         }
-        let thread = mycelium::receipt::thread(ask, follow.messages());
-        let read = mycelium::receipt::receipt(ask, follow.messages(), &zone);
+        let thread = mycelium::receipt::thread(ask, held.messages());
+        let read = mycelium::receipt::receipt(ask, held.messages(), &zone);
         let mut out = io::stdout().lock();
         // A step can come in ahead of one said already, so each is said
         // once by its message rather than by where it falls.
