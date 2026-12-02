@@ -3308,7 +3308,8 @@ struct Shared<S> {
     /// at work, so the node's loop keeps it awake by what was just read.
     judged: mpsc::UnboundedSender<bool>,
     /// How many judgements apart have begun and which last ended, so an
-    /// ask that weighs who may reopen what waits for one begun after it
+    /// ask that weighs who may reopen what, or a round of easing that
+    /// carries, waits for one begun after it
     /// ([`Shared::judged_since_asked`]).
     judgements: Arc<Judgements>,
 }
@@ -8457,8 +8458,17 @@ impl<S: Store> Shared<S> {
     /// would leave the judgement as old as that carry is long, and one
     /// held while judging would hold every other carry behind the disk.
     async fn judged_to_ease(&self) -> Result<Carrying, String> {
-        self.judged_since_asked().await?;
-        Ok(Arc::clone(&self.carrying).lock_owned().await)
+        self.judged_since_asked().await.map_err(|_| {
+            format!(
+                "the sessions on {} weren't judged again within {} s, so this round looks at \
+                 nothing",
+                self.machine,
+                JUDGED_WITHIN.as_secs(),
+            )
+        })?;
+        Arc::clone(&self.carrying)
+            .try_lock_owned()
+            .map_err(|_| "another carry is under way, so this round looks at nothing".to_owned())
     }
 
     /// `line`, a look's choice, once its carry is made where `carrying`

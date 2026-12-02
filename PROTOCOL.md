@@ -119,15 +119,18 @@ The node judges its sessions apart from what asks of it, one judgement at
 a time, so it answers while a contended disk holds a judgement back. An
 ask can be answered from the judgement before one still in flight: a
 client that writes a presence and asks at once may not see it yet, and
-one that must waits until a watch sends it. A reopening, and the
-node's own carry to ease its machine, wait instead for a judgement
-begun after the ask, so each weighs its session as it is now: one
-started or in a turn a moment before is seen, and the easing carry
-turns away one in a turn. Where none ends within 60 seconds the
-reopening is refused, to be asked again, and the easing carry waits
-for its next round. An ordered carry, or one a session asks of
-itself, reads the judgement it has: it is a steer the session takes
-between its turns, so it never ends one mid-turn.
+one that must waits until a watch sends it. A reopening waits instead
+for a judgement begun after the ask, so it weighs its session as it is
+now, and is refused where none ends within 60 seconds, to be asked
+again. A round of the node's own easing that carries waits likewise
+before it looks, then takes the carrying lock only where no other
+carry holds it, so its look and its carry see each session as it is
+now, and pass over one in a turn; a round with neither looks at
+nothing, counting and passing over no session, and its record says
+why. The steer either sends is taken between turns, so no carry ends
+a turn; the easing carry passes over a session in a turn because it
+chooses for itself, where an ordered carry, or one a session asks of
+itself, was chosen by whoever asked, and waits for that turn's end.
 
 One link at a time carries a machine's sessions into a store: it claims
 that machine first, by a lock in `~/.local/state/mycelium/claims/`. A
