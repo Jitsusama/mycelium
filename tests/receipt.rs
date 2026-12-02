@@ -265,10 +265,10 @@ fn a_node_too_old_to_pick_up_after_an_ask_is_refused_rather_than_read_as_quiet()
     );
 }
 
-/// A node at `socket` that started after the ask, so it read it from its
-/// store: its watch says `said`, and a plain ask for the latest messages
-/// is answered with `held`, whichever connection comes first.
-fn node_started_after(socket: &Path, said: Vec<String>, held: Vec<serde_json::Value>) {
+/// A node at `socket` whose watch says `said`, and whose plain ask for
+/// the latest messages is answered with `held`, whichever connection
+/// comes first.
+fn node_holding(socket: &Path, said: Vec<String>, held: Vec<serde_json::Value>) {
     let listener = UnixListener::bind(socket).expect("the node's socket");
     std::thread::spawn(move || {
         for client in listener.incoming().take(2) {
@@ -294,26 +294,30 @@ fn node_started_after(socket: &Path, said: Vec<String>, held: Vec<serde_json::Va
 }
 
 #[test]
-fn an_answer_a_started_node_sorts_before_its_ask_still_reaches_the_receipt() {
-    let home = tempfile::tempdir().expect("a home");
-    let socket = home.path().join("work.sock");
-    // The node read the ask from its store when it started, and the answer
-    // from a clock running behind sorts before it, so the watch's first
-    // state leaves it out; only the node's latest messages hold it.
-    let said = vec![
-        r#"{"Ok":"Watching"}"#.to_owned(),
-        r#"{"SessionsChanged":{"sessions":[]}}"#.to_owned(),
-        json!({"PickedUp": {"after": ASK, "stored": true}}).to_string(),
-        json!({"MessagesChanged": {"messages": []}}).to_string(),
-    ];
-    node_started_after(&socket, said, vec![answered(30)]);
-    let ran = receipt(home.path(), &socket, &[ASK]);
-    let stderr = String::from_utf8_lossy(&ran.stderr);
-    assert_eq!(ran.status.code(), Some(0), "it reads: {stderr}");
-    assert!(
-        String::from_utf8_lossy(&ran.stdout)
-            .starts_with("launcher answered \"Keep It\" at Tue 19:30 (aaaa0003).\n"),
-        "the answer the watch left out is in it: {}",
-        String::from_utf8_lossy(&ran.stdout)
-    );
+fn an_answer_the_node_heard_before_its_ask_still_reaches_the_receipt() {
+    // Read from its store when the node started, the ask is followed by
+    // what it heard since, and an answer from a clock running behind
+    // sorts before it. Heard live, an answer that crossed a faster link
+    // than its ask came before it. Either way the watch's first state
+    // leaves it out, and only the node's latest messages hold it.
+    for picked_up in [json!({"after": ASK, "stored": true}), json!({"after": ASK})] {
+        let home = tempfile::tempdir().expect("a home");
+        let socket = home.path().join("work.sock");
+        let said = vec![
+            r#"{"Ok":"Watching"}"#.to_owned(),
+            r#"{"SessionsChanged":{"sessions":[]}}"#.to_owned(),
+            json!({ "PickedUp": picked_up }).to_string(),
+            json!({"MessagesChanged": {"messages": []}}).to_string(),
+        ];
+        node_holding(&socket, said, vec![answered(30)]);
+        let ran = receipt(home.path(), &socket, &[ASK]);
+        let stderr = String::from_utf8_lossy(&ran.stderr);
+        assert_eq!(ran.status.code(), Some(0), "it reads: {stderr}");
+        assert!(
+            String::from_utf8_lossy(&ran.stdout)
+                .starts_with("launcher answered \"Keep It\" at Tue 19:30 (aaaa0003).\n"),
+            "the answer the watch left out is in it, picked up as {picked_up}: {}",
+            String::from_utf8_lossy(&ran.stdout)
+        );
+    }
 }
