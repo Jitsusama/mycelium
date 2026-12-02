@@ -8,29 +8,35 @@
 
 use std::collections::BTreeSet;
 
-use crate::declared::{Effect, Taint};
+use crate::declared::{Effect, Kind, Taint};
 use crate::facts::Machine;
 use crate::placement::{Because, FenceKind, KEEPS_NO_FENCE, Miss, Need, Work};
 
 /// Each of `machines` past the first, this one, that `work` may not go to
-/// as `named` says: where it is a start of the cloud declaring the agent
-/// fence that names no machine, every machine `named` leaves out. None
-/// where `named` is unknown, as it is with no file, so placement goes on
-/// as it did before the file.
+/// as `named` says: where it is a start of the cloud in the agent fence,
+/// declared by the work or asked by an agent in `fence`, that needs no
+/// machine by name, every machine `named` leaves out. A machine it only
+/// prefers ranks it, so it is refused all the same. None where `named`
+/// is unknown, as it is with no file, so placement goes on as it did
+/// before the file.
 #[must_use]
 pub(super) fn refused(
     work: &Work,
+    fence: Option<Kind>,
     named: Option<&BTreeSet<String>>,
     machines: &[Machine],
 ) -> Vec<Miss> {
     let Some(named) = named else {
         return Vec::new();
     };
-    let fenced = work
+    let declared = work
         .fence
         .is_some_and(|fence| fence.kind == FenceKind::Fence);
-    let pinned =
-        (work.needs.iter().chain(&work.prefers)).any(|need| matches!(need, Need::Machine(_)));
+    let fenced = declared || fence == Some(Kind::Fence);
+    let pinned = work
+        .needs
+        .iter()
+        .any(|need| matches!(need, Need::Machine(_)));
     if !fenced || pinned || !work.needs.contains(&Need::Cloud) {
         return Vec::new();
     }
@@ -50,6 +56,25 @@ pub(super) fn refused(
             })],
         })
         .collect()
+}
+
+/// Why a start goes nowhere rather than to a machine made for it, where
+/// `misses` say a room was refused as not named in `fence-rooms`: a
+/// machine made for it would be named there by nobody, so each such start
+/// would make another, and the person's start is to be refused plainly
+/// when no room it names has space.
+#[must_use]
+pub(super) fn kept_out(misses: &[Miss]) -> Option<String> {
+    let kept = misses
+        .iter()
+        .flat_map(|miss| &miss.because)
+        .any(|because| matches!(because, Because::Refuses(taint) if taint.key == KEEPS_NO_FENCE));
+    kept.then(|| {
+        format!(
+            "no room named in fence-rooms takes it now, and none is made for it: {}",
+            crate::placement::said(misses)
+        )
+    })
 }
 
 #[cfg(test)]
@@ -84,7 +109,7 @@ mod tests {
     #[test]
     fn a_fenced_start_of_the_cloud_goes_only_to_a_room_named() {
         let named = BTreeSet::from(["tern".to_owned()]);
-        let refused = refused(&fenced_for_the_cloud(), Some(&named), &realm());
+        let refused = refused(&fenced_for_the_cloud(), None, Some(&named), &realm());
         assert_eq!(names(&refused), ["skiff"], "the room not named is refused");
         let Because::Refuses(taint) = &refused[0].because[0] else {
             panic!("refused by a taint: {refused:?}");
@@ -96,14 +121,19 @@ mod tests {
     #[test]
     fn no_file_places_as_before() {
         assert!(
-            refused(&fenced_for_the_cloud(), None, &realm()).is_empty(),
+            refused(&fenced_for_the_cloud(), None, None, &realm()).is_empty(),
             "with no file nothing is refused"
         );
     }
 
     #[test]
     fn an_empty_file_refuses_every_other_machine() {
-        let refused = refused(&fenced_for_the_cloud(), Some(&BTreeSet::new()), &realm());
+        let refused = refused(
+            &fenced_for_the_cloud(),
+            None,
+            Some(&BTreeSet::new()),
+            &realm(),
+        );
         assert_eq!(
             names(&refused),
             ["skiff", "tern"],
@@ -112,12 +142,45 @@ mod tests {
     }
 
     #[test]
+    fn an_agents_start_in_the_agent_fence_goes_only_to_a_room_named() {
+        let named = BTreeSet::from(["tern".to_owned()]);
+        let mut undeclared = fenced_for_the_cloud();
+        undeclared.fence = None;
+        let refused = refused(&undeclared, Some(Kind::Fence), Some(&named), &realm());
+        assert_eq!(names(&refused), ["skiff"], "the agent's fence counts");
+    }
+
+    #[test]
+    fn a_machine_preferred_is_refused_all_the_same() {
+        let mut preferring = fenced_for_the_cloud();
+        preferring.prefers.push(Need::Machine("skiff".to_owned()));
+        let refused = refused(&preferring, None, Some(&BTreeSet::new()), &realm());
+        assert_eq!(
+            names(&refused),
+            ["skiff", "tern"],
+            "a preference only ranks"
+        );
+    }
+
+    #[test]
+    fn a_start_kept_out_of_unnamed_rooms_is_refused_rather_than_made_for() {
+        let refused = refused(
+            &fenced_for_the_cloud(),
+            None,
+            Some(&BTreeSet::new()),
+            &realm(),
+        );
+        let why = kept_out(&refused).expect("kept out");
+        assert!(why.contains("none is made for it"), "says so: {why}");
+        assert!(why.contains("skiff"), "names the rooms: {why}");
+        assert_eq!(kept_out(&[]), None, "nothing kept out, nothing said");
+    }
+
+    #[test]
     fn a_pinned_strict_or_home_start_is_placed_as_before() {
         let named = BTreeSet::new();
         let mut pinned = fenced_for_the_cloud();
         pinned.needs.push(Need::Machine("skiff".to_owned()));
-        let mut preferring = fenced_for_the_cloud();
-        preferring.prefers.push(Need::Machine("skiff".to_owned()));
         let mut strict = fenced_for_the_cloud();
         strict.fence = Some(DeclaredFence {
             kind: FenceKind::Strict,
@@ -125,9 +188,9 @@ mod tests {
         });
         let mut home = fenced_for_the_cloud();
         home.needs.clear();
-        for work in [pinned, preferring, strict, home] {
+        for work in [pinned, strict, home] {
             assert!(
-                refused(&work, Some(&named), &realm()).is_empty(),
+                refused(&work, None, Some(&named), &realm()).is_empty(),
                 "{work:?} is placed as before"
             );
         }

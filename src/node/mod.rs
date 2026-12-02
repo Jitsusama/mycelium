@@ -6886,7 +6886,7 @@ impl<S: Store> Shared<S> {
         // A start of the cloud declaring the agent fence goes only to a
         // room `fence-rooms` names, while no room says which it keeps.
         let kept = self.book.fence_rooms();
-        refused.extend(fence_rooms::refused(work, kept.as_ref(), &machines));
+        refused.extend(fence_rooms::refused(work, fence, kept.as_ref(), &machines));
         // This machine is measured first, so work asked on a worker stays
         // there unless it names another.
         let work = &placement::asked_on(work, &machines[0], &machines);
@@ -11706,6 +11706,9 @@ impl<S: Store> Shared<S> {
         };
         if reopens {
             return Err(nowhere);
+        }
+        if let Some(why) = fence_rooms::kept_out(&misses) {
+            return Err(why);
         }
         if asked.may_cost {
             return self.start_on_made(asked, &misses, fence).await;
