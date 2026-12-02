@@ -4200,15 +4200,21 @@ A watch sends the whole state first, `SessionsChanged` and
 `MessagesChanged`, then each change: `SessionChanged`, `SessionForgotten`
 and `Message`. A client that falls too far behind is let go, and connects
 again for the whole state. Its first messages are the latest `recent`,
-or, where it names `"after"`, a message's id, every later one the node
-keeps, in the order kept, so a reader coming back picks up where it
-stopped. A message caught up over a link late, sent before that one, is
-kept before it and so isn't among them. Where the node holds no message
-`"after"` names, as once it is older than all it keeps,
-`{"NotHeld": {"id"}}` comes just before the first `MessagesChanged`,
-which holds the latest `recent` instead. `mycelium watch` ends 1 once the node closes
-the watch, saying so, since a reader can't otherwise tell a node gone
-from a watch that ended.
+or, where it names `"after"`, a message's id, every one the node heard
+after it, in the order heard, so a reader coming back picks up where it
+stopped. Heard, not sent: a message caught up over a link late, or sent
+by a machine whose clock runs behind, still comes. A node that restarts
+hears its store again in the order sent. `"after"` is read only with
+`"groups"`, as a watch of sessions alone has no messages.
+`{"PickedUp": {"after"}}` comes just before the first `MessagesChanged`
+when it holds them all. Where the node holds no message `"after"`
+names, as once it is older than all it keeps, or more than 1,000 came
+after it, `{"NotHeld": {"id"}}` comes there instead, and the first
+`MessagesChanged` holds the latest `recent`. A node older than
+`"after"` says neither, and `mycelium watch` says so. `mycelium watch`
+ends 1 once the node closes the watch, even partway through a line,
+saying so, since a reader can't otherwise tell a node gone from a watch
+that ended.
 
 A group is named by dot-separated tokens: the mesh's `#quest/4uhc5q` is
 `quest.4uhc5q`, and a peer's `@4UHC5Q` is `peer.4uhc5q`. A pattern takes

@@ -13083,8 +13083,9 @@ impl<S: Store> Shared<S> {
 
     /// Starts a watch: its first events are the whole state, taken under
     /// the same lock as every later change, so none is missed or doubled.
-    /// A watch picking up after a message the node doesn't hold is told
-    /// so before its first messages, the latest instead.
+    /// A watch picking up after a message is told before its first
+    /// messages whether they are every one after it, or the latest
+    /// instead, as when the node doesn't hold it.
     fn watch(&self, groups: Option<&Pattern>, first: First<'_>) -> (u64, mpsc::Receiver<Event>) {
         let mut inner = self.lock();
         let (sender, receiver) = mpsc::channel(WATCH_BACKLOG);
@@ -13096,7 +13097,12 @@ impl<S: Store> Shared<S> {
                 .after
                 .map(|id| (id, inner.state.since(groups, id, PICKED_UP_AT_MOST)));
             match since {
-                Some((_, Some(since))) => since,
+                Some((id, Some(since))) => {
+                    said.push(Event::PickedUp {
+                        after: id.to_owned(),
+                    });
+                    since
+                }
                 Some((id, None)) => {
                     said.push(Event::NotHeld { id: id.to_owned() });
                     inner.state.recent(groups, first.recent)

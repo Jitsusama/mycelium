@@ -2,7 +2,7 @@
 //! and the latest messages, each change returned as the event a watch
 //! sends.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
 
 use crate::group::{Group, Pattern};
@@ -22,7 +22,12 @@ pub struct State {
     /// Each shared, so a reader takes them all while the node is locked
     /// by counting each once more, and reads them once it is let go.
     messages: VecDeque<Arc<Message>>,
-    message_ids: HashSet<String>,
+    /// Each message held, by its id, with when it was heard among the
+    /// others: messages are kept in the order sent, but a watch picks up
+    /// in the order heard, so one caught up late is never behind it.
+    message_ids: HashMap<String, u64>,
+    /// How many messages have been heard, the next one's place.
+    heard: u64,
     /// What waits among the messages, kept as each comes.
     unanswered: Unanswered,
 }
@@ -98,9 +103,11 @@ impl State {
     /// order they were sent, however late one arrives, as one caught up
     /// over a link does.
     pub fn add_message(&mut self, message: Message) -> Option<Message> {
-        if !self.message_ids.insert(message.id.clone()) {
+        if self.message_ids.contains_key(&message.id) {
             return None;
         }
+        self.message_ids.insert(message.id.clone(), self.heard);
+        self.heard += 1;
         let message = in_one_form(message, jiff::Timestamp::now());
         let at = self
             .messages
@@ -126,7 +133,7 @@ impl State {
     /// Whether the message `id` is held.
     #[must_use]
     pub fn holds_message(&self, id: &str) -> bool {
-        self.message_ids.contains(id)
+        self.message_ids.contains_key(id)
     }
 
     /// Keeps many messages at once, as when a node first reads its store.
@@ -157,20 +164,37 @@ impl State {
         found
     }
 
-    /// Every message to the groups `groups` hears kept after the message
-    /// `id`, oldest first, or none while `id` isn't held, as once it is
-    /// older than every message kept, or more than `at_most` came after
-    /// it. A message to a group not heard still marks where to pick up.
+    /// Every message to the groups `groups` hears that was heard after the
+    /// message `id`, in the order heard, or none while `id` isn't held, as
+    /// once it is older than every message kept, or more than `at_most`
+    /// came after it. Heard, not sent: one caught up late over a link, or
+    /// sent by a machine whose clock runs behind, sorts before messages a
+    /// reader has already read, yet is still to come. A message to a group
+    /// not heard still marks where to pick up. A node that restarts hears
+    /// its store again in the order sent.
     #[must_use]
     pub fn since(&self, groups: &Pattern, id: &str, at_most: usize) -> Option<Vec<Message>> {
-        let _ = at_most;
-        let at = self.messages.iter().position(|message| message.id == id)?;
+        let mark = *self.message_ids.get(id)?;
+        let mut after: Vec<(u64, &Arc<Message>)> = Vec::new();
+        for message in &self.messages {
+            if !message.groups.iter().any(|group| groups.matches(group)) {
+                continue;
+            }
+            let Some(&heard) = self.message_ids.get(&message.id) else {
+                continue;
+            };
+            if heard > mark {
+                if after.len() == at_most {
+                    return None;
+                }
+                after.push((heard, message));
+            }
+        }
+        after.sort_unstable_by_key(|(heard, _)| *heard);
         Some(
-            self.messages
-                .iter()
-                .skip(at + 1)
-                .filter(|message| message.groups.iter().any(|group| groups.matches(group)))
-                .map(|message| Message::clone(message))
+            after
+                .into_iter()
+                .map(|(_, message)| Message::clone(message))
                 .collect(),
         )
     }

@@ -2697,17 +2697,45 @@ fn not_held(id: &str) -> io::Error {
 /// `recent` it already holds or every one `after` a message, until the
 /// node closes the watch, which ends it failed: a reader can't otherwise
 /// tell a node gone, or one letting go of a watch fallen behind, from a
-/// watch that ended.
+/// watch that ended. A node too old to pick up `after` says so by sending
+/// its messages without first saying whether they are all of them.
 fn watch(socket: &Path, groups: Pattern, recent: usize, after: Option<String>) -> io::Result<()> {
     let mut client = Client::connect(socket)?;
     print_line(&client.ask(&Request::Watch {
         groups: Some(groups),
         recent,
-        after,
+        after: after.clone(),
     })?)?;
-    while let Some(event) = client.next_event()? {
-        if let Event::NotHeld { id } = &event {
-            tell!("mycelium: the node holds no message {id}, so the latest {recent} come instead");
+    let mut unsaid = after;
+    loop {
+        let event = match client.next_event() {
+            Ok(Some(event)) => event,
+            Ok(None) => break,
+            // A node letting go partway through a line ends the watch as surely.
+            Err(why) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::ConnectionAborted,
+                    format!("the node closed the watch: {why}"),
+                ));
+            }
+        };
+        match &event {
+            Event::NotHeld { id } => {
+                unsaid = None;
+                tell!(
+                    "mycelium: the node holds no message {id}, so the latest {recent} come instead"
+                );
+            }
+            Event::PickedUp { .. } => unsaid = None,
+            Event::MessagesChanged { .. } => {
+                if let Some(id) = unsaid.take() {
+                    tell!(
+                        "mycelium: the node can't pick up after {id}, so the latest {recent} \
+                         come instead: it is older than --after"
+                    );
+                }
+            }
+            _ => {}
         }
         print_line(&event)?;
     }
