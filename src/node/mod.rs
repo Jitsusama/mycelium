@@ -19032,7 +19032,7 @@ esac
     }
 
     /// The carrying lock, as a round of easing that carries holds it.
-    async fn carrying_held(shared: &Shared) -> Option<Carrying> {
+    async fn carrying_held(shared: &Shared<Memory>) -> Option<Carrying> {
         Some(Arc::clone(&shared.carrying).lock_owned().await)
     }
 
