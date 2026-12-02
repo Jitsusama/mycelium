@@ -66,69 +66,65 @@ pub fn thread<'a>(ask: &str, later: &'a [Message]) -> Vec<&'a Message> {
         .collect()
 }
 
-/// How long past the newest message a followed receipt keeps one that
-/// answers something it hasn't seen. A heard or a reply crosses a link
-/// ahead of its answer by seconds, so ten minutes waits that out many
-/// times over, while a long follow holds only the realm's last minutes.
+/// How long after it came a followed receipt keeps a message that answers
+/// something it hasn't seen. A heard or a reply crosses a link ahead of
+/// its answer by seconds, so ten minutes waits that out many times over,
+/// while a long follow holds only the realm's last minutes.
 const LINGERS: jiff::SignedDuration = jiff::SignedDuration::from_secs(600);
 
-/// What a followed receipt keeps of `messages`: the thread, and what may
-/// yet join it, any message answering something, sent no more than
-/// [`LINGERS`] before the newest, since a heard or a plain reply can
-/// cross a link ahead of the answer it names. No date is taken past
-/// `now`, the reader's clock, so a sender's clock running fast never lets
-/// what may yet join the thread go.
-#[must_use]
-pub fn kept(ask: &str, messages: Vec<Message>, now: jiff::Timestamp) -> Vec<Message> {
-    let threaded: Vec<String> = thread(ask, &messages)
-        .iter()
-        .map(|message| message.id.clone())
-        .collect();
-    let sent = |message: &Message| {
-        message
-            .at
-            .parse::<jiff::Timestamp>()
-            .ok()
-            .map(|at| at.min(now))
-    };
-    let newest = messages.iter().filter_map(sent).max();
-    let lingers = |message: &Message| {
-        message.re.is_some()
-            && newest
-                .zip(sent(message))
-                .is_some_and(|(newest, at)| newest.duration_since(at) <= LINGERS)
-    };
-    messages
-        .into_iter()
-        .filter(|message| threaded.contains(&message.id) || lingers(message))
-        .collect()
-}
-
 /// What a followed receipt holds of what it has heard: the thread, and
-/// what may yet join it, as [`kept`] says.
+/// what may yet join it, any message answering something that came no
+/// more than [`LINGERS`] ago, since a heard or a plain reply can cross a
+/// link ahead of the answer it names. How long ago is told by the
+/// reader's clock, by when each message came, never by the date its
+/// sender wrote, so no sender's clock, fast, slow or unreadable, lets one
+/// go early or keeps one for good.
 #[derive(Debug, Default)]
 pub struct Follow {
     /// The messages kept, in the order heard.
     messages: Vec<Message>,
+    /// When each of [`Self::messages`] came, beside it.
+    came: Vec<jiff::Timestamp>,
 }
 
 impl Follow {
     /// Starts over from `messages`, the node's whole answer, heard at `now`.
     pub fn restart(&mut self, ask: &str, messages: Vec<Message>, now: jiff::Timestamp) {
-        self.messages = kept(ask, messages, now);
+        self.came = vec![now; messages.len()];
+        self.messages = messages;
+        self.keep(ask, now);
     }
 
     /// Takes `message`, heard at `now`.
     pub fn take(&mut self, ask: &str, message: Message, now: jiff::Timestamp) {
-        let mut messages = std::mem::take(&mut self.messages);
-        messages.push(message);
-        self.messages = kept(ask, messages, now);
+        self.messages.push(message);
+        self.came.push(now);
+        self.keep(ask, now);
     }
 
     /// The messages kept, in the order heard.
     #[must_use]
     pub fn messages(&self) -> &[Message] {
         &self.messages
+    }
+
+    /// Lets go of all but the thread and what may yet join it, at `now`.
+    fn keep(&mut self, ask: &str, now: jiff::Timestamp) {
+        let threaded: Vec<String> = thread(ask, &self.messages)
+            .iter()
+            .map(|message| message.id.clone())
+            .collect();
+        let (messages, came): (Vec<Message>, Vec<jiff::Timestamp>) =
+            std::mem::take(&mut self.messages)
+                .into_iter()
+                .zip(std::mem::take(&mut self.came))
+                .filter(|(message, came)| {
+                    threaded.contains(&message.id)
+                        || (message.re.is_some() && now.duration_since(*came) <= LINGERS)
+                })
+                .unzip();
+        self.messages = messages;
+        self.came = came;
     }
 }
 
