@@ -4087,8 +4087,9 @@ struct Judgements {
     ended: watch::Sender<u64>,
 }
 
-/// The longest an ask that weighs a reopening waits for a judgement of
-/// the sessions begun after it ([`Shared::judged_since_asked`]): the
+/// The longest an ask that weighs a reopening, or the node's own carry
+/// to ease its machine, waits for a judgement of the sessions begun
+/// after it ([`Shared::judged_since_asked`]): the
 /// presence folder waited on a contended disk for seconds on 29
 /// November, and one past this is refused rather than judged stale.
 const JUDGED_WITHIN: Duration = Duration::from_secs(60);
@@ -5202,13 +5203,14 @@ impl<S: Store> Shared<S> {
     }
 
     /// Waits for a judgement of the sessions begun after this ask, asking
-    /// for one, so who may reopen or carry what is weighed from a
-    /// presence written just before the ask, never from the judgement
-    /// before it: a session that ended or began a turn a moment ago, or an
-    /// asker that just wrote its own presence, would be judged as it stood
-    /// before. Refused where none ends within [`JUDGED_WITHIN`], since a
-    /// reopening weighed stale may slip its fence, and a carry may take a
-    /// session mid-turn.
+    /// for one, so who may reopen what, or which session the node may
+    /// carry to ease its machine, is weighed from a presence written just
+    /// before the ask, never from the judgement before it: a session that
+    /// ended or began a turn a moment ago, or an asker that just wrote its
+    /// own presence, would be judged as it stood before. Refused where
+    /// none ends within [`JUDGED_WITHIN`], since a reopening weighed stale
+    /// may slip its fence, and an easing carry may take a session
+    /// mid-turn.
     async fn judged_since_asked(&self) -> Result<(), String> {
         let asked = self
             .judgements
@@ -5220,8 +5222,8 @@ impl<S: Store> Shared<S> {
         match tokio::time::timeout(JUDGED_WITHIN, judged).await {
             Ok(Ok(())) => Ok(()),
             Ok(Err(_)) | Err(_) => Err(format!(
-                "the sessions on {} weren't judged again within {} s, so who may reopen or \
-                 carry what can't be told yet; ask again",
+                "the sessions on {} weren't judged again within {} s, so who may reopen what \
+                 can't be told yet; ask again",
                 self.machine,
                 JUDGED_WITHIN.as_secs()
             )),
@@ -8972,9 +8974,6 @@ impl<S: Store> Shared<S> {
             return Err(format!("{address} isn't carried with itself"));
         }
         let mut carrying = self.carrying.lock().await;
-        // Judged again once the lock is held, so a session that started
-        // or began a turn a moment before is weighed as it is now.
-        self.judged_since_asked().await?;
         let sessions = self.lock().state.sessions();
         let target = self.alone_here(&sessions, &address)?;
         let asker = self.asking_session().await?;
@@ -9092,7 +9091,6 @@ impl<S: Store> Shared<S> {
         let said = serde_json::Value::Object(body);
         let address = Steer::new(address, &said)?.address;
         let _carrying = self.carrying.lock().await;
-        self.judged_since_asked().await?;
         let sessions = self.lock().state.sessions();
         let target = self.alone_here(&sessions, &address)?;
         let asker = self.asking_session().await?;
@@ -9384,10 +9382,21 @@ impl<S: Store> Shared<S> {
         chosen: &easing::Chosen,
         reading: Option<&serde_json::Value>,
     ) -> Result<(), String> {
-        // Its sessions are judged again and read once the lock is held,
-        // so one carried or in a turn since is seen.
+        // Its sessions are judged again before the lock is taken, so no
+        // other carry waits behind a judgement a slow disk holds back, and
+        // read once it is held, so one in a turn a moment before, or
+        // carried since, is seen. Only this carry waits: an ordered carry,
+        // or a session's own, is a steer the session takes between turns.
+        self.judged_since_asked().await.map_err(|_| {
+            format!(
+                "the sessions on {} weren't judged again within {} s, so {} isn't carried \
+                 this round",
+                self.machine,
+                JUDGED_WITHIN.as_secs(),
+                chosen.session
+            )
+        })?;
         let _carrying = self.carrying.lock().await;
-        self.judged_since_asked().await?;
         let sessions = self.lock().state.sessions();
         let session = &chosen.session;
         let found = sessions
@@ -20937,8 +20946,10 @@ esac
         pi_runs(&socket, 7004, STRICT);
         holds_log(&socket, 7004, "s-ferry");
         steward_claims(&socket).await;
-        // FERRY1 started once the node ran, and is ordered at once: the
-        // order waits for a judgement begun after it, so it finds FERRY1.
+        // FERRY1 started once the node ran, so the node learns of it on a
+        // turn of its own; an order asked before then finds no session by
+        // that name.
+        listed_as(socket.clone(), "s-ferry", super::stands).await;
         let order = |address: &str, said: Value| {
             ask(
                 socket.clone(),
