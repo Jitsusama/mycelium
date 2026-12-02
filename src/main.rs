@@ -4359,9 +4359,10 @@ fn run_there(socket: &Path, asked: Running) -> io::Result<ExitCode> {
 /// nothing within [`MAY_HOLD_WITHIN`], or is too old to know the ask,
 /// lets it start, saying so, as a holder's wait for its turn does, and
 /// so does a command resuming a session it doesn't name, as
-/// `pi --continue`, which nothing can judge. An answer that can't be
-/// read, or isn't the ask's, refuses it. The node holds nothing once it
-/// answers, so a start of the same session, here or elsewhere, between
+/// `pi --continue`, which nothing can judge; one naming a session its
+/// shell works out is judged by the rest it names, saying so. An answer
+/// that can't be read, or isn't the ask's, refuses it. The node holds
+/// nothing once it answers, so a start of the same session, here or elsewhere, between
 /// its answer and this holder's start isn't caught.
 fn may_hold(socket: &Path, command: &[String]) -> io::Result<()> {
     if hold::turn::sessions_named(command).is_empty() {
@@ -4372,6 +4373,9 @@ fn may_hold(socket: &Path, command: &[String]) -> io::Result<()> {
             );
         }
         return Ok(());
+    }
+    if hold::turn::names_by_shell(command) {
+        tell!("mycelium: the hold names a session its shell works out, so it starts unjudged");
     }
     let asked = Client::connect_within(socket, MAY_HOLD_WITHIN).and_then(|mut client| {
         client.ask(&Request::MayHold {
@@ -4391,14 +4395,18 @@ fn may_hold(socket: &Path, command: &[String]) -> io::Result<()> {
             Ok(())
         }
         Ok(Err(why)) if node::refuses_for_its_session(&why) => Err(io::Error::other(format!(
-            "the node won't hold it: {why}; once it has ended, add the hold again"
+            "the node won't hold it: {why}; once it has ended or been closed, add the hold \
+             again"
         ))),
         Ok(Err(why)) => Err(io::Error::other(format!("the node won't hold it: {why}"))),
-        // A reply that came but won't read is a node that knows the ask
-        // and was misread, refused as any misreading is.
-        Err(error) if error.kind() == io::ErrorKind::Other => Err(io::Error::other(format!(
-            "the node won't hold it: its answer can't be read: {error}"
-        ))),
+        // A reply that came but won't read, as JSON or as text, is a node
+        // that knows the ask and was misread, refused as any misreading
+        // is. A node that hung up gave none, so can't judge.
+        Err(error) if matches!(error.kind(), io::ErrorKind::Other | io::ErrorKind::InvalidData) => {
+            Err(io::Error::other(format!(
+                "the node won't hold it: its answer can't be read: {error}"
+            )))
+        }
         Err(error) => {
             let error = why_unasked(&error);
             tell!(

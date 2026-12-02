@@ -5797,17 +5797,21 @@ first, and the node judges it as a start relayed here would be, without
 needing the session to have ended here. One still live, parked, held,
 carried away or waiting for its turn is refused, with why, and nothing
 starts, and only a refusal for such a session says to add the hold
-again once it has ended. A node that can't be reached, answers nothing
-within 75 seconds (said so, as it may still be judging), or is too old
-to know the ask, lets the hold start, saying so; one that knows it but
-can't read the words asked, or an answer that can't be read or isn't
-`MayHold`, refuses. A program resuming a session it doesn't name, as
-`pi --continue` or `pi --resume` does, can't be judged, so its hold
-starts at once, saying so. While it
-judges, the node holds the sessions named as a start's are held, so a
-start of one in those moments is refused as being reopened. It holds
-nothing once it answers, so a start of the same session, here or
-elsewhere, between its answer and the holder's start isn't caught.
+again once it has ended or been closed. A node that can't be reached,
+hangs up, answers nothing within 75 seconds (said so, as it may still
+be judging), or is too old to know the ask, lets the hold start, saying
+so; one that knows it but can't read the words asked, or an answer
+that can't be read, as JSON or as text, or isn't `MayHold`, refuses.
+A program resuming no session starts without asking. One resuming a
+session it doesn't name, as pi's `--continue` or `--resume` does after
+a word naming `pi`, can't be judged, so its hold starts at once, saying
+so. One naming a session its shell works out, as `--session "$S"`
+does, is judged by the words it names and says it starts unjudged.
+While it judges, the node holds the sessions named as a start's are
+held, so a start of one in those moments is refused as being reopened.
+It holds nothing once it answers, however the ask ends, so a start of
+the same session, here or elsewhere, between its answer and the
+holder's start isn't caught.
 
 `mycelium holds <id> end` asks the node `{"End": {"held"}}` to end a
 held session for good, on whichever machine holds it: here, or over the

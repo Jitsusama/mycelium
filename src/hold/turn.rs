@@ -88,13 +88,20 @@ pub fn resumes_unnamed(command: &[String]) -> bool {
         })
 }
 
-/// Whether `words` hold a flag of [`RESUMING_UNNAMED`] that is no
-/// shell's, as a shell's own `-c` before its script is.
+/// Whether `words` hold a flag of [`RESUMING_UNNAMED`] after a word
+/// naming pi, as another program's `-c` or `-r` is its own, and not a
+/// shell's own `-c` before its script.
 fn unnamed_in(words: &[String]) -> bool {
-    words
-        .iter()
-        .enumerate()
-        .any(|(at, word)| RESUMING_UNNAMED.contains(&word.as_str()) && !is_script(words, at + 1))
+    words.iter().enumerate().any(|(at, word)| {
+        RESUMING_UNNAMED.contains(&word.as_str())
+            && !is_script(words, at + 1)
+            && words[..at].iter().any(|before| is_pi(before))
+    })
+}
+
+/// Whether `word` names pi's program, by its file name.
+fn is_pi(word: &str) -> bool {
+    Path::new(word).file_name().and_then(|name| name.to_str()) == Some("pi")
 }
 
 /// Whether a session `command` names is one its shell works out as it
@@ -102,8 +109,7 @@ fn unnamed_in(words: &[String]) -> bool {
 /// session it resumes.
 #[must_use]
 pub fn names_by_shell(command: &[String]) -> bool {
-    let _ = command;
-    false
+    named(command).iter().any(|word| word.contains(['$', '`']))
 }
 
 /// Each word [`sessions_named`] finds, as `command` writes it, never the

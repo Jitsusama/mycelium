@@ -11052,15 +11052,20 @@ impl<S: Store> Shared<S> {
             return Ok(Response::MayHold);
         }
         let begins = hold::turn::words_named(command);
-        let mut holds = self.hold_reopenings(&sessions, None, &begins)?;
+        // Let go as the guard drops, however the ask ends: answered,
+        // failed, or its future dropped as its asker hangs up.
+        let mut held = Reopenings {
+            node: self,
+            holds: self.hold_reopenings(&sessions, None, &begins)?,
+        };
         let judging = match self.judged_since_asked().await {
             Ok(()) => self.reopenable(&sessions, &begins, false),
             Err(why) => Err(why),
         };
         if let Ok(begun) = &judging {
-            holds.extend_from_slice(begun);
+            held.holds.extend_from_slice(begun);
         }
-        self.let_reopenings_go(&holds);
+        drop(held);
         judging.map(|_| Response::MayHold)
     }
 
