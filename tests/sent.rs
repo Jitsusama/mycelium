@@ -68,17 +68,27 @@ fn said(output: &[u8]) -> String {
 }
 
 /// The id of the newest message the node holds in [`GROUP`], read from
-/// the node rather than from what a send printed.
-fn newest_id(node: &Node) -> String {
-    let listed = mycelium(node.home(), &["messages", GROUP, "--limit", "1"])
-        .output()
-        .expect("mycelium runs");
-    let answer: serde_json::Value =
-        serde_json::from_slice(&listed.stdout).expect("the node's answer as JSON");
-    answer["Ok"]["Messages"][0]["id"]
-        .as_str()
-        .unwrap_or_else(|| panic!("no message in {GROUP}: {answer}"))
-        .to_owned()
+/// the node rather than from what a send printed. The node learns of a
+/// sent message through its store's watch, a moment after the send has
+/// answered, so this waits for a newest message other than `before`.
+fn newest_id(node: &Node, before: Option<&str>) -> String {
+    let deadline = std::time::Instant::now() + PATIENCE;
+    loop {
+        let listed = mycelium(node.home(), &["messages", GROUP, "--limit", "1"])
+            .output()
+            .expect("mycelium runs");
+        let answer: serde_json::Value =
+            serde_json::from_slice(&listed.stdout).expect("the node's answer as JSON");
+        let newest = answer["Ok"]["Messages"][0]["id"].as_str();
+        if let Some(id) = newest.filter(|id| Some(*id) != before) {
+            return id.to_owned();
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no new message in {GROUP}: {answer}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// The one message id a sentence names after `opening`, as `Sent ID ...`.
@@ -96,7 +106,7 @@ fn a_send_says_in_a_sentence_what_went_where() {
     let plain = node.send(&[GROUP]);
     let plainly = said(&plain.stdout);
     assert!(plain.status.success(), "{plain:?}");
-    let id = newest_id(&node);
+    let id = newest_id(&node, None);
     let id = id.as_str();
     assert_eq!(
         plainly,
@@ -107,7 +117,7 @@ fn a_send_says_in_a_sentence_what_went_where() {
     let answer = node.send(&["--re", id, GROUP]);
     let answering = said(&answer.stdout);
     assert!(answer.status.success(), "{answer:?}");
-    let answered = newest_id(&node);
+    let answered = newest_id(&node, Some(id));
     assert_ne!(answered, id, "the answer is a message of its own");
     assert_eq!(
         answering,
@@ -118,7 +128,7 @@ fn a_send_says_in_a_sentence_what_went_where() {
     let proposal = node.send(&["--re", id, "--proposes", GROUP]);
     let proposing = said(&proposal.stdout);
     assert!(proposal.status.success(), "{proposal:?}");
-    let proposed = newest_id(&node);
+    let proposed = newest_id(&node, Some(&answered));
     assert_eq!(
         named_after(&proposing, "Proposed "),
         proposed,
@@ -151,7 +161,7 @@ fn a_send_asked_for_json_prints_the_nodes_answer_as_before() {
     assert_eq!(answer["Ok"]["Sent"]["text"], "yes", "{printed}");
     assert_eq!(
         answer["Ok"]["Sent"]["id"].as_str(),
-        Some(newest_id(&node).as_str()),
+        Some(newest_id(&node, None).as_str()),
         "{printed}"
     );
 }
@@ -186,6 +196,30 @@ fn a_refused_send_says_why_on_stderr_and_fails() {
         assert!(
             refused.stdout.is_empty(),
             "{words:?} prints nothing a reader of stdout would take as sent: {refused:?}"
+        );
+    }
+}
+
+// A program that left before reading the JSON line still sees the send
+// fail, and why, since a reader gone is no answer that it went.
+#[test]
+fn a_refused_send_asked_for_json_fails_though_its_reader_left() {
+    let node = Node::started();
+    for (words, _, why) in REFUSALS {
+        let (reader, writer) = std::io::pipe().expect("a pipe");
+        drop(reader);
+        let refused = mycelium(
+            node.home(),
+            &[["send", "-o", "json", "--text", "yes"].as_slice(), words].concat(),
+        )
+        .stdout(writer)
+        .output()
+        .expect("mycelium runs");
+        assert_eq!(refused.status.code(), Some(1), "{words:?}: {refused:?}");
+        let told = said(&refused.stderr);
+        assert!(
+            told.starts_with("mycelium: ") && told.contains(why) && told.lines().count() == 1,
+            "{words:?} is said as one line of why: {told:?}"
         );
     }
 }
