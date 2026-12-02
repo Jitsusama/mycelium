@@ -8246,7 +8246,9 @@ impl<S: Store> Shared<S> {
         let mut every = ticking(eases.every);
         loop {
             every.tick().await;
-            let ready = self.ready_to_ease(&eases).await;
+            let ready = self
+                .ready_to_ease(&eases, &Easing::default(), jiff::Timestamp::now())
+                .await;
             let now = jiff::Timestamp::now();
             if easing.is_none() {
                 let (folder, machine) = (eases.folder.clone(), self.machine.clone());
@@ -8436,7 +8438,12 @@ impl<S: Store> Shared<S> {
     /// lacks either, why, which bars its look from carrying
     /// ([`Easing::bar`]). A round that only says its choices holds
     /// nothing.
-    async fn ready_to_ease(&self, eases: &Eases) -> Result<Option<Carrying>, String> {
+    async fn ready_to_ease(
+        &self,
+        eases: &Eases,
+        _easing: &Easing,
+        _now: jiff::Timestamp,
+    ) -> Result<Option<Carrying>, String> {
         if !eases.carries {
             return Ok(None);
         }
@@ -19049,9 +19056,41 @@ esac
         );
     }
 
-    // Round 2 of council-20261202T030323666-000011: a carry refused once
-    // its look had chosen still counted, so a judgement that never came
-    // passed its session over for a day rather than for a round.
+    // Round council-20261202T073301568-000002: each round that carries
+    // waited up to a minute for its sessions to be judged before it slept
+    // or woke any, and held every ordered carry back meanwhile, though
+    // its look could carry none.
+    #[tokio::test]
+    async fn a_round_that_cant_carry_yet_judges_nothing_and_takes_no_lock() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let socket = dir.path().join("skiff").join("work.sock");
+        let shared = easing_skiff(&socket, &["remote"]).await;
+        let eases = Eases {
+            folder: dir.path().join("eases"),
+            every: Duration::from_secs(60),
+            carries: true,
+            sleeps: None,
+            onto: std::collections::BTreeSet::new(),
+        };
+        let ordered = shared.carrying.lock().await;
+        let ready = shared
+            .ready_to_ease(&eases, &Easing::default(), jiff::Timestamp::now())
+            .await;
+        assert_eq!(
+            ready.err(),
+            Some(format!(
+                "{} hasn't been over for {} minutes, so this round carries none",
+                shared.machine,
+                ease::HOT_FOR.as_mins()
+            )),
+            "a look that can't carry yet asks for no lock"
+        );
+        drop(ordered);
+    }
+
+    // Round 2 of council-20261202T030323666-000011: a judgement that
+    // never came held the easing round, and every ordered carry behind
+    // it, without limit.
     #[tokio::test]
     async fn judging_to_ease_waits_a_minute_at_most_and_holds_no_carry_back() {
         let dir = tempfile::tempdir().expect("a temporary folder");
@@ -19077,12 +19116,24 @@ esac
             shared.carrying.try_lock().is_ok(),
             "and holds no carry back meanwhile"
         );
+        let began = tokio::time::Instant::now();
+        // Paused, the clock runs on while every task waits, so a wait
+        // with no end fails here rather than holding the test.
+        let ended = tokio::time::timeout(JUDGED_WITHIN * 2, waiting)
+            .await
+            .expect("the wait ends")
+            .expect("the wait runs");
         assert_eq!(
-            waiting.await.expect("the wait ends"),
+            ended,
             Some(format!(
                 "the sessions on {} weren't judged again within 60 s, so this round carries none",
                 shared.machine
             )),
+        );
+        assert!(
+            began.elapsed() >= JUDGED_WITHIN,
+            "after a minute: {:?}",
+            began.elapsed()
         );
     }
 

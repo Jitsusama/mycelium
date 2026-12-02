@@ -779,6 +779,12 @@ impl Easing {
         self.history.still_short()
     }
 
+    /// Whether a look `now` could choose a carry.
+    #[must_use]
+    pub fn may_carry(&self, _now: Timestamp) -> bool {
+        true
+    }
+
     /// Takes `why` who orchestrates can't be told, or none once it can,
     /// for the lines that follow to say.
     pub fn doubt(&mut self, why: Option<String>) {
@@ -2627,6 +2633,64 @@ mod tests {
             "it still puts one to sleep: {chose}"
         );
         assert!(!chose.contains("carry"), "but carries none: {chose}");
+    }
+
+    // Round council-20261202T073301568-000002: where a look would have
+    // carried one asleep rather than put one waiting anew to sleep, a bar
+    // turned that carry into nothing, so the one waiting never slept.
+    #[test]
+    fn a_look_barred_from_carrying_puts_one_waiting_anew_to_sleep() {
+        let why = "another carry is under way, so this round carries none";
+        let machines = short_realm();
+        let declared = declaring(&[Kind::Fence]);
+        let here = Here {
+            name: "skiff",
+            declared: Some(&declared),
+            machines: &machines,
+            loads: &Loads::new(),
+            workers: &BTreeSet::new(),
+        };
+        let waiting = |id: &str| Cell {
+            asleep: false,
+            ..cell(id)
+        };
+        let mut easing = Easing::default();
+        easing.bar(Some(why.to_owned()));
+        let lines: Vec<Value> = (0..=20)
+            .filter_map(|minute| {
+                let at = ago(20 - minute);
+                // s1 sleeps once skiff has been over ease::HOT_FOR, and s2
+                // begins waiting after that sleep has had ease::SETTLE.
+                let cells = if minute < 16 {
+                    vec![waiting("s1")]
+                } else {
+                    vec![waiting("s1"), waiting("s2")]
+                };
+                let reading = balance::read(&machines, &[], at);
+                easing.look(&here, reading, cells, &BTreeMap::new(), Ok(0), at)
+            })
+            .collect();
+        let slept = lines.iter().any(|line| {
+            line["choice"] == "sleep"
+                && line["sessions"]
+                    .as_array()
+                    .is_some_and(|sessions| sessions.contains(&json!("s2")))
+        });
+        assert!(slept, "the one waiting anew sleeps: {lines:?}");
+        assert_eq!(first_carry(&lines), None, "and none is carried: {lines:?}");
+    }
+
+    // Round council-20261202T073301568-000002: each round that carries
+    // waited for its sessions to be judged, up to a minute, before it
+    // slept or woke any, though no look could carry until skiff had been
+    // over a while.
+    #[test]
+    fn an_easing_may_carry_only_once_over_long_enough() {
+        let mut easing = Easing::default();
+        assert!(!easing.may_carry(now()), "not before any reading");
+        easing.bar(Some("barred".to_owned()));
+        looks(&mut easing, &[cell("s1")]);
+        assert!(easing.may_carry(now()), "but once over ease::HOT_FOR");
     }
 
     #[test]
