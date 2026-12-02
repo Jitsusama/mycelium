@@ -4357,12 +4357,20 @@ fn run_there(socket: &Path, asked: Running) -> io::Result<ExitCode> {
 /// terminal moving a session into a hold never starts a second pi
 /// resuming one still live. A node that can't be reached, answers
 /// nothing within [`MAY_HOLD_WITHIN`], or is too old to know the ask,
-/// lets it start, saying so, as a holder's wait for its turn does. The
-/// node holds nothing once it answers, so a start of the same session,
-/// here or elsewhere, between its answer and this holder's start isn't
-/// caught.
+/// lets it start, saying so, as a holder's wait for its turn does, and
+/// so does a command resuming a session it doesn't name, as
+/// `pi --continue`, which nothing can judge. An answer that can't be
+/// read, or isn't the ask's, refuses it. The node holds nothing once it
+/// answers, so a start of the same session, here or elsewhere, between
+/// its answer and this holder's start isn't caught.
 fn may_hold(socket: &Path, command: &[String]) -> io::Result<()> {
     if hold::turn::sessions_named(command).is_empty() {
+        if hold::turn::resumes_unnamed(command) {
+            tell!(
+                "mycelium: the hold resumes a session it doesn't name, so this one starts \
+                 unjudged"
+            );
+        }
         return Ok(());
     }
     let asked = Client::connect_within(socket, MAY_HOLD_WITHIN).and_then(|mut client| {
@@ -4372,15 +4380,24 @@ fn may_hold(socket: &Path, command: &[String]) -> io::Result<()> {
     });
     // Only a node that doesn't know the ask lets it go unjudged: one that
     // knows it but misread its words refuses, as any refusal does.
-    let old = |why: &str| why.starts_with("not a request") && why.contains("MayHold");
+    let old = |why: &str| why.starts_with("not a request") && why.contains("variant `MayHold`");
     match asked {
-        Ok(Ok(_)) => Ok(()),
+        Ok(Ok(Response::MayHold)) => Ok(()),
+        Ok(Ok(other)) => Err(io::Error::other(format!(
+            "the node won't hold it: it answered {other:?}, not whether it may"
+        ))),
         Ok(Err(why)) if old(&why) => {
             tell!("mycelium: the node can't judge a hold's sessions, so this one starts unjudged");
             Ok(())
         }
-        Ok(Err(why)) => Err(io::Error::other(format!(
+        Ok(Err(why)) if node::refuses_for_its_session(&why) => Err(io::Error::other(format!(
             "the node won't hold it: {why}; once it has ended, add the hold again"
+        ))),
+        Ok(Err(why)) => Err(io::Error::other(format!("the node won't hold it: {why}"))),
+        // A reply that came but won't read is a node that knows the ask
+        // and was misread, refused as any misreading is.
+        Err(error) if error.kind() == io::ErrorKind::Other => Err(io::Error::other(format!(
+            "the node won't hold it: its answer can't be read: {error}"
         ))),
         Err(error) => {
             let error = unanswered(&error);
@@ -4396,13 +4413,20 @@ fn may_hold(socket: &Path, command: &[String]) -> io::Result<()> {
 /// Why the node couldn't be asked of a hold, as `error` says, in words
 /// a person reads.
 fn unanswered(error: &io::Error) -> String {
-    error.to_string()
+    match error.kind() {
+        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => format!(
+            "it gave no answer within {} s, and may still be judging",
+            MAY_HOLD_WITHIN.as_secs()
+        ),
+        _ => error.to_string(),
+    }
 }
 
-/// How long `holds add` waits for the node to judge a hold: past the
-/// minute the node waits for a fresh judgement of its sessions, so a
-/// node stuck answering never blocks a move.
-const MAY_HOLD_WITHIN: std::time::Duration = std::time::Duration::from_secs(75);
+/// How long `holds add` waits on any one read or write of its ask:
+/// 15 s past the longest the node waits for a fresh judgement of its
+/// sessions, so a node stuck answering never blocks a move.
+const MAY_HOLD_WITHIN: std::time::Duration =
+    std::time::Duration::from_secs(node::JUDGED_WITHIN.as_secs() + 15);
 
 /// Holds `command`, started in `folder` or this one, and joins it from
 /// this terminal unless `detached`, when it prints its id instead.

@@ -200,8 +200,7 @@ fn coming_back_here(asked: &str, machine: &str) -> String {
 /// that it starts once that session has ended.
 #[must_use]
 pub fn refuses_for_its_session(why: &str) -> bool {
-    let _ = why;
-    true
+    why.contains(NOT_REOPENED) || why.contains(BEING_REOPENED)
 }
 
 /// How a relayed start taken as an agent's is told it was refused
@@ -4158,10 +4157,10 @@ struct Judgements {
 }
 
 /// The longest an ask that weighs a reopening waits for a judgement of
-/// the sessions begun after it ([`Shared::judged_since_asked`]): the
+/// the sessions begun after it, as the node's `judged_since_asked` does: the
 /// presence folder waited on a contended disk for seconds on 29
 /// November, and one past this is refused rather than judged stale.
-const JUDGED_WITHIN: Duration = Duration::from_secs(60);
+pub const JUDGED_WITHIN: Duration = Duration::from_secs(60);
 
 /// A read running ([`Reads::begin`]), which ends where it panics too, so
 /// the next ask reads again.

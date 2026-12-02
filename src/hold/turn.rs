@@ -20,6 +20,10 @@ use crate::wire::Request;
 /// The words before the session a command resumes.
 const RESUMING: [&str; 2] = ["--session", "--session-id"];
 
+/// The words pi resumes a session by without naming it: its last, or
+/// one the person picks.
+const RESUMING_UNNAMED: [&str; 4] = ["--continue", "-c", "--resume", "-r"];
+
 /// The session `command` resumes, by id, wherever its words name one
 /// after `--session` or `--session-id`, whole or within the script a
 /// shell runs, as `sh -c "... exec pi --session <id>"` does. A word is
@@ -78,8 +82,19 @@ pub fn sessions_named(command: &[String]) -> Vec<String> {
 /// [`sessions_named`] finds nothing it could be judged by.
 #[must_use]
 pub fn resumes_unnamed(command: &[String]) -> bool {
-    let _ = command;
-    false
+    unnamed_in(command)
+        || command.iter().enumerate().any(|(at, word)| {
+            is_script(command, at) && unnamed_in(&script_words(word, &command[at + 1..]))
+        })
+}
+
+/// Whether `words` hold a flag of [`RESUMING_UNNAMED`] that is no
+/// shell's, as a shell's own `-c` before its script is.
+fn unnamed_in(words: &[String]) -> bool {
+    words
+        .iter()
+        .enumerate()
+        .any(|(at, word)| RESUMING_UNNAMED.contains(&word.as_str()) && !is_script(words, at + 1))
 }
 
 /// Each word [`sessions_named`] finds, as `command` writes it, never the
