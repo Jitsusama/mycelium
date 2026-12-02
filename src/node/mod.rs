@@ -28040,9 +28040,24 @@ esac
             Err("s-live is still live on skiff, so it isn't reopened".to_owned()),
             "a live session is refused"
         );
+        // Its pi ends, so a refusal that kept the session held as being
+        // reopened would refuse it again now.
+        store.start_here(
+            "s-live",
+            json!({"session": "s-live", "addresses": ["LIVE01"], "at": "2026-11-19T06:00:00Z"}),
+            false,
+        );
         for (command, why) in [
             (&["pi", "--session", "s-ended"][..], "a session that ended"),
             (&["pi", "--session", "s-ended"][..], "the same, asked again"),
+            (
+                &["pi", "--session", "s-live"][..],
+                "one refused, once it ended",
+            ),
+            (
+                &["pi", "--session", "s-elsewhere"][..],
+                "a session never seen here, as one a pi host elsewhere closed",
+            ),
             (&["pi"][..], "a program resuming none"),
         ] {
             assert_eq!(
