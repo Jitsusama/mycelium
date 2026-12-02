@@ -20,7 +20,9 @@ const REFUSED: &str = "s-1 is still live on skiff, so it isn't reopened";
 /// A node at `socket` answering one ask with the line `said`, telling the
 /// line it was asked.
 fn node_saying(socket: &Path, said: String) -> mpsc::Receiver<String> {
-    node_sending(socket, format!("{said}\n").into_bytes())
+    let mut line = said;
+    line.push('\n');
+    node_sending(socket, line.into_bytes())
 }
 
 /// A node at `socket` answering one ask with the bytes `sent`, telling

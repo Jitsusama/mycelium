@@ -4402,7 +4402,12 @@ fn may_hold(socket: &Path, command: &[String]) -> io::Result<()> {
         // A reply that came but won't read, as JSON or as text, is a node
         // that knows the ask and was misread, refused as any misreading
         // is. A node that hung up gave none, so can't judge.
-        Err(error) if matches!(error.kind(), io::ErrorKind::Other | io::ErrorKind::InvalidData) => {
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::Other | io::ErrorKind::InvalidData
+            ) =>
+        {
             Err(io::Error::other(format!(
                 "the node won't hold it: its answer can't be read: {error}"
             )))
