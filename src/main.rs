@@ -4400,7 +4400,7 @@ fn may_hold(socket: &Path, command: &[String]) -> io::Result<()> {
             "the node won't hold it: its answer can't be read: {error}"
         ))),
         Err(error) => {
-            let error = unanswered(&error);
+            let error = why_unasked(&error);
             tell!(
                 "mycelium: the node can't be asked of a hold's sessions ({error}), so this one \
                  starts unjudged"
@@ -4412,7 +4412,7 @@ fn may_hold(socket: &Path, command: &[String]) -> io::Result<()> {
 
 /// Why the node couldn't be asked of a hold, as `error` says, in words
 /// a person reads.
-fn unanswered(error: &io::Error) -> String {
+fn why_unasked(error: &io::Error) -> String {
     match error.kind() {
         io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => format!(
             "it gave no answer within {} s, and may still be judging",
@@ -4913,7 +4913,7 @@ mod tests {
         Action, Command, Exit, Failure, Group, HELP_WIDTH, SAID_MOST, SwarmAsked, Tree, asked_of,
         asked_wrongly_by, demand_given, held_through, in_place, is_asked_wrongly, journal_marked,
         kept_as_asked, kit, mistake, need, orchestrates, processes_here, reader_left, said_text,
-        swarm_asked, tree, unanswered, width, within, write_line,
+        swarm_asked, tree, why_unasked, width, within, write_line,
     };
 
     // Round council-20261202T074252358-000003: a node that gave no answer
@@ -4921,11 +4921,11 @@ mod tests {
     #[test]
     fn a_node_answering_nothing_in_time_is_said_to_have_given_no_answer() {
         for kind in [io::ErrorKind::WouldBlock, io::ErrorKind::TimedOut] {
-            let said = unanswered(&io::Error::from(kind));
+            let said = why_unasked(&io::Error::from(kind));
             assert!(said.contains("gave no answer within 75 s"), "{said}");
         }
         let gone = io::Error::new(io::ErrorKind::NotFound, "no node answers at x");
-        assert_eq!(unanswered(&gone), "no node answers at x");
+        assert_eq!(why_unasked(&gone), "no node answers at x");
     }
 
     #[test]
