@@ -123,6 +123,31 @@ fn a_watch_the_node_closes_names_the_last_message_it_printed() {
     );
 }
 
+// Round 4 of #699: nothing showed that a watch let go after its
+// catch-up, which comes as one state, names that state's newest.
+#[test]
+fn a_watch_closed_after_its_catch_up_names_its_newest() {
+    let home = tempfile::tempdir().expect("a home");
+    let socket = home.path().join("work.sock");
+    let said = vec![
+        FIRST_STATE[0],
+        FIRST_STATE[1],
+        concat!(
+            r#"{"MessagesChanged":{"messages":[{"id":"m-7","at":"2026-12-02T07:00:00.000Z","#,
+            r#""from":"4UHC5Q","groups":["peer.x"],"text":"one"},"#,
+            r#"{"id":"m-8","at":"2026-12-02T07:00:01.000Z","#,
+            r#""from":"4UHC5Q","groups":["peer.x"],"text":"two"}]}}"#,
+        ),
+    ];
+    let _asked = node_saying(&socket, said);
+    let ran = watch(home.path(), &socket, &["peer.*"]);
+    let stderr = String::from_utf8_lossy(&ran.stderr);
+    assert!(
+        stderr.contains("the node closed the watch; pick up with --after m-8"),
+        "it names the newest it printed: {stderr}"
+    );
+}
+
 #[test]
 fn a_watch_after_a_message_asks_for_it_and_says_when_it_isnt_held() {
     let home = tempfile::tempdir().expect("a home");
@@ -203,12 +228,16 @@ fn a_watch_after_a_message_with_too_many_after_it_says_so() {
 fn a_watch_picked_up_after_a_message_says_nothing_more() {
     let stderr = told_after(r#"{"PickedUp":{"after":"m-7"}}"#);
     assert!(
-        !stderr.contains("m-7"),
+        !stderr
+            .lines()
+            .any(|line| line.contains("m-7") && !line.contains("pick up with")),
         "a reader that missed none is told nothing of it: {stderr}"
     );
+    // Round 4 of #699: printing nothing after its mark, the watch closed
+    // naming none, so its reader started again from the latest.
     assert!(
-        stderr.contains("the node closed the watch"),
-        "and the watch went on past it to the node's close: {stderr}"
+        stderr.contains("the node closed the watch; pick up with --after m-7"),
+        "and the node's close still names its reader's mark: {stderr}"
     );
 }
 

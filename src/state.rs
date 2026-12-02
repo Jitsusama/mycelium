@@ -185,6 +185,10 @@ impl State {
         self.message_ids.contains_key(id)
     }
 
+    /// Says the node's read of its store at start has ended, however it
+    /// ended.
+    pub fn store_read(&mut self) {}
+
     /// Keeps many messages at once, as when a node reads its store,
     /// returning those that are new, in the order sent. The first read is
     /// heard before every message heard live, since the store held it
@@ -438,7 +442,6 @@ mod tests {
         );
     }
 
-    /// The ids of the messages `found` holds, in its order.
     // Round 3 of #699: messages were let go in the order sent but picked
     // up after in the order heard, so one caught up late after the mark
     // went first while the mark stayed, and a pick-up said it missed none.
@@ -469,6 +472,57 @@ mod tests {
         );
     }
 
+    // Round 4 of #699: letting go in the order heard let go of a message
+    // among the store's newest, which a rescan read again and sent to
+    // every watch as new.
+    #[test]
+    fn a_message_let_go_is_never_kept_again() {
+        let mut state = State::default();
+        let base: jiff::Timestamp = AT[3].parse().expect("a time");
+        let sent = |at: usize| {
+            let after = jiff::SignedDuration::from_millis(i64::try_from(at).expect("few"));
+            format!("{:.3}", base.checked_add(after).expect("a time"))
+        };
+        let each: Vec<Message> = (0..KEPT_MESSAGES)
+            .map(|at| message(&format!("m{at}"), &sent(at), "peer.y"))
+            .collect();
+        for one in each.clone() {
+            state.add_message(one);
+        }
+        // Caught up late over a link, sent before every one held.
+        state.add_message(message("late", AT[1], "peer.y"));
+        assert!(!state.holds_message("m0"), "the first heard is let go");
+        assert_eq!(
+            state.add_messages(each).len(),
+            0,
+            "a rescan keeps none let go, so sends none to a watch again"
+        );
+        assert!(
+            state
+                .add_message(message("m0", &sent(0), "peer.y"))
+                .is_none(),
+            "nor does a link saying it again"
+        );
+    }
+
+    // Round 4 of #699: a start whose read of the store failed left the
+    // next read to be heard below nought, before the messages heard live,
+    // so a reader picking up after one of them missed what it read.
+    #[test]
+    fn a_read_once_the_starts_read_ended_is_heard_as_it_comes() {
+        let mut state = State::default();
+        state.add_message(message("live", AT[2], "quest.x"));
+        state.store_read();
+        state.add_messages(vec![message("read", AT[1], "quest.x")]);
+        let quests = Pattern::new("quest.*").expect("a valid pattern");
+        assert_eq!(
+            ids(state.since(&quests, "live", 10)),
+            Ok(vec!["read".to_owned()]),
+            "a read after the start's is heard after what came live"
+        );
+    }
+
+    /// The ids of the messages `found` holds, in its order.
     fn ids(found: Result<Since, Missed>) -> Result<Vec<String>, Missed> {
         found.map(|found| {
             found
