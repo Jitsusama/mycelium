@@ -809,14 +809,26 @@ pub enum Event {
     NotHeld {
         /// The message's id, as the watch named it.
         id: String,
+        /// Where the node holds it, but more than this many came after
+        /// it; none where it doesn't hold it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        more_than: Option<usize>,
     },
-    /// The first state holds every message after the one a watch asked
-    /// to pick up after, so a reader knows it missed none: a node too old
-    /// to read `after` says neither this nor `NotHeld`. Only a watch that
-    /// named one hears it, just before its first `MessagesChanged`.
+    /// The first state holds every message heard after the one a watch
+    /// asked to pick up after, so a reader knows it missed none the node
+    /// heard since it started, and is told where it read that one from
+    /// its store: a node too old to read `after` says neither this nor
+    /// `NotHeld`. Only a watch that named one hears it, just before its
+    /// first `MessagesChanged`.
     PickedUp {
         /// The message's id, as the watch named it.
         after: String,
+        /// Whether the node read it from its store when it started,
+        /// rather than hearing it since: the order heard isn't kept
+        /// across a start, so one caught up late before the node started
+        /// may sort before it and not come.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        stored: bool,
     },
     /// A message went to a group the watch hears.
     Message {

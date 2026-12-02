@@ -13097,14 +13097,18 @@ impl<S: Store> Shared<S> {
                 .after
                 .map(|id| (id, inner.state.since(groups, id, PICKED_UP_AT_MOST)));
             match since {
-                Some((id, Some(since))) => {
+                Some((id, Ok(since))) => {
                     said.push(Event::PickedUp {
                         after: id.to_owned(),
+                        stored: false,
                     });
-                    since
+                    since.messages
                 }
-                Some((id, None)) => {
-                    said.push(Event::NotHeld { id: id.to_owned() });
+                Some((id, Err(_))) => {
+                    said.push(Event::NotHeld {
+                        id: id.to_owned(),
+                        more_than: None,
+                    });
                     inner.state.recent(groups, first.recent)
                 }
                 None => inner.state.recent(groups, first.recent),
@@ -30539,6 +30543,63 @@ esac
         assert!(stopped.is_ok(), "the node stops cleanly: {stopped:?}");
     }
 
+    // Round 2 of #699: a message a rescan read reached no watch, yet a
+    // watch picking up after a later one was told it missed none.
+    #[tokio::test]
+    async fn a_message_a_rescan_reads_reaches_every_watch_that_hears_it() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let socket = dir.path().join("mycelium").join("work.sock");
+        let store = Memory::default();
+        let (stop, node) = node::<Ssh>(&store, "skiff", Vec::new(), None, &socket);
+        let draft = Draft {
+            from: "joel".to_owned(),
+            groups: vec![Group::new("peer.4uhc5q").expect("a valid group")],
+            intent: None,
+            text: "missed".to_owned(),
+            re: None,
+            realm: None,
+            proposes: false,
+        };
+        let (missed, body) = mesh::written(&draft, 1);
+        let (watching, watched) = std::sync::mpsc::channel();
+        let watch = tokio::task::spawn_blocking(move || {
+            let mut watch = Client::connect(&socket).expect("the watch connects");
+            let asked = watch.ask(&Request::Watch {
+                groups: Some(Pattern::new("peer.*").expect("a valid pattern")),
+                recent: 10,
+                after: None,
+            });
+            assert_eq!(asked.expect("the node answers"), Ok(Response::Watching));
+            loop {
+                match watch.next_event().expect("the watch reads") {
+                    Some(Event::MessagesChanged { .. }) => {
+                        let _ = watching.send(());
+                    }
+                    Some(Event::Message { message }) => return message.id,
+                    Some(_) => {}
+                    None => panic!("the node ended the watch"),
+                }
+            }
+        });
+        tokio::task::spawn_blocking(move || watched.recv_timeout(PATIENCE))
+            .await
+            .expect("the wait runs")
+            .expect("the watch starts in time");
+        store.miss(&missed, body);
+        store.overflow();
+        assert_eq!(
+            tokio::time::timeout(PATIENCE, watch)
+                .await
+                .expect("the message comes in time")
+                .expect("the watch's checks pass"),
+            missed,
+            "the message the rescan read is sent as one heard"
+        );
+        drop(stop);
+        let stopped = node.await.expect("the node runs to its end");
+        assert!(stopped.is_ok(), "the node stops cleanly: {stopped:?}");
+    }
+
     #[tokio::test]
     async fn a_present_process_hanging_up_ends_its_session_at_once() {
         let dir = tempfile::tempdir().expect("a temporary folder");
@@ -30961,22 +31022,47 @@ esac
                 first_messages(&socket, 1, Some(&heard[0])),
                 (
                     vec![Event::PickedUp {
-                        after: heard[0].clone()
+                        after: heard[0].clone(),
+                        stored: false,
                     }],
                     heard[1..].to_vec()
                 ),
                 "every message after the one named comes, however few `recent` asks, \
-                 said to be all of them"
+                 said to be all of them, heard since the node started"
             );
             assert_eq!(
                 first_messages(&socket, 1, Some("m-long-gone")),
                 (
                     vec![Event::NotHeld {
-                        id: "m-long-gone".to_owned()
+                        id: "m-long-gone".to_owned(),
+                        more_than: None,
                     }],
                     sent[2..].to_vec()
                 ),
                 "a message not held is said to be, and the latest come instead"
+            );
+            // Round 2 of #699: past the most a first state sends, the
+            // reader was told the node didn't hold one it held.
+            for _ in 0..PICKED_UP_AT_MOST {
+                let draft = Draft {
+                    from: "joel".to_owned(),
+                    groups: vec![Group::new("peer.4uhc5q").expect("a valid group")],
+                    intent: None,
+                    text: "more".to_owned(),
+                    re: None,
+                    realm: None,
+                    proposes: false,
+                };
+                let sent = sender.ask(&Request::Send(draft)).expect("the node answers");
+                assert!(matches!(sent, Ok(Response::Sent(_))), "the node sends it");
+            }
+            assert_eq!(
+                first_messages(&socket, 1, Some(&heard[0])).0,
+                vec![Event::NotHeld {
+                    id: heard[0].clone(),
+                    more_than: Some(PICKED_UP_AT_MOST),
+                }],
+                "one held with more after it than a first state sends is said to be"
             );
         });
         tokio::time::timeout(PATIENCE, asked)

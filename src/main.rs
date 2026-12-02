@@ -2720,7 +2720,7 @@ fn watch(socket: &Path, groups: Pattern, recent: usize, after: Option<String>) -
             }
         };
         match &event {
-            Event::NotHeld { id } => {
+            Event::NotHeld { id, .. } => {
                 unsaid = None;
                 tell!(
                     "mycelium: the node holds no message {id}, so the latest {recent} come instead"

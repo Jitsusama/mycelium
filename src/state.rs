@@ -15,6 +15,26 @@ use crate::wire::Event;
 /// with room to spare.
 pub const KEPT_MESSAGES: usize = 50_000;
 
+/// Why a watch can't pick up after a message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Missed {
+    /// The message isn't held, as once it is older than every one kept.
+    Unheld,
+    /// More than this many came after it.
+    MoreThan(usize),
+}
+
+/// Every message heard after one a watch picks up after.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Since {
+    /// In the order heard.
+    pub messages: Vec<Message>,
+    /// Whether the node read the one picked up after from its store when
+    /// it started, rather than hearing it since, so the order heard
+    /// before the start, which isn't kept, may have put others after it.
+    pub stored: bool,
+}
+
 /// The sessions and messages one node holds.
 #[derive(Debug, Default)]
 pub struct State {
@@ -136,8 +156,9 @@ impl State {
         self.message_ids.contains_key(id)
     }
 
-    /// Keeps many messages at once, as when a node first reads its store.
-    pub fn add_messages(&mut self, messages: Vec<Message>) {
+    /// Keeps many messages at once, as when a node reads its store,
+    /// returning those that are new.
+    pub fn add_messages(&mut self, messages: Vec<Message>) -> Vec<Message> {
         let heard = jiff::Timestamp::now();
         let mut messages: Vec<Message> = messages
             .into_iter()
@@ -147,6 +168,7 @@ impl State {
         for message in messages {
             self.add_message(message);
         }
+        Vec::new()
     }
 
     /// The latest `limit` messages to the groups `groups` hears, oldest
@@ -173,8 +195,8 @@ impl State {
     /// not heard still marks where to pick up. A node that restarts hears
     /// its store again in the order sent.
     #[must_use]
-    pub fn since(&self, groups: &Pattern, id: &str, at_most: usize) -> Option<Vec<Message>> {
-        let mark = *self.message_ids.get(id)?;
+    pub fn since(&self, groups: &Pattern, id: &str, at_most: usize) -> Result<Since, Missed> {
+        let mark = *self.message_ids.get(id).ok_or(Missed::Unheld)?;
         let mut after: Vec<(u64, &Arc<Message>)> = Vec::new();
         for message in &self.messages {
             if !message.groups.iter().any(|group| groups.matches(group)) {
@@ -185,18 +207,19 @@ impl State {
             };
             if heard > mark {
                 if after.len() == at_most {
-                    return None;
+                    return Err(Missed::Unheld);
                 }
                 after.push((heard, message));
             }
         }
         after.sort_unstable_by_key(|(heard, _)| *heard);
-        Some(
-            after
+        Ok(Since {
+            messages: after
                 .into_iter()
                 .map(|(_, message)| Message::clone(message))
                 .collect(),
-        )
+            stored: false,
+        })
     }
 
     /// The latest `each` messages of every group, oldest first: what each
@@ -352,26 +375,34 @@ mod tests {
             message("d", AT[4], "quest.x"),
         ]);
         let quests = Pattern::new("quest.*").expect("a valid pattern");
-        let since = |id: &str| {
-            state.since(&quests, id, 10).map(|found| {
-                found
-                    .into_iter()
-                    .map(|message| message.id)
-                    .collect::<Vec<_>>()
-            })
-        };
+        let since = |id: &str| ids(state.since(&quests, id, 10));
         assert_eq!(
             since("a"),
-            Some(vec!["b".to_owned(), "d".to_owned()]),
+            Ok(vec!["b".to_owned(), "d".to_owned()]),
             "the later messages to the groups heard, oldest first"
         );
         assert_eq!(
             since("c"),
-            Some(vec!["d".to_owned()]),
+            Ok(vec!["d".to_owned()]),
             "a message to a group not heard still marks where to pick up"
         );
-        assert_eq!(since("d"), Some(Vec::new()), "nothing is after the latest");
-        assert_eq!(since("z"), None, "a message not held marks nowhere");
+        assert_eq!(since("d"), Ok(Vec::new()), "nothing is after the latest");
+        assert_eq!(
+            since("z"),
+            Err(Missed::Unheld),
+            "a message not held marks nowhere"
+        );
+    }
+
+    /// The ids of the messages `found` holds, in its order.
+    fn ids(found: Result<Since, Missed>) -> Result<Vec<String>, Missed> {
+        found.map(|found| {
+            found
+                .messages
+                .into_iter()
+                .map(|message| message.id)
+                .collect()
+        })
     }
 
     #[test]
@@ -382,23 +413,74 @@ mod tests {
         // Caught up over a link once B was read, though sent before both.
         state.add_message(message("c", AT[1], "quest.x"));
         let quests = Pattern::new("quest.*").expect("a valid pattern");
-        let ids = |found: Option<Vec<Message>>| {
-            found.map(|found| {
-                found
-                    .into_iter()
-                    .map(|message| message.id)
-                    .collect::<Vec<_>>()
-            })
-        };
         assert_eq!(
             ids(state.since(&quests, "b", 10)),
-            Some(vec!["c".to_owned()]),
+            Ok(vec!["c".to_owned()]),
             "a message heard after the one named comes, whenever it was sent"
         );
         assert_eq!(
             ids(state.since(&quests, "a", 10)),
-            Some(vec!["b".to_owned(), "c".to_owned()]),
+            Ok(vec!["b".to_owned(), "c".to_owned()]),
             "in the order heard, so the last one read marks where to pick up"
+        );
+    }
+
+    // Round 2 of #699: a node that took a message in while it first read
+    // its store heard it before every stored one, so a reader picking up
+    // after the last one it read before the node started skipped it.
+    #[test]
+    fn a_nodes_first_read_of_its_store_is_heard_before_what_came_while_it_read() {
+        let mut state = State::default();
+        // Written while the read was under way, though sent after both.
+        state.add_message(message("c", AT[3], "quest.x"));
+        state.add_messages(vec![
+            message("a", AT[1], "quest.x"),
+            message("b", AT[2], "quest.x"),
+        ]);
+        let quests = Pattern::new("quest.*").expect("a valid pattern");
+        assert_eq!(
+            ids(state.since(&quests, "b", 10)),
+            Ok(vec!["c".to_owned()]),
+            "what the store held came before the node started"
+        );
+        assert!(
+            state
+                .since(&quests, "b", 10)
+                .is_ok_and(|since| since.stored),
+            "and one picked up after from there is said to be"
+        );
+        assert!(
+            state
+                .since(&quests, "c", 10)
+                .is_ok_and(|since| !since.stored),
+            "where one heard since the start isn't"
+        );
+    }
+
+    // Round 2 of #699: a rescan's messages went to no watch, yet were
+    // heard before the next live one, so a watch picking up after that
+    // one never saw them.
+    #[test]
+    fn a_later_read_of_the_store_is_heard_as_it_is_read_and_returns_what_is_new() {
+        let mut state = State::default();
+        state.add_messages(vec![message("a", AT[2], "quest.x")]);
+        state.add_message(message("b", AT[3], "quest.x"));
+        let new = state.add_messages(vec![
+            message("a", AT[2], "quest.x"),
+            message("c", AT[1], "quest.x"),
+        ]);
+        assert_eq!(
+            new.into_iter()
+                .map(|message| message.id)
+                .collect::<Vec<_>>(),
+            ["c"],
+            "a rescan returns only what it took in, for the node to send its watches"
+        );
+        let quests = Pattern::new("quest.*").expect("a valid pattern");
+        assert_eq!(
+            ids(state.since(&quests, "b", 10)),
+            Ok(vec!["c".to_owned()]),
+            "and it is heard after what came before it, whenever it was sent"
         );
     }
 
@@ -413,12 +495,12 @@ mod tests {
         ]);
         let quests = Pattern::new("quest.*").expect("a valid pattern");
         assert!(
-            state.since(&quests, "a", 2).is_some(),
+            state.since(&quests, "a", 2).is_ok(),
             "as many as asked for come, counting only the groups heard"
         );
         assert_eq!(
             state.since(&quests, "a", 1),
-            None,
+            Err(Missed::MoreThan(1)),
             "more than asked for can't all come, so it can't be picked up after"
         );
     }

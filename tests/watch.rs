@@ -134,6 +134,84 @@ fn a_watch_after_a_message_asks_for_it_and_says_when_it_isnt_held() {
         String::from_utf8_lossy(&ran.stdout).contains(r#"{"NotHeld":{"id":"m-7"}}"#),
         "and printed as the node said it"
     );
+    assert!(
+        !stderr.contains("older than --after"),
+        "and not also as a node too old to pick up: {stderr}"
+    );
+}
+
+/// What `mycelium watch peer.* --recent 3 --after m-7` says on its error
+/// stream where the node says `word` before its first messages.
+fn told_after(word: &'static str) -> String {
+    let home = tempfile::tempdir().expect("a home");
+    let socket = home.path().join("work.sock");
+    let said = vec![FIRST_STATE[0], FIRST_STATE[1], word, FIRST_STATE[2]];
+    let _asked = node_saying(&socket, said);
+    let ran = watch(
+        home.path(),
+        &socket,
+        &["peer.*", "--recent", "3", "--after", "m-7"],
+    );
+    String::from_utf8_lossy(&ran.stderr).into_owned()
+}
+
+// Round 2 of #699: past the most a first state sends, the reader was
+// told the node held no message it held.
+#[test]
+fn a_watch_after_a_message_with_too_many_after_it_says_so() {
+    let stderr = told_after(r#"{"NotHeld":{"id":"m-7","more_than":1000}}"#);
+    assert!(
+        stderr.contains("more than 1000 came after m-7, so the latest 3 come instead"),
+        "a reader far behind is told so: {stderr}"
+    );
+    assert!(
+        !stderr.contains("holds no message"),
+        "and not that the node doesn't hold it: {stderr}"
+    );
+}
+
+#[test]
+fn a_watch_picked_up_after_a_message_says_nothing_more() {
+    let stderr = told_after(r#"{"PickedUp":{"after":"m-7"}}"#);
+    assert!(
+        !stderr.contains("m-7"),
+        "a reader that missed none is told nothing of it: {stderr}"
+    );
+}
+
+// Round 2 of #699: the order heard isn't kept across a node's start, so
+// picking up after a message read from its store can miss one caught up
+// late before the start.
+#[test]
+fn a_watch_picked_up_after_a_message_from_before_the_node_started_says_so() {
+    let stderr = told_after(r#"{"PickedUp":{"after":"m-7","stored":true}}"#);
+    assert!(
+        stderr.contains(
+            "the node started after m-7, so one caught up late before it started may not come"
+        ),
+        "a reader is told what a start can lose: {stderr}"
+    );
+}
+
+// Round 2 of #699: a line the command couldn't read was said to be the
+// node closing the watch, which went on sending.
+#[test]
+fn a_watch_that_cant_read_what_the_node_says_ends_failed_saying_so() {
+    let home = tempfile::tempdir().expect("a home");
+    let socket = home.path().join("work.sock");
+    let said = vec![FIRST_STATE[0], r#"{"NotYetKnown":{}}"#];
+    let _asked = node_saying(&socket, said);
+    let ran = watch(home.path(), &socket, &["peer.*"]);
+    let stderr = String::from_utf8_lossy(&ran.stderr);
+    assert_eq!(ran.status.code(), Some(1), "it ends failed: {stderr}");
+    assert!(
+        stderr.contains("couldn't read what the node said"),
+        "saying it couldn't read the line: {stderr}"
+    );
+    assert!(
+        !stderr.contains("the node closed the watch"),
+        "rather than that the node closed it: {stderr}"
+    );
 }
 
 #[test]
