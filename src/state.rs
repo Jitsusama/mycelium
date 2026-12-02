@@ -430,6 +430,36 @@ mod tests {
     }
 
     /// The ids of the messages `found` holds, in its order.
+    // Round 3 of #699: messages were let go in the order sent but picked
+    // up after in the order heard, so one caught up late after the mark
+    // went first while the mark stayed, and a pick-up said it missed none.
+    #[test]
+    fn a_message_heard_after_a_mark_is_never_let_go_before_it() {
+        let mut state = State::default();
+        state.add_message(message("mark", AT[2], "quest.x"));
+        state.add_message(message("late", AT[1], "quest.x"));
+        let base: jiff::Timestamp = AT[3].parse().expect("a time");
+        for at in 0..KEPT_MESSAGES - 1 {
+            let after = jiff::SignedDuration::from_millis(i64::try_from(at).expect("few"));
+            let sent = base.checked_add(after).expect("a time");
+            state.add_message(message(&format!("m{at}"), &format!("{sent:.3}"), "peer.y"));
+        }
+        let quests = Pattern::new("quest.*").expect("a valid pattern");
+        let since = ids(state.since(&quests, "mark", 10));
+        assert!(
+            matches!(since, Err(Missed::Unheld))
+                || since
+                    .as_ref()
+                    .is_ok_and(|ids| ids.contains(&"late".to_owned())),
+            "a pick-up after the mark misses none heard after it: {since:?}"
+        );
+        assert_eq!(
+            (state.by_heard.len(), state.message_ids.len()),
+            (KEPT_MESSAGES, KEPT_MESSAGES),
+            "what is held in each order is the same"
+        );
+    }
+
     fn ids(found: Result<Since, Missed>) -> Result<Vec<String>, Missed> {
         found.map(|found| {
             found

@@ -94,6 +94,30 @@ fn a_watch_the_node_closes_ends_failed_saying_so() {
     );
 }
 
+// Round 3 of #699: a watch let go, as a burst the node sends at once can
+// let one go, ended without naming where its reader stopped, which is
+// what it passes to --after to pick up.
+#[test]
+fn a_watch_the_node_closes_names_the_last_message_it_printed() {
+    let home = tempfile::tempdir().expect("a home");
+    let socket = home.path().join("work.sock");
+    let said = vec![
+        FIRST_STATE[0],
+        FIRST_STATE[1],
+        r#"{"MessagesChanged":{"messages":[{"id":"m-7","at":"2026-12-02T07:00:00.000Z",
+            "from":"4UHC5Q","groups":["peer.x"],"text":"one"}]}}"#,
+        r#"{"Message":{"message":{"id":"m-8","at":"2026-12-02T07:00:01.000Z",
+            "from":"4UHC5Q","groups":["peer.x"],"text":"two"}}}"#,
+    ];
+    let _asked = node_saying(&socket, said);
+    let ran = watch(home.path(), &socket, &["peer.*"]);
+    let stderr = String::from_utf8_lossy(&ran.stderr);
+    assert!(
+        stderr.contains("the node closed the watch; pick up with --after m-8"),
+        "it names the last message printed: {stderr}"
+    );
+}
+
 #[test]
 fn a_watch_after_a_message_asks_for_it_and_says_when_it_isnt_held() {
     let home = tempfile::tempdir().expect("a home");
@@ -176,6 +200,10 @@ fn a_watch_picked_up_after_a_message_says_nothing_more() {
     assert!(
         !stderr.contains("m-7"),
         "a reader that missed none is told nothing of it: {stderr}"
+    );
+    assert!(
+        stderr.contains("the node closed the watch"),
+        "and the watch went on past it to the node's close: {stderr}"
     );
 }
 
