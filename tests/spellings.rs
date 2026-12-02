@@ -30,6 +30,10 @@ fn an_old_spelling_says_what_its_tree_says() {
         ("network --json", "networks -o json"),
         ("cell QQ1UAK", "cells QQ1UAK"),
         ("swarm --json", "swarm -o json"),
+        (
+            "send --from HARBOR --text yes --json peer.kelp01",
+            "send --from HARBOR --text yes -o json peer.kelp01",
+        ),
     ] {
         let (old_said, new_said) = (run(dir.path(), old), run(dir.path(), new));
         assert_eq!(

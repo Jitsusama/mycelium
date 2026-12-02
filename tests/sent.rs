@@ -1,8 +1,8 @@
 //! What `mycelium send` prints, asked of a node of its own: a sentence
 //! for a person by default, saying what went where, and the node's answer
-//! as one JSON line under `--json`, as it was before, for a program. A
-//! refusal is a sentence on stderr and a failed exit, or, under `--json`,
-//! the node's answer as before.
+//! as one JSON line under `-o json`, as it was before, for a program. A
+//! refusal is a sentence on stderr and a failed exit, and under `-o json`
+//! the node's answer as before on stdout too.
 
 use std::fs;
 use std::os::unix::fs::DirBuilderExt;
@@ -67,6 +67,20 @@ fn said(output: &[u8]) -> String {
     String::from_utf8(output.to_vec()).expect("text")
 }
 
+/// The id of the newest message the node holds in [`GROUP`], read from
+/// the node rather than from what a send printed.
+fn newest_id(node: &Node) -> String {
+    let listed = mycelium(node.home(), &["messages", GROUP, "--limit", "1"])
+        .output()
+        .expect("mycelium runs");
+    let answer: serde_json::Value =
+        serde_json::from_slice(&listed.stdout).expect("the node's answer as JSON");
+    answer["Ok"]["Messages"][0]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no message in {GROUP}: {answer}"))
+        .to_owned()
+}
+
 /// The one message id a sentence names after `opening`, as `Sent ID ...`.
 fn named_after<'a>(sentence: &'a str, opening: &str) -> &'a str {
     sentence
@@ -82,27 +96,34 @@ fn a_send_says_in_a_sentence_what_went_where() {
     let plain = node.send(&[GROUP]);
     let plainly = said(&plain.stdout);
     assert!(plain.status.success(), "{plain:?}");
-    let id = named_after(&plainly, "Sent ");
+    let id = newest_id(&node);
+    let id = id.as_str();
     assert_eq!(
         plainly,
         format!("Sent {id} to {GROUP}.\n"),
-        "a plain send names its message and its group, and nothing else"
+        "a plain send names the message the node kept, and its group, and nothing else"
     );
 
     let answer = node.send(&["--re", id, GROUP]);
     let answering = said(&answer.stdout);
     assert!(answer.status.success(), "{answer:?}");
-    let answered = named_after(&answering, "Sent ");
+    let answered = newest_id(&node);
+    assert_ne!(answered, id, "the answer is a message of its own");
     assert_eq!(
         answering,
         format!("Sent {answered} to {GROUP}, answering {id}.\n"),
-        "an answer names what it answers"
+        "an answer names itself, then what it answers"
     );
 
     let proposal = node.send(&["--re", id, "--proposes", GROUP]);
     let proposing = said(&proposal.stdout);
     assert!(proposal.status.success(), "{proposal:?}");
-    let proposed = named_after(&proposing, "Proposed ");
+    let proposed = newest_id(&node);
+    assert_eq!(
+        named_after(&proposing, "Proposed "),
+        proposed,
+        "{proposing}"
+    );
     assert_eq!(
         proposing,
         format!(
@@ -117,7 +138,7 @@ fn a_send_says_in_a_sentence_what_went_where() {
 fn a_send_asked_for_json_prints_the_nodes_answer_as_before() {
     let node = Node::started();
 
-    let sent = node.send(&["--json", GROUP]);
+    let sent = node.send(&["-o", "json", GROUP]);
     assert!(sent.status.success(), "{sent:?}");
     let printed = said(&sent.stdout);
     assert_eq!(printed.lines().count(), 1, "one line: {printed:?}");
@@ -128,24 +149,34 @@ fn a_send_asked_for_json_prints_the_nodes_answer_as_before() {
         "the node's answer, whole: {printed}"
     );
     assert_eq!(answer["Ok"]["Sent"]["text"], "yes", "{printed}");
+    assert_eq!(
+        answer["Ok"]["Sent"]["id"].as_str(),
+        Some(newest_id(&node).as_str()),
+        "{printed}"
+    );
 }
+
+/// Each kind of no the node says, with words that bring it on: a name
+/// with @ in it is answered with an error, and a realm it has no flow
+/// into with a flow's refusal.
+const REFUSALS: [(&[&str], &str, &str); 2] = [
+    (
+        &["--from", "slack@kestrel", GROUP],
+        "Err",
+        "only the node speaks as",
+    ),
+    (
+        &["--from", "HARBOR", "--to-realm=lent", GROUP],
+        "Refused",
+        "has no flow into the lent realm",
+    ),
+];
 
 #[test]
 fn a_refused_send_says_why_on_stderr_and_fails() {
     let node = Node::started();
-    // The node answers a name with @ in it with an error, and a realm it
-    // has no flow into with a flow's refusal: each kind of no it says.
-    let refusals: [(&[&str], &str); 2] = [
-        (&["--from", "slack@kestrel", GROUP], "only the node speaks as"),
-        (&["--from", "HARBOR", "--to-realm=lent", GROUP], "has no flow into the lent realm"),
-    ];
-    let send = |first: &[&str], words: &[&str]| {
-        mycelium(node.home(), &[first, words].concat())
-            .output()
-            .expect("mycelium runs")
-    };
-    for (words, why) in refusals {
-        let refused = send(&["send", "--text", "yes"], words);
+    for (words, _, why) in REFUSALS {
+        let refused = refused(&node, &["send", "--text", "yes"], words);
         let told = said(&refused.stderr);
         assert_eq!(refused.status.code(), Some(1), "{words:?}: {refused:?}");
         assert!(
@@ -156,13 +187,43 @@ fn a_refused_send_says_why_on_stderr_and_fails() {
             refused.stdout.is_empty(),
             "{words:?} prints nothing a reader of stdout would take as sent: {refused:?}"
         );
+    }
+}
 
-        let json = send(&["send", "--json", "--text", "yes"], words);
+/// `mycelium send` with `first` and then `words`, against `node`.
+fn refused(node: &Node, first: &[&str], words: &[&str]) -> Output {
+    mycelium(node.home(), &[first, words].concat())
+        .output()
+        .expect("mycelium runs")
+}
+
+// A program reading the JSON line still reads the node's answer as it
+// always was, and its exit says the send failed, as a person's does.
+#[test]
+fn a_refused_send_asked_for_json_prints_the_nodes_answer_and_fails() {
+    let node = Node::started();
+    for (words, kind, why) in REFUSALS {
+        let json = refused(&node, &["send", "-o", "json", "--text", "yes"], words);
+        assert_eq!(json.status.code(), Some(1), "{words:?}: {json:?}");
         let printed = said(&json.stdout);
-        assert!(json.status.success(), "{words:?}: {json:?}");
+        assert_eq!(
+            printed.lines().count(),
+            1,
+            "{words:?}: one line: {printed:?}"
+        );
+        let answer: serde_json::Value = serde_json::from_str(&printed).expect("a JSON line");
+        let told = match kind {
+            "Err" => answer["Err"].as_str(),
+            _ => answer["Refused"]["why"].as_str(),
+        };
         assert!(
-            printed.lines().count() == 1 && printed.contains(why),
-            "{words:?} under --json is the node's answer as one line, as before: {printed:?}"
+            told.is_some_and(|told| told.contains(why)),
+            "{words:?} is the node's {kind} answer, as before: {printed}"
+        );
+        let stderr = said(&json.stderr);
+        assert!(
+            stderr.starts_with("mycelium: ") && stderr.contains(why) && stderr.lines().count() == 1,
+            "{words:?} says why on stderr too: {stderr:?}"
         );
     }
 }

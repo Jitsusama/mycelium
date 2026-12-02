@@ -4888,7 +4888,7 @@ mod tests {
         Action, Command, Exit, Failure, Group, HELP_WIDTH, SAID_MOST, SwarmAsked, Tree, asked_of,
         asked_wrongly_by, demand_given, held_through, in_place, is_asked_wrongly, journal_marked,
         kept_as_asked, kit, mistake, need, orchestrates, processes_here, reader_left, said_text,
-        swarm_asked, tree, width, within, write_line,
+        sent_said, swarm_asked, tree, width, within, write_line,
     };
 
     #[test]
@@ -5184,6 +5184,61 @@ mod tests {
         assert!(
             refused.is_ok(),
             "a refusal is said as the node says it: {refused:?}"
+        );
+    }
+
+    // A message waiting to cross says which realm's node takes it, and
+    // what another realm's node wrote reaches the terminal on one line
+    // with no control in it, as JSON escaping kept it before.
+    #[test]
+    fn a_send_says_its_crossing_and_draws_a_nodes_words_safe() {
+        use mycelium::wire::{Answer, Response};
+        let crossing = Answer::Ok(Response::Sent(Box::new(mycelium::record::Message {
+            id: "1793046604647-HARBOR-7-2".to_owned(),
+            at: "2026-11-30T19:00:00Z".to_owned(),
+            from: "HARBOR".to_owned(),
+            groups: vec![Group::new("peer.kelp01").expect("a valid group")],
+            intent: None,
+            text: "yes".to_owned(),
+            re: Some("1793046604647-KE\u{1b}[2JSTRL-7-1".to_owned()),
+            supersedes: None,
+            from_realm: None,
+            for_realm: Some("lent".to_owned()),
+            ends_hold: false,
+            pid: None,
+            hosted: false,
+            invite: None,
+            rest: serde_json::Map::new(),
+        })));
+        let said = sent_said(&crossing).expect("a sentence");
+        assert!(
+            said.starts_with("Sent 1793046604647-HARBOR-7-2 to peer.kelp01, answering ")
+                && said.ends_with("; it waits here until the lent realm's node takes it."),
+            "a crossing says where it waits: {said:?}"
+        );
+        let refusal = mycelium::flow::Refusal::new(
+            mycelium::flow::Code::NoFlow,
+            "far\u{1b}]0;owned\u{7} away\nmycelium: forged",
+        );
+        let odd = Answer::Ok(Response::Messages(Vec::new()));
+        let told = [
+            Ok(said),
+            sent_said(&Answer::Err("no\u{1b}[2J\r\nreally".to_owned())).map_err(|e| e.to_string()),
+            sent_said(&Answer::Refused(refusal)).map_err(|e| e.to_string()),
+            sent_said(&odd).map_err(|e| e.to_string()),
+        ];
+        for each in &told {
+            let text = each.as_ref().map_or_else(String::as_str, String::as_str);
+            assert!(
+                !text.is_empty() && !text.chars().any(char::is_control),
+                "one line with no control in it: {told:?}"
+            );
+        }
+        assert!(
+            told[3]
+                .as_ref()
+                .is_err_and(|why| why.starts_with("the node answered ")),
+            "an answer that isn't a message sent fails saying what it was: {told:?}"
         );
     }
 
