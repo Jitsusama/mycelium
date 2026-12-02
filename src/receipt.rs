@@ -533,6 +533,8 @@ mod tests {
             &json!({"proposes": true}),
         );
         let read = read(&[reply, proposal]);
+        // A receipt that said nothing would pass the checks below.
+        assert_eq!(read.steps.len(), 2, "each message is a step");
         for step in &read.steps {
             assert!(
                 step.chars().all(|each| !each.is_control()),
