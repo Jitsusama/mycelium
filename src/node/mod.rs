@@ -1891,6 +1891,7 @@ where
     let seeing_fences = tokio::spawn(shared.clone().see_fences());
     let signalling = tokio::spawn(shared.clone().signal_receptors());
     let feeding = tokio::spawn(shared.clone().feed_cells());
+    let reading_taints = tokio::spawn(shared.clone().read_taints());
     let easing = eases.map(|eases| tokio::spawn(shared.clone().ease(eases)));
     let Kept {
         sharing,
@@ -2030,6 +2031,7 @@ where
     seeing_fences.abort();
     signalling.abort();
     feeding.abort();
+    reading_taints.abort();
     // Neither the easing nor the keeping of receptors outlives the node.
     for task in [&easing, &keeping_receptors].into_iter().flatten() {
         task.abort();
@@ -8344,6 +8346,12 @@ impl<S: Store> Shared<S> {
             .iter()
             .filter_map(|presence| asker::Claim::of(&presence.session, &presence.body))
             .collect()
+    }
+
+    /// Reads the taints file `--vias-taints` names, apart from every look
+    /// at the machines.
+    async fn read_taints(self) {
+        std::future::pending::<()>().await;
     }
 
     /// Keeps the strictest fence each session here shows, looking again

@@ -31,6 +31,8 @@ pub(super) struct Taints {
     /// The ticket the next read takes as it begins, so reads are folded
     /// in the order they were made.
     tickets: AtomicU64,
+    /// How many reads were folded into what is held, told as each is.
+    reads: tokio::sync::watch::Sender<u64>,
 }
 
 /// What is held of the taints file between its reads.
@@ -173,7 +175,14 @@ impl Taints {
             file,
             held: Mutex::new(held),
             tickets: AtomicU64::new(0),
+            reads: tokio::sync::watch::Sender::new(0),
         }
+    }
+
+    /// How many reads were folded into what is held, as each is.
+    #[cfg(test)]
+    pub(super) fn reads(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.reads.subscribe()
     }
 
     /// Why no machine may be made now, where the file has never been read
@@ -428,8 +437,21 @@ mod tests {
         );
     }
 
+    /// The one taint `tainted` holds on every machine, as it does while
+    /// the file has never been read, if it holds it.
+    fn every_machine(tainted: &Tainted) -> Option<String> {
+        let every = tainted.get(EVERY_MACHINE)?;
+        every
+            .iter()
+            .find(|taint| taint.key == UNREAD)
+            .map(|taint| taint.why.clone())
+    }
+
+    // A file not there at the first read was read as saying nothing, so a
+    // node started before the file was written, or with a path given
+    // wrong, kept no machine from work and lifted nothing it could see.
     #[test]
-    fn a_node_reads_its_taints_file_at_each_ask_and_refuses_one_others_may_write() {
+    fn a_node_reads_its_taints_file_at_each_read_and_refuses_one_others_may_write() {
         use std::os::unix::fs::PermissionsExt as _;
         let dir = tempfile::tempdir().expect("a temporary folder");
         let file = dir.path().join("vias-taints");
@@ -440,9 +462,14 @@ mod tests {
             },
             "work",
         );
+        let why = every_machine(&demand.tainted()).expect("every machine is held");
         assert!(
-            demand.tainted().is_empty(),
-            "a file not there gives nothing"
+            why.contains("isn't there") && why.contains("write it"),
+            "a file not there is never read as saying nothing, and says how to lift: {why}"
+        );
+        assert!(
+            demand.makes_nothing().is_some(),
+            "so no machine is made till it is written"
         );
 
         std::fs::write(&file, "wren unshown\n").expect("written");
@@ -621,11 +648,11 @@ mod tests {
         );
     }
 
-    // Asking whether a machine may be made read the file too, so a start
-    // on its way to a make took the second of a lift's two reads a moment
-    // after its placement took the first.
+    // Every placement read the file on the ask's own thread, so one on a
+    // stalled disk stalled the node, and each ask took one of the two
+    // reads a lift counts, so asking lifted taints.
     #[test]
-    fn asking_whether_a_machine_may_be_made_reads_no_taints() {
+    fn no_look_at_what_is_held_reads_the_taints_file() {
         use std::os::unix::fs::PermissionsExt as _;
         let dir = tempfile::tempdir().expect("a temporary folder");
         let file = dir.path().join("vias-taints");
@@ -638,22 +665,39 @@ mod tests {
             },
             "work",
         );
+        let mut reads = demand.taints.reads();
+        assert!(
+            every_machine(&demand.held_taints()).is_some(),
+            "before the first read, a look holds every machine, reading nothing"
+        );
+        assert!(demand.makes_nothing().is_some(), "and no machine is made");
+        assert_eq!(*reads.borrow_and_update(), 0, "nothing was read");
         assert_eq!(demand.tainted().into_keys().collect::<Vec<_>>(), ["wren"]);
+        assert_eq!(*reads.borrow_and_update(), 1, "each read is told");
 
         std::fs::write(&file, "").expect("emptied");
-        assert_eq!(demand.makes_nothing(), None, "read, it makes as before");
+        for _ in 0..3 {
+            assert_eq!(demand.makes_nothing(), None, "read, it makes as before");
+            assert_eq!(
+                demand.held_taints().into_keys().collect::<Vec<_>>(),
+                ["wren"],
+                "a look takes what is held, however often"
+            );
+        }
+        assert!(!reads.has_changed().expect("held"), "and reads nothing");
         assert_eq!(
             demand.tainted().into_keys().collect::<Vec<_>>(),
             ["wren"],
-            "so the next placement's is the first read to lack wren, and wren holds"
+            "so the next read is the first to lack wren, and wren holds"
         );
+        assert!(demand.tainted().is_empty(), "and the one after lifts it");
     }
 
-    // A file gone was judged by its own folder alone, so whoever could
-    // write a folder above it could swap that folder for one the file
-    // isn't in, and lift every taint.
+    // A file was judged by its own folder alone, so whoever could write a
+    // folder above it could swap that folder for one holding a file of
+    // their own, and lift every taint.
     #[test]
-    fn a_taints_file_taken_away_once_read_lifts_nothing() {
+    fn a_taints_file_below_a_folder_others_may_write_is_refused() {
         use std::os::unix::fs::PermissionsExt as _;
         let shared = tempfile::tempdir().expect("a temporary folder");
         let kept = shared.path().join("kept");
@@ -673,20 +717,20 @@ mod tests {
 
         std::fs::set_permissions(shared.path(), std::fs::Permissions::from_mode(0o777))
             .expect("set");
-        std::fs::remove_file(&file).expect("removed");
+        std::fs::write(&file, "").expect("emptied");
         for _ in 0..3 {
             assert_eq!(
                 demand.tainted().into_keys().collect::<Vec<_>>(),
                 ["wren"],
-                "gone from a kept folder in one anyone may write, it lifts nothing"
+                "below a folder anyone may write, it is refused, so what it said stands"
             );
         }
-        std::fs::write(&file, "").expect("emptied");
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).expect("set");
+        std::fs::set_permissions(shared.path(), std::fs::Permissions::from_mode(0o1777))
+            .expect("set");
         assert_eq!(
             demand.tainted().into_keys().collect::<Vec<_>>(),
             ["wren"],
-            "emptied, it lacks wren at one read"
+            "below a sticky one, which keeps each user's files their own, it lacks wren once"
         );
         assert!(
             demand.tainted().is_empty(),
@@ -694,11 +738,54 @@ mod tests {
         );
     }
 
+    // A folder was judged as given, so one reached through a link was
+    // held to the folder the link sits in, not the one it points at.
+    #[test]
+    fn a_taints_file_reached_through_a_folder_others_may_write_is_refused() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let root = tempfile::tempdir().expect("a temporary folder");
+        let open = root.path().join("open");
+        let real = open.join("real");
+        std::fs::create_dir_all(&real).expect("made");
+        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o755)).expect("set");
+        std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).expect("set");
+        std::fs::write(real.join("vias-taints"), "wren unshown\n").expect("written");
+        std::fs::set_permissions(
+            real.join("vias-taints"),
+            std::fs::Permissions::from_mode(0o644),
+        )
+        .expect("set");
+        let kept = root.path().join("kept");
+        std::fs::create_dir(&kept).expect("made");
+        std::fs::set_permissions(&kept, std::fs::Permissions::from_mode(0o755)).expect("set");
+        std::os::unix::fs::symlink(&real, kept.join("taints")).expect("linked");
+        let demand = Demand::of(
+            Given {
+                taints: Some(kept.join("taints").join("vias-taints")),
+                ..Given::default()
+            },
+            "work",
+        );
+
+        let why = every_machine(&demand.tainted()).expect("every machine is held");
+        assert!(
+            why.contains("anyone may write"),
+            "the folder the link points into is held as the one it sits in: {why}"
+        );
+        std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755)).expect("set");
+        assert_eq!(
+            demand.tainted().into_keys().collect::<Vec<_>>(),
+            ["wren"],
+            "kept as it resolves too, it is read"
+        );
+    }
+
     // Taking the file away lifted its taints, so a folder others may
     // write let them lift every one, and a link left pointing nowhere
-    // lifted them though nobody took the file away.
+    // lifted them though nobody took the file away; a file never there
+    // was read as saying nothing.
     #[test]
-    fn a_taints_file_gone_lifts_nothing_and_one_never_there_is_empty_only_if_kept() {
+    fn a_taints_file_not_there_lifts_nothing_and_holds_every_machine_till_written() {
         use std::os::unix::fs::PermissionsExt as _;
         let tainted_by = |file: &Path| {
             std::fs::write(file, "wren unshown\n").expect("written");
@@ -714,17 +801,15 @@ mod tests {
             demand
         };
 
-        let shared = tempfile::tempdir().expect("a temporary folder");
-        let file = shared.path().join("vias-taints");
+        let kept_once = tempfile::tempdir().expect("a temporary folder");
+        let file = kept_once.path().join("vias-taints");
         let demand = tainted_by(&file);
-        std::fs::set_permissions(shared.path(), std::fs::Permissions::from_mode(0o777))
-            .expect("set");
         std::fs::remove_file(&file).expect("removed");
         for _ in 0..3 {
             assert_eq!(
                 demand.tainted().into_keys().collect::<Vec<_>>(),
                 ["wren"],
-                "gone from a folder anyone may write, it lifts nothing"
+                "taken away once read, it lifts nothing, however kept its folder"
             );
         }
 
@@ -743,32 +828,31 @@ mod tests {
             );
         }
 
-        // Not there at the first read, it has nothing to lift, so it is
-        // read as empty, but only from a folder others can't put it in.
-        let never = |folder: &Path| {
-            Demand::of(
-                Given {
-                    taints: Some(folder.join("vias-taints")),
-                    ..Given::default()
-                },
-                "work",
-            )
-        };
+        // Not there at the first read, it is never read as saying
+        // nothing, however kept its folder: a path given wrong, or a
+        // file not yet written, keeps work off every machine.
         let unshared = tempfile::tempdir().expect("a temporary folder");
-        let unwritten = never(unshared.path());
+        let file = unshared.path().join("vias-taints");
+        let unwritten = Demand::of(
+            Given {
+                taints: Some(file.clone()),
+                ..Given::default()
+            },
+            "work",
+        );
+        for _ in 0..2 {
+            assert!(
+                every_machine(&unwritten.tainted()).is_some(),
+                "never written, it holds every machine, read as often"
+            );
+        }
+        assert!(unwritten.makes_nothing().is_some(), "so none is made");
+        std::fs::write(&file, "").expect("written empty");
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).expect("set");
         assert!(
             unwritten.tainted().is_empty(),
-            "never written, it gives nothing"
+            "written empty, it keeps no machine from work"
         );
         assert_eq!(unwritten.makes_nothing(), None, "and machines are made");
-        let open = never(shared.path());
-        assert!(
-            !open.tainted().is_empty(),
-            "in a folder anyone may write, it holds"
-        );
-        assert!(
-            open.makes_nothing().is_some(),
-            "every machine, so none is made, till it can be read"
-        );
     }
 }

@@ -167,6 +167,13 @@ impl Demand {
         self.taints.read()
     }
 
+    /// How many reads of the taints file were folded into what is held,
+    /// told as each is.
+    #[cfg(test)]
+    pub fn taint_reads(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.taints.reads()
+    }
+
     /// What is held of the taints file, as its last read for a placement
     /// left it ([`Demand::tainted`]), moving no taint nearer its lift.
     #[must_use]

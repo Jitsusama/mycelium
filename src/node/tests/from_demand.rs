@@ -903,6 +903,8 @@ fn the_taints_file_keeps_work_off_a_machine_till_its_line_goes() {
         .store
         .put_machine(&claiming("harbour", &["basin"]))
         .expect("what it says is kept");
+    // The node's reader reads it; here, each read is taken by hand.
+    let _ = shared.demand.tainted();
 
     let person = Admits::Asker(made::PERSON.to_owned());
     let mut on_it = work(vec![Need::Machine("harbour".to_owned())]);
@@ -921,21 +923,23 @@ fn the_taints_file_keeps_work_off_a_machine_till_its_line_goes() {
 
     fs::write(&taints, "# shown now\n").expect("written");
     on_it.tolerates.clear();
+    let _ = shared.demand.tainted();
     assert!(
         !placed(&on_it),
         "its line gone at one read, which may have caught a write part-way, it waits"
     );
+    let _ = shared.demand.tainted();
     assert!(
         placed(&on_it),
         "read again unchanged, it takes work again with no restart"
     );
 }
 
-// Every look at the machines read the taints file, so a status ask or a
-// make's wait for its link, a moment after a placement found a line gone,
-// took the second read that lifts it.
+// Every placement read the taints file on the node's own thread, so a
+// file on a stalled disk stalled every ask, and asking took the reads a
+// taint lifts at.
 #[test]
-fn only_a_placement_reads_the_taints_file() {
+fn no_look_at_the_machines_reads_the_taints_file() {
     use std::os::unix::fs::PermissionsExt as _;
     let dir = tempfile::tempdir().expect("a temporary folder");
     let taints = dir.path().join("vias-taints");
@@ -970,18 +974,83 @@ fn only_a_placement_reads_the_taints_file() {
             Placement::Placed { .. }
         )
     };
+    let _ = shared.demand.tainted();
     assert!(!placed(), "the file taints harbour");
 
     fs::write(&taints, "# shown now\n").expect("written");
     for _ in 0..3 {
         let _ = shared.machines();
         let _ = shared.known_machines();
+        assert!(
+            !placed(),
+            "no look at the machines reads it, placements' included"
+        );
     }
-    assert!(
-        !placed(),
-        "looks at the machines read nothing, so a placement's is the first read to lack it"
+    let _ = shared.demand.tainted();
+    assert!(!placed(), "the reader's first read to lack it holds it");
+    let _ = shared.demand.tainted();
+    assert!(placed(), "and its next lifts it");
+}
+
+// The taints file was read only as work was placed, so a node placing
+// nothing never saw a line go, and one placing much read it all day.
+#[tokio::test]
+async fn a_node_reads_its_taints_file_apart_as_it_changes() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let taints = dir.path().join("vias-taints");
+    fs::write(&taints, "harbour unshown not yet shown\n").expect("written");
+    fs::set_permissions(&taints, fs::Permissions::from_mode(0o644)).expect("set");
+    let mut given = bare("/nowhere/steer".into(), None);
+    given.book = Book::at(dir.path().join("made.jsonl")).of_realm("work");
+    given.demand = demand::Given {
+        taints: Some(taints.clone()),
+        ..demand::Given::default()
+    };
+    let membership = Realm {
+        name: "work".to_owned(),
+        machine: "skiff".to_owned(),
+    };
+    let (to_dial, _) = mpsc::unbounded_channel();
+    let (shared, _) = Shared::of(
+        Memory::default(),
+        (membership.hello(), "/nowhere/node".into()),
+        given,
+        to_dial,
     );
-    assert!(placed(), "and the next placement's lifts it");
+    shared
+        .store
+        .put_machine(&claiming("harbour", &["basin"]))
+        .expect("what it says is kept");
+    let person = Admits::Asker(made::PERSON.to_owned());
+    let on_it = work(vec![Need::Machine("harbour".to_owned())]);
+    let placed = || {
+        matches!(
+            shared.place(&on_it, Counts::Never, None, Screen::Ground, &person),
+            Placement::Placed { .. }
+        )
+    };
+    let mut reads = shared.demand.taint_reads();
+    let reading = tokio::spawn(shared.clone().read_taints());
+
+    tokio::time::timeout(Duration::from_secs(30), reads.wait_for(|read| *read >= 1))
+        .await
+        .expect("it reads the file as it begins")
+        .expect("the reader reads");
+    assert!(!placed(), "what it read keeps work off harbour");
+    fs::write(&taints, "# shown now\n").expect("written");
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while !placed() {
+            reads.changed().await.expect("the reader reads");
+        }
+    })
+    .await
+    .expect("hearing the file change, it reads it till the line lifts");
+    assert!(
+        *reads.borrow() >= 3,
+        "at two reads lacking it, beside the first"
+    );
+    reading.abort();
 }
 
 // A taints file refused as the node started keeps work off every machine,
@@ -1021,6 +1090,7 @@ async fn no_machine_is_made_while_the_taints_file_was_never_read() {
         once: None,
         strict: false,
     };
+    let _ = shared.demand.tainted();
     for refused in [
         shared
             .start_on_free(start(), "nowhere".to_owned(), None)
@@ -1034,6 +1104,7 @@ async fn no_machine_is_made_while_the_taints_file_was_never_read() {
         );
     }
     fs::set_permissions(&taints, fs::Permissions::from_mode(0o644)).expect("set");
+    let _ = shared.demand.tainted();
     let why = shared
         .start_on_free(start(), "nowhere".to_owned(), None)
         .await
