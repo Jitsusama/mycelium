@@ -12,6 +12,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
+use notify::EventKindMask;
+
 use crate::declared::{Effect, Taint};
 use crate::facts;
 
@@ -34,6 +36,10 @@ pub(super) struct Taints {
     /// The accounts besides root and the node's own that may own a
     /// folder above it (`kept_above`).
     owners: Vec<u32>,
+    /// Held across each read and its fold, so reads fold in the order
+    /// they were made whoever takes them, while every look takes what is
+    /// held without waiting on one.
+    reading: Mutex<()>,
     held: Mutex<Held>,
     /// How many reads were folded into what is held, told as each is.
     reads: tokio::sync::watch::Sender<u64>,
@@ -86,26 +92,61 @@ pub fn taints_said(said: &str) -> Tainted {
     tainted
 }
 
+/// The most links followed from a taints file to what it names, as the
+/// kernel follows no more.
+const LINKS_FOLLOWED: usize = 40;
+
 /// Refuses a taints file below a folder a user other than the node's,
 /// root or one of `owners` owns, or one its group or anyone may write
-/// but for a sticky one,
-/// each folder judged as the file is given and as its folder resolves:
-/// whoever could write such a folder could swap what is below it for a
-/// file of their own, as SSH holds the folders above its keys.
+/// but for a sticky one, each folder judged as the file is given and as
+/// its folder resolves: whoever could write such a folder could swap
+/// what is below it for a file of their own, as SSH holds the folders
+/// above its keys. A file that is a link is held, link by link, to the
+/// same for every folder it passes through, and each link to having been
+/// made by one of those users, as anyone may make one in a sticky folder.
 fn kept_above(file: &Path, owners: &[u32]) -> Result<(), String> {
     use std::os::unix::fs::MetadataExt as _;
-    let given = std::path::absolute(file).map_err(|error| format!("its path: {error}"))?;
-    let resolved = given
+    let mut at = std::path::absolute(file).map_err(|error| format!("its path: {error}"))?;
+    let me = rustix::process::getuid().as_raw();
+    let trusted = |uid: u32| [0, me].contains(&uid) || owners.contains(&uid);
+    for _ in 0..LINKS_FOLLOWED {
+        kept_above_one(&at, &trusted)?;
+        let Ok(about) = std::fs::symlink_metadata(&at) else {
+            return Ok(());
+        };
+        if !about.file_type().is_symlink() {
+            return Ok(());
+        }
+        if !trusted(about.uid()) {
+            return Err(format!("another user made {}, a link to it", at.display()));
+        }
+        let to = std::fs::read_link(&at)
+            .map_err(|error| format!("its link {}: {error}", at.display()))?;
+        // A relative link names a path from its own folder.
+        at = match at.parent() {
+            Some(folder) => folder.join(to),
+            None => to,
+        };
+    }
+    Err(format!(
+        "it passes through more than {LINKS_FOLLOWED} links"
+    ))
+}
+
+/// Refuses `at` below a folder no `trusted` user owns, or one its group
+/// or anyone may write but for a sticky one, as [`kept_above`] says.
+fn kept_above_one(at: &Path, trusted: &impl Fn(u32) -> bool) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt as _;
+    let resolved = at
         .parent()
         .map(std::fs::canonicalize)
         .transpose()
         .map_err(|error| format!("its folder: {error}"))?;
-    let me = rustix::process::getuid().as_raw();
-    let folders = given.ancestors().skip(1);
+    let folders = at.ancestors().skip(1);
     for folder in folders.chain(resolved.iter().flat_map(|folder| folder.ancestors())) {
         let about = std::fs::metadata(folder)
             .map_err(|error| format!("its folder {}: {error}", folder.display()))?;
-        if ![0, me].contains(&about.uid()) && !owners.contains(&about.uid()) {
+        if !trusted(about.uid()) {
             return Err(format!(
                 "another user owns {}, a folder above it",
                 folder.display()
@@ -175,14 +216,18 @@ pub fn taint(machine: &mut facts::Machine, tainted: &Tainted) {
 impl Taints {
     /// What is held of `file`, before any read of it: where one is named,
     /// work kept off every other machine till a read is taken.
+    /// A file named by a relative path is named from where the node
+    /// starts, so its folder can be watched.
     pub(super) fn at(file: Option<PathBuf>, owners: Vec<u32>) -> Self {
         let mut held = Held::default();
         if file.is_some() {
             held.last = unread_hold("hasn't been read yet");
         }
+        let file = file.map(|file| std::path::absolute(&file).unwrap_or(file));
         Self {
             file,
             owners,
+            reading: Mutex::new(()),
             held: Mutex::new(held),
             reads: tokio::sync::watch::Sender::new(0),
         }
@@ -240,6 +285,8 @@ impl Taints {
         let Some(file) = &self.file else {
             return Tainted::new();
         };
+        // A read that panicked folded nothing, so the next may begin.
+        let reading = self.reading.lock().unwrap_or_else(PoisonError::into_inner);
         let read = found(file, &self.owners);
         let mut held = self.lock();
         let unread = match &read {
@@ -274,6 +321,7 @@ impl Taints {
         }
         let last = held.last.clone();
         drop(held);
+        drop(reading);
         self.reads.send_modify(|reads| *reads += 1);
         last
     }
@@ -300,20 +348,42 @@ fn found(file: &Path, owners: &[u32]) -> Result<String, String> {
     crate::link::discovery::read(file)
 }
 
+/// What the taints file's reader hears in its folder: the file made,
+/// removed, renamed, its mode changed or, on Linux, a writer closing it.
+/// Linux hears no write part-way, so a file written in place line by line
+/// is read once its writer is done, not twice running before; elsewhere,
+/// with no close to hear, each write is.
+pub const HEARD: EventKindMask = EventKindMask::CREATE
+    .union(EventKindMask::REMOVE)
+    .union(EventKindMask::MODIFY_NAME)
+    .union(EventKindMask::MODIFY_META)
+    .union(if cfg!(target_os = "linux") {
+        EventKindMask::ACCESS_CLOSE
+    } else {
+        EventKindMask::MODIFY_DATA
+    });
+
 /// Whether `event`, heard in the folder of the taints file `file`, is
-/// one its reader reads the file again for.
+/// one its reader reads the file again for: one naming the file or the
+/// folder itself, whose mode a fix may change, but for a write part-way
+/// on Linux ([`HEARD`]), or one saying what was missed.
 #[must_use]
 pub fn names_it(event: &notify::Result<notify::Event>, file: &Path) -> bool {
-    match event {
-        Ok(event) => {
-            event.need_rescan()
-                || event
-                    .paths
-                    .iter()
-                    .any(|path| path.file_name() == file.file_name())
-        }
-        Err(_) => true,
+    use notify::event::{EventKind, ModifyKind};
+    let Ok(event) = event else {
+        return true;
+    };
+    if event.need_rescan() {
+        return true;
     }
+    let part_way = matches!(event.kind, EventKind::Modify(ModifyKind::Data(_)));
+    if part_way && cfg!(target_os = "linux") {
+        return false;
+    }
+    event
+        .paths
+        .iter()
+        .any(|path| path == file || Some(path.as_path()) == file.parent())
 }
 
 /// The hold kept on every machine while no read of the taints file has
@@ -888,15 +958,19 @@ mod tests {
         use notify::event::{EventKind, MetadataKind, ModifyKind};
         let file = PathBuf::from("/kept/vias-taints");
         let moded = |path: &str| {
-            Ok(
-                notify::Event::new(EventKind::Modify(ModifyKind::Metadata(
-                    MetadataKind::Permissions,
-                )))
-                .add_path(PathBuf::from(path)),
-            )
+            Ok(notify::Event::new(EventKind::Modify(ModifyKind::Metadata(
+                MetadataKind::Permissions,
+            )))
+            .add_path(PathBuf::from(path)))
         };
-        assert!(names_it(&moded("/kept"), &file), "its folder's mode is heard");
-        assert!(names_it(&moded("/kept/vias-taints"), &file), "as is its own");
+        assert!(
+            names_it(&moded("/kept"), &file),
+            "its folder's mode is heard"
+        );
+        assert!(
+            names_it(&moded("/kept/vias-taints"), &file),
+            "as is its own"
+        );
         assert!(
             !names_it(&moded("/kept/another"), &file),
             "but not another file's"

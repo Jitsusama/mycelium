@@ -29,7 +29,7 @@ mod taints;
 
 pub use given::{Given, ViaMarks, via_marks};
 use taints::Taints;
-pub use taints::{Tainted, names_it, taint, taints_said};
+pub use taints::{HEARD, Tainted, names_it, taint, taints_said};
 
 /// How long a room made for agents stands with no work in it or on its
 /// way ([`Seen::room_use`]) before it is let go: long enough that a cell

@@ -3258,11 +3258,19 @@ its group or anyone may write it, judged on the file it opened, and so
 is one below a folder a user other than the node's or root owns, or
 its group or anyone may write unless it is sticky, each folder judged
 as the path is given and as it resolves, so nobody else can swap a
-folder above it. What a read adds holds at once, but a taint lifts only
-once two reads running don't give it, whatever else changed, as a links
-file's line goes. A write in place may be read moments apart as it is
-heard, so that guards little against one: write it whole, by renaming a
-new file into its place, so no read finds it short. A file refused, one
+folder above it. A file that is a link is held, link by link, to the
+same for each folder it passes through, and each link to having been
+made by the node's user, root or a trusted owner, so a link planted in
+a sticky folder lifts nothing. A relative path is named from where the
+node starts. What a read adds holds at once, but a taint lifts only once
+two reads running don't give it, whatever else changed, as a links
+file's line goes. The watch hears the file made, renamed, removed, its
+mode or its folder's changed and, on Linux, its writer closing it, not
+each write part-way; elsewhere each write is heard, so a write in place
+may be read moments apart: write it whole, by renaming a new file into
+its place, so no read finds it short. A folder that can't be watched is
+said, and the file read every 30 seconds alone. A read that fails is
+said, and the next taken as ever. A file refused, one
 that can't be read, or one not there keeps the taints held, so a slip
 keeps work where it was kept; before any read of it could be taken, as
 when the node starts on one refused or not yet written, no work goes to

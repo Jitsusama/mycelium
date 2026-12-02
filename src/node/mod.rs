@@ -242,9 +242,10 @@ const LEAVING_EVERY: Duration = Duration::from_secs(60);
 const FENCES_SEEN_EVERY: Duration = Duration::from_secs(2);
 
 /// How often at least the taints file is read, for a change its folder's
-/// watch can't hear: one to what a link points at, or a watch that
-/// couldn't be made. Two reads running lift a taint, so a line taken
-/// out lifts within twice this unheard.
+/// watch can't hear: one to what a link points at, to a folder above its
+/// own, or a watch that couldn't be made, which is said. Two reads
+/// running lift a taint, so a line taken out lifts within twice this
+/// unheard.
 const TAINTS_READ_EVERY: Duration = Duration::from_secs(30);
 
 /// The longest a session is held as being reopened by a start running
@@ -8357,39 +8358,40 @@ impl<S: Store> Shared<S> {
     /// to what a link points at. Each read is taken off the node's
     /// threads, so a file on a stalled disk stalls nothing but this, and
     /// reads are folded one at a time, so none folded late lifts a taint
-    /// a later one gave. Changes heard while a read runs make one read.
+    /// a later one gave. Changes heard while a read runs make one read. A
+    /// read that panics is said and the next taken as ever, so what is
+    /// held never freezes unsaid.
     async fn read_taints(self) {
-        use notify::Watcher as _;
         let Some(file) = self.demand.taints_file().map(Path::to_path_buf) else {
             return;
         };
         let (tell, mut told) = mpsc::unbounded_channel();
-        let named = file.clone();
         // Kept while this reads; one that can't be made leaves the reads
         // to the clock alone.
-        let watching = file.parent().and_then(|folder| {
-            let mut watcher =
-                crate::watching::watcher(move |event: notify::Result<notify::Event>| {
-                    if demand::names_it(&event, &named) {
-                        let _ = tell.send(());
-                    }
-                })
-                .ok()?;
-            watcher
-                .watch(folder, notify::RecursiveMode::NonRecursive)
-                .ok()?;
-            Some(watcher)
-        });
+        let watching = match Self::taints_watch(&file, tell) {
+            Ok(watcher) => Some(watcher),
+            Err(why) => {
+                eprintln!(
+                    "the taints file {} is read each {} s alone, as its folder can't be \
+                     watched: {why}",
+                    file.display(),
+                    TAINTS_READ_EVERY.as_secs()
+                );
+                None
+            }
+        };
         let mut hearing = watching.is_some();
         let mut every = ticking(TAINTS_READ_EVERY);
         every.tick().await;
         loop {
             let demand = Arc::clone(&self.demand);
-            if tokio::task::spawn_blocking(move || demand.tainted())
-                .await
-                .is_err()
-            {
-                return;
+            match tokio::task::spawn_blocking(move || demand.tainted()).await {
+                Ok(_) => {}
+                Err(error) if error.is_panic() => eprintln!(
+                    "a read of the taints file {} panicked, so what was held stands: {error}",
+                    file.display()
+                ),
+                Err(_) => return,
             }
             tokio::select! {
                 _ = every.tick() => {}
@@ -8397,6 +8399,31 @@ impl<S: Store> Shared<S> {
             }
             while told.try_recv().is_ok() {}
         }
+    }
+
+    /// A watch of the taints file `file`'s folder, telling `tell` of each
+    /// change it hears that names the file or the folder
+    /// ([`demand::names_it`]).
+    fn taints_watch(
+        file: &Path,
+        tell: mpsc::UnboundedSender<()>,
+    ) -> Result<notify::RecommendedWatcher, String> {
+        use notify::Watcher as _;
+        let folder = file.parent().ok_or("it has no folder")?;
+        let named = file.to_path_buf();
+        let mut watcher = crate::watching::hearing(
+            move |event: notify::Result<notify::Event>| {
+                if demand::names_it(&event, &named) {
+                    let _ = tell.send(());
+                }
+            },
+            demand::HEARD,
+        )
+        .map_err(|error| error.to_string())?;
+        watcher
+            .watch(folder, notify::RecursiveMode::NonRecursive)
+            .map_err(|error| error.to_string())?;
+        Ok(watcher)
     }
 
     /// Keeps the strictest fence each session here shows, looking again
