@@ -62,6 +62,10 @@ The rest of the tests sit beside the code they prove, in `src/`.
   bar they are held to, with the counting allocator and thread time
   (`counting.rs`) that `ties.rs`, `forages.rs`, `murmurs.rs` and
   `hubs.rs` share
+- `receipt.rs`: an ask's receipt followed against a node standing in,
+  ending well on the first cell that heard an answer, and failed where
+  the node holds no such ask rather than reading the latest as its
+  thread
 - `rejoined.rs`: a window's join of a session on another machine, run
   again each time SSH drops after saying it reconnects, ending as the
   join there ends, once the node says the session has, or on Ctrl+C

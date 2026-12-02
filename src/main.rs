@@ -702,6 +702,23 @@ enum Action {
         #[arg(long, value_name = "MESSAGE")]
         after: Option<String>,
     },
+    /// Says what became of the answers to one ask.
+    ///
+    /// A sentence a step: each proposal, answer and reply, and each
+    /// cell that heard an answer. Following, it ends once a cell has
+    /// heard one or the ask is settled or withdrawn, and fails once the
+    /// node closes the watch.
+    #[command(after_help = "Example:\n  mycelium receipt 1796170000000-F0BKO3-1-2f95756a --follow")]
+    Receipt {
+        /// The ask, by its whole id, as `mycelium messages` prints it.
+        ask: String,
+        /// Goes on as the thread grows, until nothing more is waited for.
+        #[arg(long)]
+        follow: bool,
+        /// Prints the thread's messages as JSON lines instead.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 /// What `mycelium lend` is asked to do.
@@ -2461,6 +2478,7 @@ fn run(realm: Option<String>, socket: Option<PathBuf>, action: Action) -> io::Re
             recent,
             after,
         } => watch(&socket, groups, recent, after),
+        Action::Receipt { ask, follow, json } => receipt(&socket, &ask, follow, json),
         Action::Machines { .. }
         | Action::Machine { .. }
         | Action::Holds(_)
@@ -2693,6 +2711,13 @@ fn not_held(id: &str) -> io::Error {
         io::ErrorKind::NotFound,
         format!("nothing is held as {id}; `mycelium holds` lists what is"),
     )
+}
+
+/// Says what became of the answers to `ask`, as [`mycelium::receipt`]
+/// reads its thread, or prints the thread's messages where `json` asks;
+/// following, it goes on until nothing more is waited for.
+fn receipt(_socket: &Path, _ask: &str, _follow: bool, _json: bool) -> io::Result<()> {
+    Err(io::Error::other("a receipt can't be read yet"))
 }
 
 /// Prints what the node says of `groups` as it says it, after the
