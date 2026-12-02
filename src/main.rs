@@ -22,6 +22,7 @@ use mycelium::carry::settle::Settles;
 use mycelium::carry::through::Through;
 use mycelium::client::Client;
 use mycelium::flow::Flows;
+use mycelium::forage::one_line;
 use mycelium::group::{Group, Pattern};
 use mycelium::hold::environment::ServiceManager;
 use mycelium::hold::journal::SystemJournal;
@@ -834,10 +835,10 @@ struct Sending {
     /// It stays in its realm, since a crossing strips it.
     #[arg(long, requires = "re", conflicts_with = "to_realm")]
     proposes: bool,
-    /// Print the node's answer as one JSON line, for a program, rather
-    /// than a sentence saying what went where.
-    #[arg(long)]
-    json: bool,
+    /// A sentence saying what went where, or under `-o json` the node's
+    /// answer as one JSON line, for a program.
+    #[command(flatten)]
+    output: Output,
 }
 
 impl Sending {
@@ -2434,7 +2435,7 @@ fn run(realm: Option<String>, socket: Option<PathBuf>, action: Action) -> io::Re
             print_reply(&socket, &Request::Messages { groups, limit })
         }
         Action::Send(sending) => {
-            let json = sending.json;
+            let json = sending.output.json();
             let (draft, text) = sending.drafted();
             send(&socket, draft, text, json)
         }
@@ -2466,9 +2467,10 @@ fn run(realm: Option<String>, socket: Option<PathBuf>, action: Action) -> io::Re
 /// Sends `draft` through the node at `socket`, saying what `text`, or
 /// standard input where it is `-`, says (`said_text`), and prints what
 /// went where as a sentence, or the node's answer as a JSON line where
-/// `json` asks. A refusal fails, said as the node says it, but under
-/// `json` it is printed as the answer it is, as it always was, so a
-/// program reading that line reads it as before.
+/// `json` asks. A refusal fails, said as the node says it; under `json`
+/// it is printed first as the answer it is, as it always was, so a
+/// program reading that line reads it as before, and its exit says the
+/// send failed as a person's does.
 fn send(socket: &Path, mut draft: Draft, text: String, json: bool) -> io::Result<()> {
     draft.text = said_text(text, io::stdin().lock())?;
     let proposes = draft.proposes;
@@ -2478,7 +2480,7 @@ fn send(socket: &Path, mut draft: Draft, text: String, json: bool) -> io::Result
     // A lost proposal fails though its reader has gone, since the
     // message went all the same.
     let printed = if json {
-        print_line(&answer)
+        print_line(&answer).and_then(|()| sent_said(&answer).map(drop))
     } else {
         sent_said(&answer).and_then(|said| writeln!(io::stdout().lock(), "{said}"))
     };
@@ -2488,6 +2490,9 @@ fn send(socket: &Path, mut draft: Draft, text: String, json: bool) -> io::Result
 
 /// What a send's `answer` says to a person: which message went to which
 /// groups, and what it answers or proposes to answer, in one sentence.
+/// What a node wrote is drawn on one line with no control in it, since
+/// a node of another realm may write it, and nothing escapes it as JSON
+/// once it is a sentence.
 ///
 /// # Errors
 ///
@@ -2496,9 +2501,14 @@ fn send(socket: &Path, mut draft: Draft, text: String, json: bool) -> io::Result
 fn sent_said(answer: &Answer) -> io::Result<String> {
     let sent = match answer {
         Answer::Ok(Response::Sent(sent)) => sent,
-        Answer::Ok(other) => return Err(io::Error::other(format!("the node answered {other:?}"))),
+        Answer::Ok(other) => {
+            return Err(io::Error::other(format!(
+                "the node answered {}",
+                one_line(&format!("{other:?}"))
+            )));
+        }
         Answer::Err(why) | Answer::Refused(mycelium::flow::Refusal { why, .. }) => {
-            return Err(io::Error::other(why.clone()));
+            return Err(io::Error::other(one_line(why)));
         }
     };
     let groups = sent
@@ -2507,14 +2517,15 @@ fn sent_said(answer: &Answer) -> io::Result<String> {
         .map(ToString::to_string)
         .collect::<Vec<_>>()
         .join(", ");
-    let id = &sent.id;
+    let id = one_line(&sent.id);
     let proposed = sent.rest.get("proposes") == Some(&serde_json::Value::Bool(true));
     // Only a message waiting here to cross says its realm; one a flow
     // handed across already is the other realm's, sent as any other.
     let waiting = sent.for_realm.as_ref().map_or_else(String::new, |realm| {
+        let realm = one_line(realm);
         format!("; it waits here until the {realm} realm's node takes it")
     });
-    Ok(match &sent.re {
+    Ok(match sent.re.as_deref().map(one_line) {
         Some(re) if proposed => format!(
             "Proposed {id} to {groups} as an answer to {re}; the ask stays open until the \
              person confirms it."
