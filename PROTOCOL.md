@@ -2829,7 +2829,18 @@ folder under home that way. It begins in its home when `folder` is
 none or names no folder there, unless `strict` is true: then a `folder`
 that machine hasn't, or can't look at, is refused, as `tern has no
 folder src/elsewhere, which the start names` (a path within tern's
-home), since the work it's for is there and home won't do. A sprout's
+home), since the work it's for is there and home won't do. A start
+the node sends to a room in exactly a repository's checkout there,
+`/world/src/REPO`, is seated in a work tree of it that the node cuts
+there first, as the worker and as the person's run sent to a room
+runs: `/world/trees/REPO-NAME` on the branch `room/NAME`, NAME being
+the start's `once` in lower case, with each run of anything but a
+letter or a digit one `-`, or a name the node mints where it has
+none. A tree already there is the start's own, asked again, and is
+reused. A strict session on a room commits only in a tree made
+before it started. A reopening, a carry, a start in any other folder,
+and one whose cut fails are seated as they asked, the node's log
+saying why a cut failed. A sprout's
 start is strict; any asker may make one so. A strict start naming no
 machine that the machine placement chose refuses so is placed again on
 the asking node's machine alone, as a sprout's is (below). A start
