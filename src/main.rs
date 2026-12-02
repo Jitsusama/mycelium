@@ -2720,7 +2720,7 @@ fn receipt(socket: &Path, ask: &str, follow: bool, json: bool) -> io::Result<()>
     let mut client = Client::connect(socket)?;
     let every = Pattern::new(">").map_err(|why| io::Error::other(why.to_string()))?;
     match client.ask(&Request::Watch {
-        groups: Some(every),
+        groups: Some(every.clone()),
         recent: 0,
         after: Some(ask.to_owned()),
     })? {
@@ -2735,15 +2735,29 @@ fn receipt(socket: &Path, ask: &str, follow: bool, json: bool) -> io::Result<()>
     let mut held = mycelium::receipt::Follow::default();
     let mut shown = BTreeSet::new();
     let mut picked_up = false;
+    // What the node holds of the latest messages, where it read the ask
+    // from its store: the order heard isn't kept across a start, so an
+    // answer from a clock running behind can sort before the ask and be
+    // left out of the watch's first state.
+    let mut stored: Option<Vec<mycelium::record::Message>> = None;
     while let Some(event) = client.next_event()? {
         match event {
-            Event::NotHeld { id } => {
-                let why = format!(
-                    "the node can't pick up after {id}: it holds no such message, \
-                     or more came after it than it sends at once; name the ask by its \
-                     whole id, as `mycelium messages` prints it"
-                );
+            Event::NotHeld { id, more_than } => {
+                let why = match more_than {
+                    Some(most) => format!(
+                        "the node can't pick up after {id}: more than {most} came after it"
+                    ),
+                    None => format!(
+                        "the node can't pick up after {id}: it holds no such message; name \
+                         the ask by its whole id, as `mycelium messages` prints it"
+                    ),
+                };
                 return Err(io::Error::new(io::ErrorKind::NotFound, why));
+            }
+            Event::PickedUp { stored: true, .. } => {
+                picked_up = true;
+                stored = Some(latest(socket, &every)?);
+                continue;
             }
             Event::PickedUp { .. } => {
                 picked_up = true;
@@ -2760,7 +2774,14 @@ fn receipt(socket: &Path, ask: &str, follow: bool, json: bool) -> io::Result<()>
             // Only the thread and what may yet join it are kept, so a long
             // follow holds its own messages and the realm's last few
             // minutes of answers rather than all it has heard.
-            Event::MessagesChanged { messages } => {
+            Event::MessagesChanged { mut messages } => {
+                let new: Vec<_> = stored
+                    .take()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|one| messages.iter().all(|held| held.id != one.id))
+                    .collect();
+                messages.extend(new);
                 held.restart(ask, messages, jiff::Timestamp::now());
             }
             Event::Message { message } => held.take(ask, *message, jiff::Timestamp::now()),
@@ -2792,6 +2813,22 @@ fn receipt(socket: &Path, ask: &str, follow: bool, json: bool) -> io::Result<()>
         io::ErrorKind::ConnectionAborted,
         "the node closed the watch before a cell heard an answer",
     ))
+}
+
+/// The latest messages the node at `socket` holds to `groups`, as many as
+/// it picks up after a message at most.
+fn latest(socket: &Path, groups: &Pattern) -> io::Result<Vec<mycelium::record::Message>> {
+    let asked = Request::Messages {
+        groups: groups.clone(),
+        limit: 1_000,
+    };
+    match Client::connect(socket)?.ask(&asked)? {
+        Ok(Response::Messages(messages)) => Ok(messages),
+        Ok(other) => Err(io::Error::other(format!(
+            "the node answered the latest messages with {other:?}"
+        ))),
+        Err(why) => Err(io::Error::other(why)),
+    }
 }
 
 /// Prints what the node says of `groups` as it says it, after the

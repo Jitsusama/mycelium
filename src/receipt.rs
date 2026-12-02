@@ -5,20 +5,23 @@
 //! record's (omni.ask/1), which the node keeps as each sender wrote them.
 //!
 //! A message is in the ask's thread when it answers (`re`) the ask, or
-//! answers an answer to it, as a cell's `heard` and `replies` do. A watch
-//! after the ask holds only what came later, so who asked isn't read: the
-//! receipt is whole once any cell says it heard an answer, as the
-//! steward's own `heard` closes an ask to the person.
+//! answers an answer to it, as a cell's `heard` and `replies` do, or
+//! replaces it (`supersedes`), which ends it. A watch after the ask holds
+//! only what came later, so who asked isn't read: the receipt is whole
+//! once any cell says it heard an answer, as the steward's own `heard`
+//! closes an ask to the person. For the same reason a question put on the
+//! ask, as its asker asking after it, is told by its intent rather than
+//! its sender, and answers nothing.
 //!
 //! Long because its tests sit beside it: each case of a thread's order
 //! and of how long a follow keeps an early message reads best next to the
-//! fold it pins. The code itself is under 360 lines.
+//! fold it pins. The code itself is under 380 lines.
 
 use jiff::tz::TimeZone;
 use serde_json::Value;
 
 use crate::forage::one_line;
-use crate::record::Message;
+use crate::record::{Intent, Message};
 use crate::unanswered::short_id;
 
 /// Where an ask's answers stand, each later one further along.
@@ -30,7 +33,8 @@ pub enum Stands {
     Answered,
     /// A cell has said it heard an answer.
     Heard,
-    /// It is settled or withdrawn, so nothing more is wanted of it.
+    /// It is settled, withdrawn, merged or replaced, so nothing more is
+    /// wanted of it.
     Ended,
 }
 
@@ -165,6 +169,9 @@ enum Step {
     /// An answer, with `answers`, or a plain reply, as asks are answered
     /// on the mesh today.
     Answered,
+    /// A question put on the ask, the asker's own asking after it
+    /// included, which answers nothing.
+    Asked,
     /// A cell took an answer into a turn.
     Heard,
     /// A cell's reply to an answer.
@@ -175,8 +182,12 @@ enum Step {
     Withdrawn,
     /// Its date moved.
     Redated,
-    /// The steward placed it in the person's list, or merged it.
+    /// The steward placed it in the person's list.
     Ranked,
+    /// The steward merged it into another ask, which answers for it.
+    Merged,
+    /// Its sender replaced it with another message.
+    Replaced,
 }
 
 impl Step {
@@ -184,6 +195,11 @@ impl Step {
     /// answers found before it, or nothing where it isn't in it. A
     /// `heard` or `replies` names an answer, never the ask.
     fn of(ask: &str, answers: &[&str], message: &Message) -> Option<Self> {
+        // A message that replaces the ask answers something else, if
+        // anything, so it is read before `re`.
+        if message.supersedes.as_deref() == Some(ask) {
+            return Some(Self::Replaced);
+        }
         let re = message.re.as_deref()?;
         let set = |field: &str| marked(message, field);
         if answers.contains(&re) {
@@ -204,8 +220,12 @@ impl Step {
             Self::Withdrawn
         } else if set("redated") {
             Self::Redated
-        } else if set("rank") || set("mergedInto") {
+        } else if set("mergedInto") {
+            Self::Merged
+        } else if set("rank") {
             Self::Ranked
+        } else if message.intent == Some(Intent::Question) {
+            Self::Asked
         } else {
             Self::Answered
         })
@@ -214,10 +234,12 @@ impl Step {
     /// Where it leaves the ask, at least.
     fn stands(self) -> Stands {
         match self {
-            Self::Proposed | Self::Replied | Self::Redated | Self::Ranked => Stands::Open,
+            Self::Proposed | Self::Asked | Self::Replied | Self::Redated | Self::Ranked => {
+                Stands::Open
+            }
             Self::Answered => Stands::Answered,
             Self::Heard => Stands::Heard,
-            Self::Settled | Self::Withdrawn => Stands::Ended,
+            Self::Settled | Self::Withdrawn | Self::Merged | Self::Replaced => Stands::Ended,
         }
     }
 }
@@ -291,16 +313,16 @@ fn sentence(message: &Message, step: Step, zone: &TimeZone) -> String {
             let head = format!("{from} moved its date from {was} to {now} at {at}");
             ended(&head, &field(redated, "why").unwrap_or_default())
         }
-        Step::Ranked => match get("mergedInto").as_str() {
-            Some(into) => format!(
-                "{from} merged it into {} at {at}.",
-                one_line(short_id(into))
-            ),
-            None => format!(
-                "{from} ranked it {} at {at}.",
-                one_line(&get("rank").to_string())
-            ),
-        },
+        Step::Asked => ended(&format!("{from} asked about it at {at}"), &says(&message.text)),
+        Step::Ranked => format!(
+            "{from} ranked it {} at {at}.",
+            one_line(&get("rank").to_string())
+        ),
+        Step::Merged => {
+            let into = get("mergedInto").as_str().map_or("another ask", short_id);
+            format!("{from} merged it into {} at {at}.", one_line(into))
+        }
+        Step::Replaced => format!("{from} replaced it with {id} at {at}."),
     }
 }
 
@@ -565,6 +587,73 @@ mod tests {
             receipt(ASK, &[settled], &TimeZone::UTC).steps,
             ["F0BKO3 settled it at Tue 19:51."],
             "a settling ends it too"
+        );
+    }
+
+    #[test]
+    fn an_ask_replaced_or_merged_ends_its_receipt() {
+        let replaced = said(
+            "1-F0BKO3-1-aaaa0005",
+            "F0BKO3",
+            52,
+            "1-x-1-other",
+            "asked afresh",
+            &json!({"supersedes": ASK, "intent": "question"}),
+        );
+        let read = read(&[replaced]);
+        assert_eq!(
+            (read.steps.as_slice(), read.stands),
+            (
+                ["F0BKO3 replaced it with aaaa0005 at Tue 19:52.".to_owned()].as_slice(),
+                Stands::Ended
+            ),
+            "an ask its sender replaced waits for nothing more"
+        );
+        let merged = said(
+            "1-WCJQSG-1-aaaa0006",
+            "WCJQSG",
+            53,
+            ASK,
+            "merged",
+            &json!({"mergedInto": "1-WCJQSG-1-aaaa0007"}),
+        );
+        let read = receipt(ASK, &[merged], &TimeZone::UTC);
+        assert_eq!(
+            (read.steps.as_slice(), read.stands),
+            (
+                ["WCJQSG merged it into aaaa0007 at Tue 19:53.".to_owned()].as_slice(),
+                Stands::Ended
+            ),
+            "an ask merged into another is that one's to answer"
+        );
+    }
+
+    #[test]
+    fn a_question_on_the_ask_answers_nothing_nor_does_hearing_it() {
+        let asked = said(
+            "1-F0BKO3-1-aaaa0008",
+            "F0BKO3",
+            54,
+            ASK,
+            "any word?",
+            &json!({"intent": "question"}),
+        );
+        let heard = said(
+            "1-WCJQSG-1-aaaa0009",
+            "WCJQSG",
+            55,
+            "1-F0BKO3-1-aaaa0008",
+            "heard",
+            &json!({"heard": true}),
+        );
+        let read = read(&[asked, heard]);
+        assert_eq!(
+            (read.steps.as_slice(), read.stands),
+            (
+                ["F0BKO3 asked about it at Tue 19:54: any word?".to_owned()].as_slice(),
+                Stands::Open
+            ),
+            "a question asked on the ask, the asker's own included, is no answer"
         );
     }
 
