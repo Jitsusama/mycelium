@@ -45,13 +45,22 @@ fn node_sending(socket: &Path, sent: Vec<u8>) -> mpsc::Receiver<String> {
 /// `mycelium holds add` with `args`, asking the node at `socket`, its
 /// home `home`.
 fn holds_add(home: &Path, socket: &Path, args: &[&str]) -> Output {
+    let folder = home.to_str().expect("a home named in UTF-8");
+    holds(
+        home,
+        socket,
+        &[&["add", "--detached", "--folder", folder, "--"][..], args].concat(),
+    )
+}
+
+/// `mycelium holds` with `words`, asking the node at `socket`, its home
+/// `home`.
+fn holds(home: &Path, socket: &Path, words: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_mycelium"))
         .args(["--realm", "work", "--socket"])
         .arg(socket)
-        .args(["holds", "add", "--detached", "--folder"])
-        .arg(home)
-        .arg("--")
-        .args(args)
+        .arg("holds")
+        .args(words)
         .env("HOME", home)
         .env("XDG_RUNTIME_DIR", home.join("r"))
         .env("XDG_STATE_HOME", home.join("s"))
@@ -132,6 +141,102 @@ fn a_hold_naming_its_session_through_the_shell_says_it_starts_unjudged() {
         stderr.contains("names a session its shell works out, so it starts unjudged"),
         "it says so: {stderr}"
     );
+}
+
+// Round council-20261202T125115712-000011: a session its shell works
+// out was said to start unjudged before the node was asked, which could
+// still refuse it.
+#[test]
+fn a_hold_naming_its_session_through_the_shell_the_node_refuses_says_nothing_of_starting() {
+    let home = tempfile::tempdir().expect("a home");
+    let socket = home.path().join("work.sock");
+    let _asked = node_saying(&socket, serde_json::json!({ "Err": REFUSED }).to_string());
+    let ran = holds_add(
+        home.path(),
+        &socket,
+        &["sh", "-c", "S=s-1; exec true --session \"$S\""],
+    );
+    refused(&ran, REFUSED);
+    let stderr = String::from_utf8_lossy(&ran.stderr);
+    assert!(!stderr.contains("unjudged"), "nothing starts: {stderr}");
+}
+
+// Round council-20261202T125115712-000011: only an answer that can't be
+// read was tested, not a node that hung up giving none.
+#[test]
+fn a_hold_whose_node_hangs_up_starts_unjudged_and_says_so() {
+    let home = tempfile::tempdir().expect("a home");
+    let socket = home.path().join("work.sock");
+    let _asked = node_sending(&socket, Vec::new());
+    let ran = holds_add(home.path(), &socket, &["true", "--session", "s-1"]);
+    started(&ran);
+    let stderr = String::from_utf8_lossy(&ran.stderr);
+    assert!(
+        stderr.contains(
+            "the node can't be asked of a hold's sessions (the node hung up), so this one \
+             starts unjudged"
+        ),
+        "a node gone mid-ask never blocks a move, and it says so: {stderr}"
+    );
+}
+
+// Round council-20261202T125115712-000011: words that may resume a
+// session, read as one whole word, as another program's script is, were
+// held unjudged without a word.
+#[test]
+fn a_hold_whose_words_may_resume_a_session_it_cant_read_says_it_starts_unjudged() {
+    let home = tempfile::tempdir().expect("a home");
+    let socket = home.path().join("work.sock");
+    let ran = holds_add(
+        home.path(),
+        &socket,
+        &["true", "-c", "exec pi --session s-1"],
+    );
+    started(&ran);
+    let stderr = String::from_utf8_lossy(&ran.stderr);
+    assert!(
+        stderr.contains("may resume a session in words it can't read, so this one starts unjudged"),
+        "it says so: {stderr}"
+    );
+}
+
+// Round council-20261202T125115712-000011: a refusal while another start
+// or ask judged the session said to wait for it to end, though it may
+// have, and the hold only waits for that judgement.
+#[test]
+fn a_hold_of_a_session_being_judged_is_told_to_add_it_again_shortly() {
+    let home = tempfile::tempdir().expect("a home");
+    let socket = home.path().join("work.sock");
+    let why = "s-1 is being reopened on skiff already";
+    let _asked = node_saying(&socket, serde_json::json!({ "Err": why }).to_string());
+    let ran = holds_add(home.path(), &socket, &["true", "--session", "s-1"]);
+    refused(&ran, why);
+    let stderr = String::from_utf8_lossy(&ran.stderr);
+    assert!(
+        stderr.contains("add the hold again in a minute"),
+        "it says what to do: {stderr}"
+    );
+    assert!(
+        !stderr.contains("once it has ended"),
+        "and needs nothing to end: {stderr}"
+    );
+}
+
+// Round council-20261202T125115712-000011: a parked hold pointed at a
+// live session was woken on it unjudged.
+#[test]
+fn a_hold_pointed_again_at_a_session_the_node_refuses_is_left_as_it_was() {
+    let home = tempfile::tempdir().expect("a home");
+    let socket = home.path().join("work.sock");
+    let asked = node_saying(&socket, serde_json::json!({ "Err": REFUSED }).to_string());
+    let ran = holds(
+        home.path(),
+        &socket,
+        &["h-0", "again", "--", "true", "--session", "s-1"],
+    );
+    refused(&ran, REFUSED);
+    let ask = asked.recv_timeout(PATIENCE).expect("the node is asked");
+    assert!(ask.contains("MayHold"), "of the hold: {ask}");
 }
 
 // Round council-20261202T100852211-000009: an answer that isn't UTF-8

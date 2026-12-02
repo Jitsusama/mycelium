@@ -416,6 +416,39 @@ mod tests {
         }
     }
 
+    // Round council-20261202T125115712-000011: a shell given an option's
+    // value before its `-c`, or `--` after it, ran a script read as one
+    // whole word, naming nothing, so it was held unjudged and unsaid.
+    #[test]
+    fn a_shells_script_after_its_options_is_read_as_its_script() {
+        let cases: [(&[&str], &[&str]); 5] = [
+            (
+                &["bash", "-o", "pipefail", "-c", "exec pi --session s-1"],
+                &["s-1"],
+            ),
+            (
+                &["bash", "-O", "extglob", "-c", "exec pi --session s-1"],
+                &["s-1"],
+            ),
+            (
+                &["zsh", "+o", "nomatch", "-lc", "exec pi --session s-1"],
+                &["s-1"],
+            ),
+            (&["sh", "-c", "--", "exec pi --session s-1"], &["s-1"]),
+            (
+                &["sh", "-c", "--", "exec pi --session \"$1\"", "sh", "s-2"],
+                &["s-2"],
+            ),
+        ];
+        for (command, sessions) in cases {
+            assert_eq!(
+                sessions_named(&words(command)),
+                words(sessions),
+                "{command:?}"
+            );
+        }
+    }
+
     // Round council-20261202T100852211-000009: a script naming its session
     // through a variable was judged by the variable's name.
     #[test]

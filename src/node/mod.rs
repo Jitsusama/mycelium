@@ -28054,6 +28054,13 @@ esac
             Err("s-live is still live on skiff, so it isn't reopened".to_owned()),
             "a live session is refused"
         );
+        // Round council-20261202T125115712-000011: nothing failed were
+        // the words asked not judged as the start of an id.
+        assert_eq!(
+            ask(socket.clone(), may_hold(&["pi", "--session", "s-liv"])).await,
+            Err("s-liv is still live on skiff, so it isn't reopened".to_owned()),
+            "and so is one named by the start of its id, which pi may resume it by"
+        );
         // Its pi ends, so a refusal that kept the session held as being
         // reopened would refuse it again now.
         store.start_here(
@@ -28222,6 +28229,62 @@ esac
             .reopenable(&quiet, &quiet, false)
             .expect("nothing here is begun by s-quiet");
         assert!(begun.is_empty(), "s-quiet begins nothing: {begun:?}");
+    }
+
+    // Round council-20261202T125115712-000011: nothing failed were a
+    // hold judged without holding its sessions as a start's are, so a
+    // start of one and a hold of it may be judged at once.
+    #[tokio::test]
+    async fn a_hold_asked_of_a_session_another_start_holds_is_refused() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let socket = dir.path().join("skiff").join("work.sock");
+        let skiff = easing_skiff(&socket, &[]).await;
+        let held = skiff
+            .hold_reopenings(&["s-x".to_owned()], None, &[])
+            .expect("another start holds it");
+        let command = ["pi", "--session", "s-x"].map(str::to_owned);
+        assert_eq!(
+            skiff.may_hold(&command).await,
+            Err("s-x is being reopened on skiff already".to_owned()),
+            "a hold of it is refused while that start holds it"
+        );
+        skiff.let_reopenings_go(&held);
+    }
+
+    // Round council-20261202T125115712-000011: the CLI's tests copied
+    // the node's refusals by hand, so a reword would pass them.
+    #[tokio::test]
+    async fn a_refusal_for_a_session_is_told_from_the_machine_s_own() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let socket = dir.path().join("skiff").join("work.sock");
+        let skiff = easing_skiff(&socket, &[]).await;
+        let harbour = ["s-harbour".to_owned()];
+        let held = skiff
+            .hold_reopenings(&harbour, None, &[])
+            .expect("a start holds it");
+        let being_reopened = skiff
+            .hold_reopenings(&harbour, None, &[])
+            .expect_err("a second is refused");
+        skiff.let_reopenings_go(&held);
+        let live = skiff
+            .reopenable(&harbour, &harbour, false)
+            .expect_err("it is live");
+        for why in [
+            being_reopened,
+            live,
+            held_already("s-1", "skiff"),
+            coming_back_here("s-1", "skiff"),
+        ] {
+            assert!(refuses_for_its_session(&why), "{why}");
+        }
+        for why in [
+            format!("{NAMING_UNTAKEN}skiff{CARRIES_UNREAD}"),
+            "the sessions on skiff weren't judged again within 60 s, so who may reopen what \
+             can't be told yet; ask again"
+                .to_owned(),
+        ] {
+            assert!(!refuses_for_its_session(&why), "{why}");
+        }
     }
 
     // Round council-20261125T153223845-000003: an id another ask is

@@ -4399,28 +4399,30 @@ fn may_hold(socket: &Path, command: &[String]) -> io::Result<()> {
              again"
         ))),
         Ok(Err(why)) => Err(io::Error::other(format!("the node won't hold it: {why}"))),
-        // A reply that came but won't read, as JSON or as text, is a node
-        // that knows the ask and was misread, refused as any misreading
-        // is. A node that hung up gave none, so can't judge.
-        Err(error)
-            if matches!(
-                error.kind(),
-                io::ErrorKind::Other | io::ErrorKind::InvalidData
-            ) =>
-        {
-            Err(io::Error::other(format!(
-                "the node won't hold it: its answer can't be read: {error}"
-            )))
-        }
-        Err(error) => {
-            let error = why_unasked(&error);
-            tell!(
-                "mycelium: the node can't be asked of a hold's sessions ({error}), so this one \
-                 starts unjudged"
-            );
-            Ok(())
-        }
+        Err(error) => unasked(&error),
     }
+}
+
+/// Whether a hold may start where asking the node of it failed with
+/// `error`, saying so where it may.
+fn unasked(error: &io::Error) -> io::Result<()> {
+    // A reply that came but won't read, as JSON or as text, is a node
+    // that knows the ask and was misread, refused as any misreading is. A
+    // node that hung up gave none, so can't judge.
+    if matches!(
+        error.kind(),
+        io::ErrorKind::Other | io::ErrorKind::InvalidData
+    ) {
+        return Err(io::Error::other(format!(
+            "the node won't hold it: its answer can't be read: {error}"
+        )));
+    }
+    let error = why_unasked(error);
+    tell!(
+        "mycelium: the node can't be asked of a hold's sessions ({error}), so this one starts \
+         unjudged"
+    );
+    Ok(())
 }
 
 /// Why the node couldn't be asked of a hold, as `error` says, in words
@@ -4926,8 +4928,31 @@ mod tests {
         Action, Command, Exit, Failure, Group, HELP_WIDTH, SAID_MOST, SwarmAsked, Tree, asked_of,
         asked_wrongly_by, demand_given, held_through, in_place, is_asked_wrongly, journal_marked,
         kept_as_asked, kit, mistake, need, orchestrates, processes_here, reader_left, said_text,
-        swarm_asked, tree, why_unasked, width, within, write_line,
+        swarm_asked, tree, unasked, why_unasked, width, within, write_line,
     };
+
+    // Round council-20261202T125115712-000011: a node still judging past
+    // the wait let the hold start, though it may yet find the session
+    // live; only a node gone, or one that hung up, can't judge.
+    #[test]
+    fn a_node_answering_nothing_in_time_refuses_the_hold_where_one_gone_lets_it_start() {
+        for kind in [
+            io::ErrorKind::WouldBlock,
+            io::ErrorKind::TimedOut,
+            io::ErrorKind::Other,
+            io::ErrorKind::InvalidData,
+        ] {
+            assert!(unasked(&io::Error::from(kind)).is_err(), "{kind:?} refuses");
+        }
+        for kind in [
+            io::ErrorKind::NotFound,
+            io::ErrorKind::ConnectionRefused,
+            io::ErrorKind::UnexpectedEof,
+            io::ErrorKind::BrokenPipe,
+        ] {
+            assert!(unasked(&io::Error::from(kind)).is_ok(), "{kind:?} starts");
+        }
+    }
 
     // Round council-20261202T074252358-000003: a node that gave no answer
     // in time was said as "Resource temporarily unavailable".
