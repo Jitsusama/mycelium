@@ -8246,9 +8246,6 @@ impl<S: Store> Shared<S> {
         let mut every = ticking(eases.every);
         loop {
             every.tick().await;
-            let ready = self
-                .ready_to_ease(&eases, &Easing::default(), jiff::Timestamp::now())
-                .await;
             let now = jiff::Timestamp::now();
             if easing.is_none() {
                 let (folder, machine) = (eases.folder.clone(), self.machine.clone());
@@ -8284,7 +8281,15 @@ impl<S: Store> Shared<S> {
                 continue;
             };
             // A round that can't carry still looks, putting sessions to
-            // sleep and waking them, but carries none and says why.
+            // sleep and waking them, but carries none and says why. One
+            // that waited on its sessions looks as of when they were
+            // judged.
+            let ready = self.ready_to_ease(&eases, easing, now).await;
+            let now = if ready.as_ref().is_ok_and(Option::is_some) {
+                jiff::Timestamp::now()
+            } else {
+                now
+            };
             let carrying = match ready {
                 Ok(carrying) => {
                     easing.bar(None);
@@ -8299,13 +8304,6 @@ impl<S: Store> Shared<S> {
                 .look_to_ease(easing, &eases.onto, std::mem::take(&mut sampler), now)
                 .await;
             sampler = back;
-            if !easing.still_short()
-                && let Some(held) = parking.take_if(|held| !held.is_empty())
-            {
-                let (back, woken) = Self::unpark(held).await;
-                easing.woken(&woken);
-                parking = Some(back);
-            }
             if let Some(line) = line {
                 let mut line = self.act_to_ease(carrying, line).await;
                 // Its record is kept before the session is told, so one
@@ -8319,6 +8317,15 @@ impl<S: Store> Shared<S> {
                     self.sleep_to_ease(&mut line, parking, easing, now).await;
                 }
                 self.keep_easing(&eases.folder, now, line).await;
+            }
+            // Woken once its carry is made and the carrying lock let go,
+            // so no ordered carry waits on the wakings.
+            if !easing.still_short()
+                && let Some(held) = parking.take_if(|held| !held.is_empty())
+            {
+                let (back, woken) = Self::unpark(held).await;
+                easing.woken(&woken);
+                parking = Some(back);
             }
         }
     }
@@ -8437,15 +8444,24 @@ impl<S: Store> Shared<S> {
     /// the look and its carry weigh each session as it is now. Where it
     /// lacks either, why, which bars its look from carrying
     /// ([`Easing::bar`]). A round that only says its choices holds
-    /// nothing.
+    /// nothing, and one whose look `now` could carry none, as
+    /// `easing` says, holds nothing and waits on no judgement, so its
+    /// sleeps and wakings wait on no disk.
     async fn ready_to_ease(
         &self,
         eases: &Eases,
-        _easing: &Easing,
-        _now: jiff::Timestamp,
+        easing: &Easing,
+        now: jiff::Timestamp,
     ) -> Result<Option<Carrying>, String> {
         if !eases.carries {
             return Ok(None);
+        }
+        if !easing.may_carry(now) {
+            return Err(format!(
+                "{} hasn't been over for {} minutes, so this round carries none",
+                self.machine,
+                ease::HOT_FOR.as_mins()
+            ));
         }
         self.judged_to_ease().await.map(Some)
     }

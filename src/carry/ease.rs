@@ -352,6 +352,15 @@ impl History {
             .is_some_and(|(hot, at)| at.duration_since(hot) < COOL_FOR)
     }
 
+    /// Whether a look `now` could choose a carry, as [`choose`] does only
+    /// once the machine has been over [`HOT_FOR`]; a look's own reading
+    /// never moves that run's start earlier.
+    #[must_use]
+    pub fn may_carry(&self, now: Timestamp) -> bool {
+        self.hot_since
+            .is_some_and(|since| now.duration_since(since) >= HOT_FOR)
+    }
+
     /// Notes a session moved from or to this machine, by anyone.
     pub fn moved(&mut self, moved: Moved) {
         self.moved.push(moved);
@@ -490,6 +499,26 @@ pub fn choose(
     history: &History,
     now: Timestamp,
 ) -> Choice {
+    choose_barred(here, cells, reading, history, now, None)
+}
+
+/// As [`choose`], but where `barred` says why no carry may go, choosing
+/// what it would were none to be had: nothing where a carry was all it
+/// would do, saying `barred`, and a sleep of those waiting anew where it
+/// would have carried one asleep instead.
+#[must_use]
+pub fn choose_barred(
+    here: &Here,
+    cells: &[Cell],
+    reading: &Reading,
+    history: &History,
+    now: Timestamp,
+    barred: Option<&str>,
+) -> Choice {
+    let carrying = |cells: &[Cell]| match barred {
+        Some(why) => nothing(why.to_owned()),
+        None => carry(here, cells, reading, history, now),
+    };
     let since = match over(here.name, reading, history, now) {
         Ok(since) => since,
         Err(why) => return nothing(why),
@@ -547,7 +576,7 @@ pub fn choose(
         ));
     }
     if !sleep_first {
-        return carry(here, cells, reading, history, now);
+        return carrying(cells);
     }
     // One waiting anew is never carried before it has slept, as no
     // session was before a carry could go while others slept, and a
@@ -559,7 +588,7 @@ pub fn choose(
             why: None,
         };
     }
-    match carry(here, &asleep, reading, history, now) {
+    match carrying(&asleep) {
         Choice::Nothing { why } => Choice::Sleep {
             sessions: sleepy,
             why: Some(why),

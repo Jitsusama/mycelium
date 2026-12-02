@@ -779,10 +779,12 @@ impl Easing {
         self.history.still_short()
     }
 
-    /// Whether a look `now` could choose a carry.
+    /// Whether a look `now` could choose a carry, as
+    /// [`History::may_carry`] says, so a round that holds what a carry
+    /// needs only when it could.
     #[must_use]
-    pub fn may_carry(&self, _now: Timestamp) -> bool {
-        true
+    pub fn may_carry(&self, now: Timestamp) -> bool {
+        self.history.may_carry(now)
     }
 
     /// Takes `why` who orchestrates can't be told, or none once it can,
@@ -887,13 +889,14 @@ impl Easing {
                 cell
             })
             .collect();
-        let choice = match (
-            ease::choose(here, &cells, &reading, &self.history, now),
-            &self.barred,
-        ) {
-            (Choice::Carry { .. }, Some(why)) => Choice::Nothing { why: why.clone() },
-            (choice, _) => choice,
-        };
+        let choice = ease::choose_barred(
+            here,
+            &cells,
+            &reading,
+            &self.history,
+            now,
+            self.barred.as_deref(),
+        );
         let mut line = json!({"at": now.to_string(), "would": true});
         match &choice {
             Choice::Nothing { why } => {

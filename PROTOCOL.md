@@ -122,14 +122,17 @@ client that writes a presence and asks at once may not see it yet, and
 one that must waits until a watch sends it. A reopening waits instead
 for a judgement begun after the ask, so it weighs its session as it is
 now, and is refused where none ends within 60 seconds, to be asked
-again. A round of the node's own easing that carries waits likewise
+again. A round of the node's own easing that carries, once its machine
+has been over 10 minutes, as no carry goes sooner, waits likewise
 before it looks, then takes the carrying lock only where no other
 carry holds it, so its look and its carry see each session as it is
-now, and pass over one in a turn. A round lacking either still looks,
-putting sessions to sleep and waking them, but carries none, counting
-and passing over no session, and its record says why once while that
-holds. An ordered carry, or one a session asks of itself, that comes
-during a carrying round's look waits for that look's reads. The steer
+now, and pass over one in a turn. A round lacking either, or before
+those 10 minutes, still looks, putting sessions to sleep and waking
+them, but carries none, counting and passing over no session; one that
+would have carried a session asleep puts those waiting anew to sleep
+instead, and its record says why once while that holds. An ordered
+carry, or one a session asks of itself, that comes during a carrying
+round's look and carry waits for them, not for its wakings. The steer
 either sends is taken between turns, so no carry ends a turn; the
 easing carry passes over a session in a turn because it
 chooses for itself, where an ordered carry, or one a session asks of
