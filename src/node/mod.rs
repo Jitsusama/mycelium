@@ -30928,6 +30928,8 @@ esac
         let (stop, node) = alone_with(&store, &socket, given);
         let asked = tokio::task::spawn_blocking(move || {
             let mut sender = Client::connect(&socket).expect("the sender connects");
+            // The order the node heard them in, which a watch picks up by.
+            let mut heard = Vec::new();
             for text in ["one", "two", "three"] {
                 let draft = Draft {
                     from: "joel".to_owned(),
@@ -30939,10 +30941,13 @@ esac
                     proposes: false,
                 };
                 let sent = sender.ask(&Request::Send(draft)).expect("the node answers");
-                assert!(matches!(sent, Ok(Response::Sent(_))), "the node sends it");
+                let Ok(Response::Sent(sent)) = sent else {
+                    panic!("the node sends it");
+                };
+                heard.push(sent.id);
             }
-            // The order the node keeps them in, since two sent within a
-            // millisecond are ordered by id.
+            // The order the node keeps them in, which the latest are taken
+            // by: two sent within a millisecond are ordered by id.
             let held = sender.ask(&Request::Messages {
                 groups: Pattern::new("peer.*").expect("a valid pattern"),
                 limit: 10,
@@ -30953,12 +30958,12 @@ esac
             let sent: Vec<String> = held.into_iter().map(|message| message.id).collect();
             assert_eq!(sent.len(), 3, "every message sent is held");
             assert_eq!(
-                first_messages(&socket, 1, Some(&sent[0])),
+                first_messages(&socket, 1, Some(&heard[0])),
                 (
                     vec![Event::PickedUp {
-                        after: sent[0].clone()
+                        after: heard[0].clone()
                     }],
-                    sent[1..].to_vec()
+                    heard[1..].to_vec()
                 ),
                 "every message after the one named comes, however few `recent` asks, \
                  said to be all of them"
