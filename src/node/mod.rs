@@ -194,6 +194,16 @@ fn coming_back_here(asked: &str, machine: &str) -> String {
     format!("{shown} is coming back on {machine}, carried or waiting for its turn{NOT_REOPENED}")
 }
 
+/// Whether `why`, a machine's refusal of a start or a hold, refuses it
+/// for a session it names being live, held or coming back there, rather
+/// than for the machine's own reasons, so an asker can tell the person
+/// that it starts once that session has ended.
+#[must_use]
+pub fn refuses_for_its_session(why: &str) -> bool {
+    let _ = why;
+    true
+}
+
 /// How a relayed start taken as an agent's is told it was refused
 /// ([`relay_refused`]): after the machine where no person works, or after
 /// it and up to how it was judged where one does, the refusal following.

@@ -51,6 +51,100 @@ fn holds_add(home: &Path, socket: &Path, args: &[&str]) -> Output {
         .expect("mycelium runs")
 }
 
+/// That `ran` started its hold: it ended well and printed the hold's id.
+fn started(ran: &Output) {
+    let stderr = String::from_utf8_lossy(&ran.stderr);
+    assert!(ran.status.success(), "the hold starts: {stderr}");
+    assert!(
+        !String::from_utf8_lossy(&ran.stdout).trim().is_empty(),
+        "and its id is printed: {stderr}"
+    );
+}
+
+/// That `ran` was refused, saying `why`, and started nothing.
+fn refused(ran: &Output, why: &str) {
+    let stderr = String::from_utf8_lossy(&ran.stderr);
+    assert_eq!(ran.status.code(), Some(1), "the hold is refused: {stderr}");
+    assert!(stderr.contains(why), "and says why: {stderr}");
+    assert!(
+        ran.stdout.is_empty(),
+        "no hold's id is printed, since none started: {}",
+        String::from_utf8_lossy(&ran.stdout)
+    );
+}
+
+// Round council-20261202T074252358-000003: nothing showed the way most
+// holds go, a node letting the hold start.
+#[test]
+fn a_hold_the_node_lets_start_starts_and_says_nothing_of_it() {
+    let home = tempfile::tempdir().expect("a home");
+    let socket = home.path().join("work.sock");
+    let _asked = node_saying(&socket, serde_json::json!({ "Ok": "MayHold" }).to_string());
+    let ran = holds_add(home.path(), &socket, &["true", "--session", "s-1"]);
+    started(&ran);
+    let stderr = String::from_utf8_lossy(&ran.stderr);
+    assert!(
+        !stderr.contains("unjudged"),
+        "a judged hold says nothing: {stderr}"
+    );
+}
+
+// Round council-20261202T074252358-000003: every refusal was told to wait
+// for its session to end, though the node refuses for its own reasons too.
+#[test]
+fn a_hold_the_node_refuses_for_its_own_reasons_isnt_told_to_wait_for_its_session() {
+    let home = tempfile::tempdir().expect("a home");
+    let socket = home.path().join("work.sock");
+    let why = "the sessions on skiff weren't judged again within 60 s, so who may reopen \
+               what can't be told yet; ask again";
+    let _asked = node_saying(&socket, serde_json::json!({ "Err": why }).to_string());
+    let ran = holds_add(home.path(), &socket, &["true", "--session", "s-1"]);
+    refused(&ran, why);
+    let stderr = String::from_utf8_lossy(&ran.stderr);
+    assert!(
+        !stderr.contains("once it has ended"),
+        "nothing need end for it: {stderr}"
+    );
+}
+
+// Round council-20261202T074252358-000003: an answer that arrived but
+// couldn't be read was taken as no node, and the hold started.
+#[test]
+fn a_hold_whose_answer_cant_be_read_is_refused() {
+    let home = tempfile::tempdir().expect("a home");
+    let socket = home.path().join("work.sock");
+    let _asked = node_saying(&socket, "not a reply".to_owned());
+    let ran = holds_add(home.path(), &socket, &["true", "--session", "s-1"]);
+    refused(&ran, "its answer can't be read");
+}
+
+// Round council-20261202T074252358-000003: any answer the node gave let
+// the hold start, though only `MayHold` says it may.
+#[test]
+fn a_hold_the_node_answers_otherwise_is_refused() {
+    let home = tempfile::tempdir().expect("a home");
+    let socket = home.path().join("work.sock");
+    let _asked = node_saying(&socket, serde_json::json!({ "Ok": "Present" }).to_string());
+    let ran = holds_add(home.path(), &socket, &["true", "--session", "s-1"]);
+    refused(&ran, "not whether it may");
+}
+
+// Round council-20261202T074252358-000003: a resume naming no session,
+// as `pi --continue`, started without a word, though it may reopen one
+// still live.
+#[test]
+fn a_hold_resuming_a_session_it_doesnt_name_starts_unjudged_and_says_so() {
+    let home = tempfile::tempdir().expect("a home");
+    let socket = home.path().join("work.sock");
+    let ran = holds_add(home.path(), &socket, &["true", "--continue"]);
+    started(&ran);
+    let stderr = String::from_utf8_lossy(&ran.stderr);
+    assert!(
+        stderr.contains("resumes a session it doesn't name, so this one starts unjudged"),
+        "it says so: {stderr}"
+    );
+}
+
 #[test]
 fn a_hold_of_a_session_the_node_refuses_starts_nothing_and_says_why() {
     let home = tempfile::tempdir().expect("a home");
@@ -88,6 +182,7 @@ fn a_hold_starts_unjudged_where_no_node_answers() {
     let home = tempfile::tempdir().expect("a home");
     let socket = home.path().join("work.sock");
     let ran = holds_add(home.path(), &socket, &["true", "--session", "s-1"]);
+    started(&ran);
     let stderr = String::from_utf8_lossy(&ran.stderr);
     assert!(
         stderr.contains("so this one starts unjudged"),
@@ -102,6 +197,7 @@ fn a_hold_starts_unjudged_where_the_node_is_too_old_to_judge_it() {
     let old = "not a request: unknown variant `MayHold`, expected one of `Machines`";
     let _asked = node_saying(&socket, serde_json::json!({ "Err": old }).to_string());
     let ran = holds_add(home.path(), &socket, &["true", "--session", "s-1"]);
+    started(&ran);
     let stderr = String::from_utf8_lossy(&ran.stderr);
     assert!(
         stderr.contains("the node can't judge a hold's sessions, so this one starts unjudged"),

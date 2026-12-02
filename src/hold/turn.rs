@@ -73,6 +73,15 @@ pub fn sessions_named(command: &[String]) -> Vec<String> {
     sessions
 }
 
+/// Whether `command` resumes a session without naming it, as pi's
+/// `--continue` or `--resume` does, whole or within a shell's script, so
+/// [`sessions_named`] finds nothing it could be judged by.
+#[must_use]
+pub fn resumes_unnamed(command: &[String]) -> bool {
+    let _ = command;
+    false
+}
+
 /// Each word [`sessions_named`] finds, as `command` writes it, never the
 /// id a log's path ends in: the words pi may take for the start of an
 /// id, which a path's tail never is.
@@ -348,6 +357,26 @@ mod tests {
                 words(sessions),
                 "{command:?}"
             );
+        }
+    }
+
+    // Round council-20261202T074252358-000003: a resume naming no session,
+    // as `pi --continue`, skipped the ask without a word.
+    #[test]
+    fn a_command_resuming_a_session_it_doesnt_name_is_found() {
+        let cases: [(&[&str], bool); 8] = [
+            (&["pi", "--continue"], true),
+            (&["pi", "-c", "--model", "m"], true),
+            (&["pi", "--resume"], true),
+            (&["/nix/store/x-pi/bin/pi", "-r"], true),
+            (&["sh", "-c", "exec pi --continue"], true),
+            // A shell's own `-c` takes its script, resuming nothing.
+            (&["bash", "-c", "exec pi --session s-1"], false),
+            (&["pi", "--session", "s-1"], false),
+            (&["pi"], false),
+        ];
+        for (command, unnamed) in cases {
+            assert_eq!(resumes_unnamed(&words(command)), unnamed, "{command:?}");
         }
     }
 
