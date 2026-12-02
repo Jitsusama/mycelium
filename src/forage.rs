@@ -1410,7 +1410,8 @@ pub fn chosen(records: Vec<Value>, named: Option<&str>) -> Vec<Value> {
 /// combining vowel signs too, which take no cell, so a joiner before one
 /// is kept uncounted; a mark never ends a run, so the emoji a run holds
 /// are capped all the same.
-pub(crate) fn one_line(text: &str) -> String {
+#[must_use]
+pub fn one_line(text: &str) -> String {
     let plain: Vec<char> = text
         .chars()
         .filter(|each| !turns_direction(*each))

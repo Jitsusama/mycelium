@@ -68,6 +68,10 @@ The rest of the tests sit beside the code they prove, in `src/`.
   thousand and the time within five, against a target of 1.2; and the
   node's lock held within 5 ms to take the 50,000 messages it keeps
   for the fold
+- `sent.rs`: what `mycelium send` prints to a node of its own: a
+  sentence naming the message the node kept, and the node's answer as
+  one JSON line under `-o json`; a refusal fails with one line of why
+  on stderr, and under `-o json` prints the node's answer too
 - `shared.rs`: a quest shared and waited for, printing one JSON line
   however the wait ends and failing unless the machine holds it
 - `receptors.rs`: what `mycelium receptors say` leaves on disk, its

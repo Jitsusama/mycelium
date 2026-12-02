@@ -22,6 +22,7 @@ use mycelium::carry::settle::Settles;
 use mycelium::carry::through::Through;
 use mycelium::client::Client;
 use mycelium::flow::Flows;
+use mycelium::forage::one_line;
 use mycelium::group::{Group, Pattern};
 use mycelium::hold::environment::ServiceManager;
 use mycelium::hold::journal::SystemJournal;
@@ -832,6 +833,10 @@ struct Sending {
     /// It stays in its realm, since a crossing strips it.
     #[arg(long, requires = "re", conflicts_with = "to_realm")]
     proposes: bool,
+    /// A sentence saying what went where, or under `-o json` the node's
+    /// answer as one JSON line, for a program.
+    #[command(flatten)]
+    output: Output,
 }
 
 impl Sending {
@@ -2428,8 +2433,9 @@ fn run(realm: Option<String>, socket: Option<PathBuf>, action: Action) -> io::Re
             print_reply(&socket, &Request::Messages { groups, limit })
         }
         Action::Send(sending) => {
+            let json = sending.output.json();
             let (draft, text) = sending.drafted();
-            send(&socket, draft, text)
+            send(&socket, draft, text, json)
         }
         Action::Flows => print_reply(&socket, &Request::Flows),
         Action::Attach(asked) => return attach_asked(&realm, &socket, asked),
@@ -2457,8 +2463,13 @@ fn run(realm: Option<String>, socket: Option<PathBuf>, action: Action) -> io::Re
 }
 
 /// Sends `draft` through the node at `socket`, saying what `text`, or
-/// standard input where it is `-`, says (`said_text`).
-fn send(socket: &Path, mut draft: Draft, text: String) -> io::Result<()> {
+/// standard input where it is `-`, says (`said_text`), and prints what
+/// went where as a sentence, or the node's answer as a JSON line where
+/// `json` asks. A refusal fails, said as the node says it; under `json`
+/// it is printed first as the answer it is, as it always was, so a
+/// program reading that line reads it as before, and its exit says the
+/// send failed as a person's does.
+fn send(socket: &Path, mut draft: Draft, text: String, json: bool) -> io::Result<()> {
     draft.text = said_text(text, io::stdin().lock())?;
     let proposes = draft.proposes;
     // A flow may refuse it, so the node's answer is read whole.
@@ -2466,9 +2477,66 @@ fn send(socket: &Path, mut draft: Draft, text: String) -> io::Result<()> {
     let kept = kept_as_asked(proposes, &answer);
     // A lost proposal fails though its reader has gone, since the
     // message went all the same.
-    let printed = print_line(&answer);
-    kept?;
-    printed
+    let said = sent_said(&answer);
+    if json {
+        // The line goes first, but a refusal fails whether it was read
+        // or not, since a reader gone reads as a want met.
+        let printed = print_line(&answer);
+        kept?;
+        said?;
+        printed
+    } else {
+        let printed = said.and_then(|said| writeln!(io::stdout().lock(), "{said}"));
+        kept?;
+        printed
+    }
+}
+
+/// What a send's `answer` says to a person: which message went to which
+/// groups, and what it answers or proposes to answer, in one sentence.
+/// What a node wrote is drawn on one line with no control in it, since
+/// a node of another realm may write it, and nothing escapes it as JSON
+/// once it is a sentence.
+///
+/// # Errors
+///
+/// When the node refused it, saying why as the node does, or answered
+/// something other than a message sent.
+fn sent_said(answer: &Answer) -> io::Result<String> {
+    let sent = match answer {
+        Answer::Ok(Response::Sent(sent)) => sent,
+        Answer::Ok(other) => {
+            return Err(io::Error::other(format!(
+                "the node answered {}",
+                one_line(&format!("{other:?}"))
+            )));
+        }
+        Answer::Err(why) | Answer::Refused(mycelium::flow::Refusal { why, .. }) => {
+            return Err(io::Error::other(one_line(why)));
+        }
+    };
+    let groups = sent
+        .groups
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let id = one_line(&sent.id);
+    let proposed = sent.rest.get("proposes") == Some(&serde_json::Value::Bool(true));
+    // Only a message waiting here to cross says its realm; one a flow
+    // handed across already is the other realm's, sent as any other.
+    let waiting = sent.for_realm.as_ref().map_or_else(String::new, |realm| {
+        let realm = one_line(realm);
+        format!("; it waits here until the {realm} realm's node takes it")
+    });
+    Ok(match sent.re.as_deref().map(one_line) {
+        Some(re) if proposed => format!(
+            "Proposed {id} to {groups} as an answer to {re}; the ask stays open until the \
+             person confirms it."
+        ),
+        Some(re) => format!("Sent {id} to {groups}, answering {re}{waiting}."),
+        None => format!("Sent {id} to {groups}{waiting}."),
+    })
 }
 
 /// That a send asked to propose was kept as a proposal. A node older than
@@ -4835,7 +4903,7 @@ mod tests {
         Action, Command, Exit, Failure, Group, HELP_WIDTH, SAID_MOST, SwarmAsked, Tree, asked_of,
         asked_wrongly_by, demand_given, held_through, in_place, is_asked_wrongly, journal_marked,
         kept_as_asked, kit, mistake, need, orchestrates, processes_here, reader_left, said_text,
-        swarm_asked, tree, width, within, write_line,
+        sent_said, swarm_asked, tree, width, within, write_line,
     };
 
     #[test]
@@ -5131,6 +5199,61 @@ mod tests {
         assert!(
             refused.is_ok(),
             "a refusal is said as the node says it: {refused:?}"
+        );
+    }
+
+    // A message waiting to cross says which realm's node takes it, and
+    // what another realm's node wrote reaches the terminal on one line
+    // with no control in it, as JSON escaping kept it before.
+    #[test]
+    fn a_send_says_its_crossing_and_draws_a_nodes_words_safe() {
+        use mycelium::wire::{Answer, Response};
+        let crossing = Answer::Ok(Response::Sent(Box::new(mycelium::record::Message {
+            id: "1793046604647-HARBOR-7-2".to_owned(),
+            at: "2026-11-30T19:00:00Z".to_owned(),
+            from: "HARBOR".to_owned(),
+            groups: vec![Group::new("peer.kelp01").expect("a valid group")],
+            intent: None,
+            text: "yes".to_owned(),
+            re: Some("1793046604647-KE\u{1b}[2JSTRL-7-1".to_owned()),
+            supersedes: None,
+            from_realm: None,
+            for_realm: Some("lent".to_owned()),
+            ends_hold: false,
+            pid: None,
+            hosted: false,
+            invite: None,
+            rest: serde_json::Map::new(),
+        })));
+        let said = sent_said(&crossing).expect("a sentence");
+        assert!(
+            said.starts_with("Sent 1793046604647-HARBOR-7-2 to peer.kelp01, answering ")
+                && said.ends_with("; it waits here until the lent realm's node takes it."),
+            "a crossing says where it waits: {said:?}"
+        );
+        let refusal = mycelium::flow::Refusal::new(
+            mycelium::flow::Code::NoFlow,
+            "far\u{1b}]0;owned\u{7} away\nmycelium: forged",
+        );
+        let odd = Answer::Ok(Response::Messages(Vec::new()));
+        let told = [
+            Ok(said),
+            sent_said(&Answer::Err("no\u{1b}[2J\r\nreally".to_owned())).map_err(|e| e.to_string()),
+            sent_said(&Answer::Refused(refusal)).map_err(|e| e.to_string()),
+            sent_said(&odd).map_err(|e| e.to_string()),
+        ];
+        for each in &told {
+            let text = each.as_ref().map_or_else(String::as_str, String::as_str);
+            assert!(
+                !text.is_empty() && !text.chars().any(char::is_control),
+                "one line with no control in it: {told:?}"
+            );
+        }
+        assert!(
+            told[3]
+                .as_ref()
+                .is_err_and(|why| why.starts_with("the node answered ")),
+            "an answer that isn't a message sent fails saying what it was: {told:?}"
         );
     }
 
