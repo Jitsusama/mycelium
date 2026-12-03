@@ -349,6 +349,12 @@ pub const STARTED_BY_AS: &str = "startedByAs";
 /// (`hold::wake`), which the presence names as `wake`: its holder still
 /// keeps the session's window, which the launcher keeps the place of
 /// before it moves the session.
+///
+/// A session whose process its holder doesn't start itself, as a fenced
+/// pi on a cloud room runs under sudo and in a pid namespace of its own,
+/// never wears its holder's pid for its program, and says no wake while
+/// it runs. It is known by the hold its environment names
+/// (`MYCELIUM_HELD`), which its presence says as [`HELD`].
 pub fn held_by<'a>(presence: &Presence, held: &'a [Held]) -> Option<&'a Held> {
     if presence.elsewhere.is_some() || presence.body.get("hosted").is_some_and(Value::is_object) {
         return None;
@@ -364,10 +370,16 @@ pub fn held_by<'a>(presence: &Presence, held: &'a [Held]) -> Option<&'a Held> {
         .and_then(Value::as_str)
         .and_then(|wake| Path::new(wake).file_stem())
         .and_then(OsStr::to_str);
+    let named = presence.body.get(HELD).and_then(Value::as_str);
     held.iter()
         .find(|one| one.pid != 0 && pid == Some(u64::from(one.pid)))
         .or_else(|| held.iter().find(|one| woken_by == Some(one.id.as_str())))
+        .or_else(|| held.iter().find(|one| named == Some(one.id.as_str())))
 }
+
+/// The field of a presence that names the hold its session's environment
+/// says it is held as, whatever process its holder runs.
+pub const HELD: &str = "held";
 
 /// What is held here that joins this machine's hosted session to a window:
 /// the holder whose command names the session after `--session`, by its
@@ -1331,6 +1343,25 @@ mod tests {
             held_by(&presence(0, None), &here),
             None,
             "a parked holder's pid of 0 holds no session that names none"
+        );
+        let fenced = Presence {
+            body: json!({"session": "01a1", "owner": {"pid": 2}, "held": "0d1e2f3a"}).into(),
+            ..presence(2, None)
+        };
+        let here = [held("5b992038", 4242), held("0d1e2f3a", 152_915)];
+        assert_eq!(
+            held_by(&fenced, &here).map(|one| one.id.as_str()),
+            Some("0d1e2f3a"),
+            "a fenced session in a pid namespace of its own is held by the hold it names"
+        );
+        let gone = Presence {
+            body: json!({"session": "01a1", "owner": {"pid": 2}, "held": "7a7a7a7a"}).into(),
+            ..presence(2, None)
+        };
+        assert_eq!(
+            held_by(&gone, &here),
+            None,
+            "a hold named but not held here holds nothing"
         );
     }
 

@@ -5877,7 +5877,9 @@ cells', and a reader gathers them as `mycelium forage` does.
 The node works out `started_by` and `started_by_from` itself and never
 takes either from a presence's `lineage`. It finds a session's start in
 its book by the holder the session is held by, which it matches by the
-pid or wake file the session's own presence names, or, for a hosted
+pid, wake file or `held` hold id the session's own presence names, the
+last for a fenced pi its holder runs under sudo and in a pid namespace
+of its own, or, for a hosted
 session, by a holder whose command names its session or conversation
 after `--session`, so `book` says the node started a session holding
 that holder, not that the session is the one it started. `book` is
