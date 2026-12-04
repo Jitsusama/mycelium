@@ -14,7 +14,7 @@ const HOLDS_WITHIN: Duration = Duration::from_secs(10);
 /// that ends as it starts is said ended rather than started: a room's bar
 /// refusing it, or its holder unable to enter its folder, ends it well
 /// within this, and pi, once running, never does.
-const ENDS_AT_ONCE: Duration = Duration::from_secs(3);
+pub(crate) const ENDS_AT_ONCE: Duration = Duration::from_secs(3);
 
 /// The variable a held program is told its worker socket in
 /// ([`Starter::worker_socket`]), which pi speaks on the mesh through.

@@ -463,6 +463,31 @@ pub fn name_next(dir: &Path, id: &str, command: &[String]) -> io::Result<bool> {
     Ok(one.parked)
 }
 
+/// Whether the program held as `id` in `dir` is parked now, or on its
+/// way to be: its holder's record says so, or the program has said it
+/// quits to park ([`parked`]), which its holder keeps it to however that
+/// quit ends, and no wake is said beside it ([`wake`]), as one
+/// starting again by itself says: its holder starts it again for any
+/// wake there. The wake is looked for first, the holder taking the
+/// program's word before it takes the wake, so a look that falls
+/// between the two doesn't read one starting again as parked. One
+/// whose record isn't there or
+/// doesn't read, and that said nothing, isn't known to be, nor is one
+/// whose holder has taken its word and not yet written its record,
+/// which is a few file writes long. A record says parked of a program
+/// waiting for its turn too ([`turn`]), which starts by itself, so this
+/// is asked only of one that resumes no session, and of one whose pi
+/// host is away, which tries again by itself.
+#[must_use]
+pub fn is_parked(dir: &Path, id: &str) -> bool {
+    let there = |file: PathBuf| file.symlink_metadata().is_ok();
+    let recorded = fs::read(dir.join(format!("{id}.json")))
+        .ok()
+        .and_then(|record| serde_json::from_slice::<Held>(&record).ok())
+        .is_some_and(|one| one.parked);
+    recorded || (!there(wake(dir, id)) && there(parked(dir, id)))
+}
+
 /// Every session held in `dir` whose holder still runs, oldest first.
 #[must_use]
 pub fn held(dir: &Path) -> Vec<Held> {

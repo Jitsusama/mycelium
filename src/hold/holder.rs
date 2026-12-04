@@ -3339,8 +3339,16 @@ mod tests {
             !super::super::parked(&dir, &held.id).exists(),
             "its word is taken, so a later run's end is judged on its own"
         );
+        assert!(
+            super::super::is_parked(&dir, &held.id),
+            "its record says so to a start that asks"
+        );
         window.types("x").await;
         let again = listed_parked(&dir, &mut changes, false).await;
+        assert!(
+            !super::super::is_parked(&dir, &held.id),
+            "and no longer once it runs again"
+        );
         assert!(
             again.pid != 0 && again.pid != held.pid,
             "a key starts it again as a new process"

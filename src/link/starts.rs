@@ -737,13 +737,14 @@ mod tests {
                     held: "h-1".to_owned(),
                     folder: PathBuf::new(),
                     attach: Vec::new(),
-                    parked: false,
+                    parked: true,
                 })));
             });
+            // What it said of its program is passed on as it said it.
             answered.push(
                 reply
                     .expect("kestrel answered")
-                    .map(|said| matches!(said, Response::Started(_))),
+                    .map(|said| matches!(said, Response::Started(started) if started.parked)),
             );
         }
         assert_eq!(

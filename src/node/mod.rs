@@ -10587,7 +10587,11 @@ impl<S: Store> Shared<S> {
             biased;
             present = self.present_within(&of_it, patience) => {
                 if present.is_some() {
-                    return Ok(Response::Started(started));
+                    // A session present runs, whatever its start saw.
+                    return Ok(Response::Started(Started {
+                        parked: false,
+                        ..started
+                    }));
                 }
                 false
             }
@@ -12980,8 +12984,16 @@ impl<S: Store> Shared<S> {
             .is_some_and(|vouched| vouched.sprouted_from.is_some());
         // Through the login shell, each start of it: the holder has only
         // the node's environment, where a woken `pi` wouldn't be found.
-        let held = tokio::task::spawn_blocking(move || {
-            starter.start(&realm, &begins, (&within, &command), true, exactly)
+        // A program that quit to park while the start watched it is
+        // held, and parked: its asker is told, or it reads as at work.
+        // One resuming a session is recorded parked while it waits for
+        // its turn, and starts by itself, so nothing is said of it.
+        let held_in = self.held.clone();
+        let (held, parked) = tokio::task::spawn_blocking(move || {
+            let held = starter.start(&realm, &begins, (&within, &command), true, exactly)?;
+            let parked =
+                hold::turn::resumed(&command).is_none() && hold::is_parked(&held_in, &held);
+            Ok::<_, io::Error>((held, parked))
         })
         .await
         .map_err(|error| format!("its start stopped: {error}"))?
@@ -12996,12 +13008,15 @@ impl<S: Store> Shared<S> {
                  as a strict hold does: {error}"
             );
         }
+        if parked {
+            said!("{held} was parked once its start had watched it");
+        }
         Ok(Response::Started(Started {
             folder,
             attach: start::attach_here(&self.realm, &held),
             machine,
             held,
-            parked: false,
+            parked,
         }))
     }
 
@@ -33024,7 +33039,7 @@ exec sleep LASTS >/dev/null 2>&1
         crate::stand_in::program(
             &holder,
             &script
-                .replace("LASTS", "6")
+                .replace("LASTS", &(start::ENDS_AT_ONCE.as_secs() * 2).to_string())
                 .replace("HOLDER", &std::process::id().to_string())
                 .replace("HELD", &held.display().to_string()),
         );

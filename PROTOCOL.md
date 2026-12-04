@@ -2206,7 +2206,7 @@ reads one reply, `{"Ok": ...}` or `{"Err": "why"}`.
 | `"Offers"` | `{"Offers": {"offers", "unanswered"}}`, asked of each provider now |
 | `{"Place": work}` | `{"Placement": placement}`, where the work goes |
 | `{"PlaceToStart": work}` | `{"Placement": placement}`, as `"Place"` for a start, counted here as one |
-| `{"Start": {"work", "folder", "strict", "command", "may_cost", "once", "title", "owner"}}` | `{"Started": {"machine", "held", "folder", "attach"}}` |
+| `{"Start": {"work", "folder", "strict", "command", "may_cost", "once", "title", "owner"}}` | `{"Started": {"machine", "held", "folder", "attach", "parked"}}`, `parked` only where its program was seen parked |
 | `{"Takes": {"starts", "ordered"}}` | `{"Placement": placement}`, the last start's, placed as `"Start"` would, or a refusal; starts nothing |
 | `{"Sprout": {"words", "folder", "from", "on", "cwd", "needs"}}` | `{"Started": {"machine", "held", "folder", "attach"}}`, as for `"Start"`, or `{"Refused": {"code", "why"}}` |
 | `{"Places": {}}` | `{"Places": [{"folder", "name", "kind", "out", "checkOut"}]}`, where work can begin, as the asker sees the disk |
@@ -3168,7 +3168,27 @@ given no worker account, or its own, judges no folder. An agent's
 `"Run"` there is held to the same.
 The answer is the `machine`, the `held`
 id, the `folder` it began in, and `attach`, the words that join it from
-a terminal on the asking machine, to be run as given. A start that
+a terminal on the asking machine, to be run as given. A start watches
+its hold for three seconds from when its holder says it holds. Where
+the hold's record says its program is parked once those are over, or
+its program has said it quits to park and hasn't ended yet, the answer
+says `"parked": true` too, and the node's log says so: its program
+quit to park, or quit unasked too often, and nothing runs in it until
+it is woken, or its pi host is away, and it tries again by itself.
+One that quit to start again by itself, a wake said beside its word,
+isn't parked: its holder starts it again for any wake there. It is
+said as its record is read that once, so one read
+as its holder takes the program's word and writes its record, a few
+file writes long, says nothing. A start that resumes a session never
+says it, whether it waits or its turn has come, since its
+record says parked while it waits for its turn (see A Held Session),
+and it starts by itself. An answer without `parked` doesn't say that
+the program runs: one that parks after the watch, or whose answer came
+through a node from before this was said, which passes it on without,
+is read from `mycelium holds`. A start answered again under its `once`
+says it as it was first answered, whatever its hold says by then, and
+a sprout's answer never says it, a session of it being present by
+then. A start that
 isn't placed, or doesn't start, is an error saying why, such as
 `nowhere: skiff isn't kestrel`. An agent's start is held to its own
 ground as its run is (`"Run"`): every machine looser than this one,
