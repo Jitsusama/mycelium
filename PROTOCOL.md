@@ -1041,7 +1041,13 @@ hearing the other end is said at the next look:
 - `{"Holds": {"quest", "files"}}`: each changed file's state.
 - `{"Want": {"quest", "file", "at"}}`: a file whose state is newer
   there, from offset `at`. An end older than `at` names none and is
-  sent the file whole.
+  sent the file whole. Eight of a quest's files are asked at once, and
+  the rest in their turn as those come. One left unanswered gives its
+  turn to the next once two minutes pass in which the other end
+  answers no ask of this end's, with a file or a piece of one, so an
+  end that answers slowly keeps its turns and one that says nothing
+  back holds none. One given up is still waited on, taken if it comes
+  late, and asked again as the other end next says it holds it.
 - `{"Piece": {"quest", "file", "state", "at", "len", "body", "mode"}}`:
   for a file over 64 KiB, the 64 KiB of it at `at`, of `len` in all
   (1 MiB from an end built before pieces shrank). The receiving end
