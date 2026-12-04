@@ -356,7 +356,7 @@ mod tests {
             &Processes::Folder(procs),
             &home,
             "osprey",
-            None,
+            (None, &[]),
         );
 
         assert_eq!(refused, Err(not_here(&persons)));
@@ -378,7 +378,7 @@ mod tests {
             &Processes::Folder(procs),
             &home,
             "osprey",
-            None,
+            (None, &[]),
         )
         .expect("it starts")
         .0
@@ -410,7 +410,7 @@ mod tests {
             &Processes::Folder(procs),
             &home,
             "osprey",
-            None,
+            (None, &[]),
         )
         .expect("it starts")
         .0
@@ -453,7 +453,7 @@ mod tests {
                 &Processes::Folder(procs.to_owned()),
                 &home,
                 "osprey",
-                Some(&declared),
+                (Some(&declared), &[]),
             )
             .expect("it starts")
         };
@@ -546,7 +546,7 @@ mod tests {
                 &processes,
                 &home,
                 "osprey",
-                None,
+                (None, &[]),
             )
         };
 

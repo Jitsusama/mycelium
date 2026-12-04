@@ -1125,13 +1125,13 @@ fn sprouted(
     processes: &Processes,
     home: &Path,
     here: &str,
-    declared: Option<&crate::declared::Declared>,
+    ruled: Ruled<'_>,
 ) -> Result<(sprout::Sprouted, Option<String>), Answer> {
     #[cfg(target_os = "linux")]
     let unseen = match (connected, processes.kernel()) {
         (Some((pid, ticks)), Processes::Folder(procs)) => {
             match viewed::Viewed::of(procs, pid, ticks) {
-                Ok(view) => return judged_on(asked, view.cwd(), (home, here), &view, declared),
+                Ok(view) => return judged_on(asked, view.cwd(), (home, here), &view, ruled),
                 Err(why) => why,
             }
         }
@@ -1145,7 +1145,7 @@ fn sprouted(
     match by {
         By::Person => {
             let cwd = asked.cwd.as_deref().unwrap_or(home);
-            judged_on(asked, cwd, (home, here), &sprout::ThisDisk, declared)
+            judged_on(asked, cwd, (home, here), &sprout::ThisDisk, ruled)
         }
         By::Agent(_) => Err(Answer::Err(format!(
             "an agent's sprout is judged on the disk as it sees it, and {unseen}; \
@@ -1153,6 +1153,11 @@ fn sprouted(
         ))),
     }
 }
+
+/// What a sprout is ruled by: what this machine declares, where it
+/// declares anything, and the realm's other machines as this node knows
+/// them.
+type Ruled<'a> = (Option<&'a crate::declared::Declared>, &'a [facts::Machine]);
 
 /// The start `asked` makes on `here`, from `cwd`, judged on `disk`, then
 /// as `declared` says work like it should go, on that same disk, by the
@@ -1163,11 +1168,12 @@ fn judged_on(
     cwd: &Path,
     (home, here): (&Path, &str),
     disk: &impl sprout::Disk,
-    declared: Option<&crate::declared::Declared>,
+    (declared, realm): Ruled<'_>,
 ) -> Result<(sprout::Sprouted, Option<String>), Answer> {
     let mut judged = sprout::starting(asked, cwd, home, here, disk).map_err(Answer::Refused)?;
     let moved = declared.and_then(|declared| {
-        sprout::as_declared(&mut judged, asked, home, declared.sprouts_ruled_by(), disk)
+        let rules = declared.sprouts_ruled_by();
+        sprout::as_declared(&mut judged, asked, home, rules, realm, disk)
     });
     Ok((judged, moved))
 }
@@ -10339,6 +10345,7 @@ impl<S: Store> Shared<S> {
         };
         let here = self.machine.clone();
         let declared_at = self.declared.clone();
+        let realm = self.others();
         let (client, started, processes) =
             (self.client, self.client_started, self.processes.clone());
         // What's declared is read, and its folders resolved, beside the
@@ -10355,7 +10362,7 @@ impl<S: Store> Shared<S> {
                 &processes,
                 &home,
                 &here,
-                declared.as_ref(),
+                (declared.as_ref(), &realm),
             )
         })
         .await;
@@ -41123,7 +41130,7 @@ esac
             &Processes::Listed,
             place.path(),
             "osprey",
-            None,
+            (None, &[]),
         );
 
         assert_eq!(
@@ -41150,7 +41157,7 @@ esac
             &Processes::Listed,
             &home,
             "osprey",
-            None,
+            (None, &[]),
         )
         .expect("it starts")
         .0
@@ -41183,7 +41190,7 @@ esac
             &Processes::Listed,
             &home,
             "osprey",
-            Some(&declared),
+            (Some(&declared), &[]),
         )
         .expect("it starts");
 
@@ -41228,7 +41235,7 @@ esac
             &Processes::Listed,
             &home,
             "osprey",
-            Some(&declared),
+            (Some(&declared), &[]),
         )
         .expect("it starts");
 
@@ -41272,7 +41279,7 @@ esac
             &rows,
             (&home, "osprey"),
             &seen,
-            Some(&declared),
+            (Some(&declared), &[]),
         )
         .expect("it starts");
 

@@ -4502,7 +4502,10 @@ fn sprout(socket: &Path, asked: Sprouting) -> io::Result<()> {
 /// as a folder the machine lacked; and where within the tree it works in
 /// that move tells its session to work
 /// ([`mycelium::sprout::Sprouted::cut`]), beside the folder it moves it
-/// to.
+/// to. The node judges a rule with the realm's machines, which the
+/// command doesn't know, so it names each folder the node may begin it
+/// in: one a rule might move work named on another machine to is named
+/// whether or not the node, knowing that machine, moves it there.
 fn judged_folders(
     judged: &mycelium::sprout::Sprouted,
     asked: &Sprout,
@@ -4510,7 +4513,7 @@ fn judged_folders(
 ) -> (Vec<PathBuf>, Option<(PathBuf, PathBuf)>) {
     let mut ruled = judged.clone();
     if let Some(declared) = mycelium::declared::read(&place::declared()) {
-        let _ = mycelium::sprout::as_declared(
+        let _ = mycelium::sprout::as_may_be_declared(
             &mut ruled,
             asked,
             home,

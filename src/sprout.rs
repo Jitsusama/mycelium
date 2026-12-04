@@ -16,6 +16,7 @@ use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 
 use crate::declared::{NeedsIn, PrefersIn};
+use crate::facts::Machine;
 use crate::flow::{Code, Refusal};
 use crate::placement::{Need, Work};
 use crate::places::{self, Kind, Place, Unfound};
@@ -927,7 +928,33 @@ pub fn as_declared(
     sprouted: &mut Sprouted,
     asked: &Sprout,
     home: &Path,
+    rules: (&[NeedsIn], &[PrefersIn]),
+    realm: &[Machine],
+    disk: &impl Disk,
+) -> Option<String> {
+    declared_within(sprouted, asked, home, rules, Some(realm), disk)
+}
+
+/// `sprouted` as [`as_declared`] leaves it, judged by one that doesn't
+/// know the realm's machines, as the command asking a node is.
+#[must_use]
+pub fn as_may_be_declared(
+    sprouted: &mut Sprouted,
+    asked: &Sprout,
+    home: &Path,
+    rules: (&[NeedsIn], &[PrefersIn]),
+    disk: &impl Disk,
+) -> Option<String> {
+    declared_within(sprouted, asked, home, rules, None, disk)
+}
+
+/// [`as_declared`], within `realm` where it's known.
+fn declared_within(
+    sprouted: &mut Sprouted,
+    asked: &Sprout,
+    home: &Path,
     (needs, prefers): (&[NeedsIn], &[PrefersIn]),
+    realm: Option<&[Machine]>,
     disk: &impl Disk,
 ) -> Option<String> {
     let asking = Rather {
@@ -935,6 +962,7 @@ pub fn as_declared(
         named_folder: asked.folder.is_some(),
         kept_here: sprouted.kept_here,
         here: &sprouted.here,
+        realm,
     };
     let start = &mut sprouted.start;
     let placed = start.work.needs.is_empty();
@@ -982,6 +1010,9 @@ pub struct Rather<'a> {
     /// The machine it was asked on ([`Sprouted::here`]): work naming it
     /// is asked in its folders, and stays in the one it was asked in.
     pub here: &'a str,
+    /// The realm's machines, as the node judging it knows them; none
+    /// where whoever judges doesn't know them.
+    pub realm: Option<&'a [Machine]>,
 }
 
 /// `start` no longer kept on this machine, where it was kept here only by
@@ -1990,6 +2021,7 @@ pub(crate) mod tests {
                 named_folder: named,
                 kept_here: false,
                 here: "skiff",
+                realm: Some(&[]),
             },
             Path::new("/home/kestrel"),
             rules,
@@ -2135,6 +2167,7 @@ pub(crate) mod tests {
             &asked,
             Path::new("/home/kestrel"),
             (&[], &shared()),
+            &[],
             &holding_the_trunk(),
         );
         assert_eq!(sprouted.cut, Some(PathBuf::new()), "its checkout's top");
@@ -2311,6 +2344,7 @@ pub(crate) mod tests {
                 named_folder: false,
                 kept_here: false,
                 here: "",
+                realm: Some(&[]),
             },
             Path::new("/home/kestrel"),
             &shared(),
@@ -2353,7 +2387,7 @@ pub(crate) mod tests {
         let disk = holding_trees();
         let judged = |asked: Sprout| {
             let mut sprouted = starting(&asked, home, home, "osprey", &disk).expect("it starts");
-            let said = as_declared(&mut sprouted, &asked, home, (&[], &shared()), &disk);
+            let said = as_declared(&mut sprouted, &asked, home, (&[], &shared()), &[], &disk);
             (sprouted.start, said)
         };
         let on = |machine| {
@@ -2508,6 +2542,7 @@ pub(crate) mod tests {
             &asked,
             home,
             (&[], &shared()),
+            &[],
             &holding_trees(),
         );
         assert_eq!(said, None, "nothing moved it, so nothing is said");
@@ -2542,6 +2577,7 @@ pub(crate) mod tests {
             &asked,
             home,
             (&needs, &shared()),
+            &[],
             &holding_trees(),
         );
         assert!(said.is_some(), "its words move it");
@@ -2688,7 +2724,7 @@ pub(crate) mod tests {
         assert!(judged().kept_here, "kept here by its tree alone");
         let needs = needing("src", &Need::Reach("inner".to_owned()));
         let mut sprouted = judged();
-        let said = as_declared(&mut sprouted, &asked, home, (&needs, &rules), &disk);
+        let said = as_declared(&mut sprouted, &asked, home, (&needs, &rules), &[], &disk);
         assert!(
             sprouted.start.work.needs.is_empty(),
             "set free, where neither folder declares a need, so it may still fall back here"
@@ -2706,7 +2742,7 @@ pub(crate) mod tests {
         }];
         let mut sprouted = judged();
         assert_eq!(
-            as_declared(&mut sprouted, &asked, home, (&needs, &kept), &disk),
+            as_declared(&mut sprouted, &asked, home, (&needs, &kept), &[], &disk),
             None
         );
         assert_eq!(
@@ -2730,7 +2766,7 @@ pub(crate) mod tests {
             "asked here by name, it isn't kept by its tree"
         );
         assert_eq!(
-            as_declared(&mut sprouted, &on, home, (&needs, &rules), &disk),
+            as_declared(&mut sprouted, &on, home, (&needs, &rules), &[], &disk),
             None
         );
         assert_eq!(
@@ -2780,7 +2816,7 @@ pub(crate) mod tests {
         ] {
             let mut sprouted = judged();
             assert_eq!(
-                as_declared(&mut sprouted, &asked, home, (&needs, rules), &disk),
+                as_declared(&mut sprouted, &asked, home, (&needs, rules), &[], &disk),
                 None,
                 "{why}"
             );
@@ -3109,7 +3145,7 @@ pub(crate) mod tests {
         // As each machine said its room, so both are heard and nothing is
         // left to a draw.
         let now = "2026-10-29T06:00:00Z".parse().expect("a time");
-        let placed = |machines: &[crate::facts::Machine]| {
+        let placed = |machines: &[Machine]| {
             decide_as(
                 &start.work,
                 machines,
@@ -3566,7 +3602,7 @@ pub(crate) mod tests {
             (Some("QEST-20261116-42P0R4"), None),
             ID,
         );
-        let moved = as_declared(&mut sprouted, &asked, home, (&[], &rules), &disk);
+        let moved = as_declared(&mut sprouted, &asked, home, (&[], &rules), &[], &disk);
         assert!(moved.is_some(), "the move is said");
         assert_eq!(
             sprouted.start.folder,
