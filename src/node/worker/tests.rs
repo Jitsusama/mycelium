@@ -355,6 +355,51 @@ async fn a_worker_is_present_and_speaks_within_its_reach_through_the_node() {
     node.await.expect("the node's task").expect("the node ends");
 }
 
+// A watch judged by the presence its session held as it began, so a
+// group the session joined after was never heard on it.
+#[tokio::test]
+async fn a_watch_hears_a_group_its_session_joined_since_it_began() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let socket = dir.path().join("mycelium").join("work.sock");
+    let store = Memory::default();
+    let worker = dir.path().join("worker").join("socket");
+    let (stop, node) = alone_with(&store, &socket, worker_beside(dir.path(), own_uid()));
+    let held = store.clone();
+    tokio::task::spawn_blocking(move || {
+        let mut present = Client::connect(&worker);
+        let mut said = presence("01b2", "7WRKR1");
+        let asked = present.ask(&json!({"Presence": {"presence": said}}));
+        assert_eq!(asked, json!({"Ok": "Present"}));
+        let mut watch = Client::connect(&worker).patient(Duration::from_secs(10));
+        let watching = watch.ask(&json!({"Watch": {"session": "01b2"}}));
+        assert_eq!(watching, json!({"Ok": "Watching"}));
+        assert_eq!(watch.next(), json!({"MessagesChanged": {"messages": []}}));
+
+        said["groups"] = json!(["#orchestration/wcjqsg"]);
+        let asked = present.ask(&json!({"Presence": {"presence": said}}));
+        assert_eq!(asked, json!({"Ok": "Present"}));
+        let now = jiff::Timestamp::now();
+        let id = format!("{}-P9R1KI-1-a", now.as_millisecond());
+        held.send_here(
+            &id,
+            json!({
+                "v": 1, "id": id, "at": now.to_string(), "from": "P9R1KI",
+                "to": ["#orchestration/wcjqsg"], "intent": "pivot", "text": "turn",
+            }),
+        );
+        let heard = watch.next();
+        assert_eq!(
+            heard["Message"]["message"]["id"],
+            json!(id),
+            "its orchestrator's pivot isn't heard: {heard}"
+        );
+    })
+    .await
+    .expect("the worker's run");
+    let _ = stop.send(());
+    node.await.expect("the node's task").expect("the node ends");
+}
+
 #[tokio::test]
 async fn the_worker_socket_answers_its_own_account_and_asks_alone() {
     let dir = tempfile::tempdir().expect("a temporary folder");
@@ -488,7 +533,6 @@ fn a_watch_hears_the_groups_its_presence_lists() {
         "#quest/wcjqsg/kp0l6a",
         "#Repo/Mycelium",
         "#peer/p9r1ki",
-        "#machine",
         "@4UHC5Q",
         7,
     ]);
@@ -512,6 +556,11 @@ fn a_watch_hears_the_groups_its_presence_lists() {
         "#quest/wcjqsg",
         "#quest/kp0l6a",
         "#repo/mycelium",
+        // The group above one it lists, as the mesh judges who hears.
+        "#repo",
+        // Its own machine's, which every session there hears, listed
+        // or not: a hold before a restart is said there.
+        "#machine",
         "@7WRKR1",
     ] {
         assert!(watch.reaches(&to(heard)), "{heard} isn't heard");
@@ -520,8 +569,6 @@ fn a_watch_hears_the_groups_its_presence_lists() {
         "#orchestration/other",
         "#quest/wcjqsg/other",
         "#repo/core",
-        "#repo",
-        "#machine",
         "@P9R1KI",
         "@4UHC5Q",
     ] {
