@@ -2747,12 +2747,24 @@ takes, so `prefers_in` moves none there. A preference never narrows
 where work may go: where
 no machine it would rather takes it, it goes where placement
 chooses, or waits or is refused as it would have been anyway. A
-sprout naming the judging machine is started as asked. One naming
-another, by `--on` or `--need machine=`, has no more of this
-machine's folders than one placed, so its rule moves it as it would a
-placed one, and it stays on the machine it names; one asking needs of
-its own gains them too. A rule not in the shape this build reads is left
-out, as with `needs_in`.
+sprout naming the judging machine is started as asked. One that must
+go to another, by `--on`, `--need machine=` or a need `needs_in`
+declares, has no more of this machine's folders than one placed, so
+its rule moves it as it would a placed one, and it stays on that
+machine; but only where that machine is one the rule would rather,
+named by one of `prefers` or meeting one by what it declares to the
+realm, since the rule's folder is promised of no other. On any other
+machine, or one the judging node knows nothing of that the rule
+doesn't name, it is left as asked: begun where it was asked, told
+nothing of the rule, and preferring nothing; and so is one the rule
+would rather that it doesn't move, since it already goes where it
+names. Work a rule moves needs what `needs_in` declares of the
+folder it then begins in, and where that names a machine the rule
+wouldn't rather, it isn't moved at all. `mycelium sprout` doesn't
+know the realm's machines, so of work named on another machine it
+takes either folder as meant: the one asked, or the rule's. One
+asking needs of its own gains them too. A rule not in the shape this
+build reads is left out, as with `needs_in`.
 Where given, `trees` says how a start here cuts a tree of its own for
 the zone it carries (a start's `zone` below), as `{"cut":
 "/nix/store/…/bin/room-tree"}`: `cut` is a whole path to a program,

@@ -918,9 +918,11 @@ fn declared_needs(
 /// here, beginning in the rule's folder wherever it lands. Other work needs
 /// what's declared of the folder it was asked to begin in
 /// ([`needs_as_declared`]), so a need naming a machine keeps it where
-/// that says, then prefers what's declared ([`prefers_as_declared`]), and
-/// where that moves it, needs what's declared of the folder it begins in
-/// too, since needs only add. What it says is the move a rule made, if
+/// that says, then prefers what's declared ([`prefers_as_declared`]),
+/// which moves work that must go to another machine only where that
+/// one, as `realm` knows it, is one the rule would rather; and where
+/// that moves it, needs what's declared of the folder it begins in too,
+/// since needs only add. What it says is the move a rule made, if
 /// one did, for the node's log, so a refusal naming the rule's folder is
 /// traced back to the rule.
 #[must_use]
@@ -935,8 +937,11 @@ pub fn as_declared(
     declared_within(sprouted, asked, home, rules, Some(realm), disk)
 }
 
-/// `sprouted` as [`as_declared`] leaves it, judged by one that doesn't
-/// know the realm's machines, as the command asking a node is.
+/// `sprouted` as [`as_declared`] may leave it, judged by one that
+/// doesn't know the realm's machines, as the command asking a node is:
+/// every machine its work must go to is taken as one its rule would
+/// rather, so it is moved wherever a node might move it. What the node
+/// does is its own to say; this says only where it may begin.
 #[must_use]
 pub fn as_may_be_declared(
     sprouted: &mut Sprouted,
@@ -948,7 +953,11 @@ pub fn as_may_be_declared(
     declared_within(sprouted, asked, home, rules, None, disk)
 }
 
-/// [`as_declared`], within `realm` where it's known.
+/// [`as_declared`], within `realm` where it's known. Work a rule moves
+/// gains what's declared of the folder it begins in, and where that
+/// names a machine the rule wouldn't rather, the move is undone and it
+/// is left as it was before the rule, in every word: the rule's folder
+/// is promised of no such machine.
 fn declared_within(
     sprouted: &mut Sprouted,
     asked: &Sprout,
@@ -972,6 +981,10 @@ fn declared_within(
         needs_as_declared(start, &asked.words, home, needs, disk);
     }
     let was = start.folder.clone();
+    // As it stood before any rule of what it would rather, for a move
+    // the folder it leads to forbids.
+    let unruled = (start.clone(), sprouted.left_out.reasons.clone());
+    let rule = moved_by(start, asking, home, prefers, disk).map(|(rule, _)| rule);
     let left_out = &mut sprouted.left_out.reasons;
     sprouted.cut = prefers_as_declared(start, asking, home, prefers, left_out, disk);
     let now = start
@@ -979,7 +992,17 @@ fn declared_within(
         .clone()
         .filter(|now| was.as_ref() != Some(now))?;
     if placed {
-        for need in declared_needs(start, &asked.words, home, needs, disk) {
+        let gained = declared_needs(start, &asked.words, home, needs, disk);
+        let unwanted = |need: &Need| {
+            matches!(need, Need::Machine(machine) if machine != asking.here
+                && !rule.is_some_and(|rule| would_rather(rule, machine, asking.realm)))
+        };
+        if gained.iter().any(unwanted) {
+            (sprouted.start, sprouted.left_out.reasons) = unruled;
+            sprouted.cut = None;
+            return None;
+        }
+        for need in gained {
             if !start.work.needs.contains(&need) {
                 start.work.needs.push(need);
             }
@@ -1010,8 +1033,10 @@ pub struct Rather<'a> {
     /// The machine it was asked on ([`Sprouted::here`]): work naming it
     /// is asked in its folders, and stays in the one it was asked in.
     pub here: &'a str,
-    /// The realm's machines, as the node judging it knows them; none
-    /// where whoever judges doesn't know them.
+    /// The realm's machines, as the node judging it knows them: work
+    /// that must go to one of them is moved only where that one is a
+    /// machine its rule would rather ([`would_rather`]). None where
+    /// whoever judges doesn't know them, and so judges what may be.
     pub realm: Option<&'a [Machine]>,
 }
 
@@ -1054,9 +1079,13 @@ pub fn freed_as_declared(
 /// asked to begin, and told what the rule tells it. Only a start
 /// placement chooses the machine for is touched, with needs of its own
 /// or none, since a preference never narrows where it may go, or one
-/// naming another machine than this, which has no more of this one's
-/// folders than one placement chose; one that names this machine or
-/// stays here is left as asked. Judged after the
+/// that must go to another machine than this, which has no more of
+/// this one's folders than one placement chose: that one only where
+/// the rule moves it and would rather the machine it must go to
+/// ([`would_rather`]), since the rule's folder is promised of no
+/// other. One that names this machine or stays here is left as
+/// asked, and so is one that must go to a machine the rule wouldn't
+/// rather, in every word. Judged after the
 /// needs declared, on the folder it was asked to begin in. Where it
 /// moves work out of a checkout within the rule's folders
 /// ([`within_its_checkout`]), its session is told, after the rule's
@@ -1072,13 +1101,22 @@ pub fn prefers_as_declared(
     left_out: &mut Vec<String>,
     disk: &impl Disk,
 ) -> Option<PathBuf> {
-    if start.work.needs.iter().any(|need| {
-        matches!(need, Need::Machine(machine)
-                if asking.here.is_empty() || machine == asking.here)
-    }) {
+    let mut must = start.work.needs.iter().filter_map(|need| match need {
+        Need::Machine(machine) => Some(machine.as_str()),
+        _ => None,
+    });
+    if must
+        .clone()
+        .any(|machine| asking.here.is_empty() || machine == asking.here)
+    {
         return None;
     }
     let (rule, moved) = moved_by(start, asking, home, rules, disk)?;
+    if must.clone().next().is_some()
+        && !(moved.is_some() && must.all(|machine| would_rather(rule, machine, asking.realm)))
+    {
+        return None;
+    }
     for need in &rule.prefers {
         if !start.work.prefers.contains(need) {
             start.work.prefers.push(need.clone());
@@ -1125,6 +1163,25 @@ pub fn prefers_as_declared(
         .map(|(_, zone)| zone.clone())
         .filter(|zone| !zone.as_os_str().is_empty());
     within.map(|(_, zone)| zone)
+}
+
+/// Whether `machine` is one `rule` would rather work went to: one of
+/// its `prefers` names it, or it meets one by what it declares to
+/// `realm`, which is that machine's own word for itself, as placement
+/// reads it. A machine the realm knows nothing of that no `prefers`
+/// names, or one it can't say that of, isn't, so work that must go
+/// there is begun where it was asked. With no realm known, every
+/// machine may be one.
+fn would_rather(rule: &PrefersIn, machine: &str, realm: Option<&[Machine]>) -> bool {
+    let Some(realm) = realm else {
+        return true;
+    };
+    rule.prefers.iter().any(|need| match need {
+        Need::Machine(named) => named == machine,
+        other => realm
+            .iter()
+            .any(|one| one.name == machine && crate::placement::is(one, other) == Some(true)),
+    })
 }
 
 /// The checkout holding the folder `start` begins in, below the first of

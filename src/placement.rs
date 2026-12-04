@@ -1845,7 +1845,7 @@ fn judge(
 }
 
 /// Whether `machine` is what `need` asks, or unknown.
-fn is(machine: &Machine, need: &Need) -> Option<bool> {
+pub(crate) fn is(machine: &Machine, need: &Need) -> Option<bool> {
     match need {
         Need::Machine(name) => Some(&machine.name == name),
         Need::System(system) => machine.system.as_ref().map(|its| its == system),
