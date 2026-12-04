@@ -275,6 +275,7 @@ fn watch_group(
     match client.ask(&Request::Watch {
         groups: Some(groups),
         recent: 0,
+        after: None,
     })? {
         Ok(Response::Watching) => {}
         other => return Err(format!("the node didn't watch: {other:?}").into()),

@@ -2190,7 +2190,7 @@ reads one reply, `{"Ok": ...}` or `{"Err": "why"}`.
 | `{"Send": {"from", "groups", "intent", "text", "re", "realm"}}` | `{"Sent": message}`, or refused |
 | `"Flows"` | `{"Flows": {"to"}}`, the realms a `Send` may name |
 | `{"Cross": {"message", "from_realm"}}` | `{"Sent": message}`, or refused |
-| `{"Watch": {"groups", "recent"}}` | `"Watching"`, then events; no `groups`, no messages |
+| `{"Watch": {"groups", "recent", "after"?}}` | `"Watching"`, then events; no `groups`, no messages |
 | `"Present"` | `"Present"`, then held open while its process runs |
 | `{"Spawned": {"pid", "started", "session"}}` | `"Spawned"`, from a pi host, of its own spawner (A Hosted Session's Spawner) |
 | `{"Carry": {"machine", "reopens"}}` | `"Carrying"`, then what it asks of `machine` |
@@ -2223,6 +2223,9 @@ file says, as a hold's `starts` and `ends`, a watch says as the file
 does, beside these, so a field a sender adds reaches those reading
 through a node built before it. None of them crosses into another
 realm, and a link carries a message's file whole, as it always has.
+A file whose `id` isn't letters, digits, `-`, `_` and `@`, or that
+nests more than 64 deep, is no message, since a watch couldn't say it
+back whole, nor its id as the mark to pick up after.
 
 A `Present` connection counts the process at its other end, as the
 kernel names it, present until the connection closes; then every session
@@ -4550,7 +4553,35 @@ code, or 255 when it couldn't run.
 A watch sends the whole state first, `SessionsChanged` and
 `MessagesChanged`, then each change: `SessionChanged`, `SessionForgotten`
 and `Message`. A client that falls too far behind is let go, and connects
-again for the whole state.
+again for the whole state, as one may be when a rescan brings more
+messages at once than a watch holds unread; `mycelium watch` then names
+the last message it printed, or the one it picked up after where it
+printed none since, to pick up after. A reader that keeps its own mark
+needs no such line. The node keeps the messages it heard last, so one
+is let go only once every message heard before it has been, and one let
+go lately is never kept again, nor sent to a watch again. Its first
+messages are the latest `recent`,
+or, where it names `"after"`, a message's id, every one the node heard
+after it, in the order heard, so a reader coming back picks up where it
+stopped. Heard, not sent: a message caught up over a link late, or sent
+by a machine whose clock runs behind, still comes, as does one a rescan
+of the store reads, which every watch hearing it is sent. A node that
+restarts hears its store again in the order sent, before anything that
+comes while it reads. `"after"` is read only with `"groups"`, as a watch
+of sessions alone has no messages.
+`{"PickedUp": {"after"}}` comes just before the first `MessagesChanged`
+when it holds every one heard since the node started, with
+`"stored": true` where the node read `"after"` from its store as it
+started: the order heard before a start isn't kept, so one caught up
+late before it may not come. Where the node holds no message `"after"`
+names, as once it is older than all it keeps, `{"NotHeld": {"id"}}`
+comes there instead, and the first `MessagesChanged` holds the latest
+`recent`; where more than 1,000 came after it, the same, with
+`"more_than": 1000`. A node older than `"after"` says neither, and
+`mycelium watch` says so. `mycelium watch` ends 1 once the node closes
+the watch, even partway through a line, saying so, since a reader can't
+otherwise tell a node gone from a watch that ended, and ends 1 saying it
+couldn't read a line the node sent, rather than skipping it.
 
 A group is named by dot-separated tokens: the mesh's `#quest/4uhc5q` is
 `quest.4uhc5q`, and a peer's `@4UHC5Q` is `peer.4uhc5q`. A pattern takes

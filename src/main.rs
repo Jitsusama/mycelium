@@ -41,7 +41,7 @@ use mycelium::store::Store as _;
 use mycelium::store::folders::Folders;
 use mycelium::web::Said;
 use mycelium::wire::{
-    Answer, Draft, Ran, Reply, Request, Response, RoomsAct, Run, Sprout, Start, StartsAct,
+    Answer, Draft, Event, Ran, Reply, Request, Response, RoomsAct, Run, Sprout, Start, StartsAct,
     title_refused,
 };
 use mycelium::{carry, hold, hosted_attach, install, link, node, place, rejoin, served};
@@ -700,8 +700,10 @@ enum Action {
     },
     /// Prints the node's events as they come.
     ///
-    /// Each is a JSON line, the latest messages first.
-    #[command(after_help = "Example:\n  mycelium watch quest.*")]
+    /// Each is a JSON line, the latest messages first. It ends failed,
+    /// saying so, once the node closes the watch, as it does going down
+    /// or letting go of a watch that fell behind.
+    #[command(after_help = "Example:\n  mycelium watch quest.* --after 1764661234567-2f95756a")]
     Watch {
         /// Which groups' messages, such as `quest.*`.
         #[arg(default_value = ">")]
@@ -709,6 +711,13 @@ enum Action {
         /// How many of the latest messages come first.
         #[arg(long, default_value_t = 20)]
         recent: usize,
+        /// Every message after this one, by id, comes first instead,
+        /// as a reader picking up where it stopped asks; where the node
+        /// holds no such message, it says so and the latest come. A
+        /// reader keeps its own mark, the last message id it read, since
+        /// a watch that never connected names none.
+        #[arg(long, value_name = "MESSAGE")]
+        after: Option<String>,
     },
 }
 
@@ -2598,7 +2607,11 @@ fn run(realm: Option<String>, socket: Option<PathBuf>, action: Action) -> io::Re
             let through = held_through(&within, login, &realm, kit.as_deref());
             hold_here(&realm, &id, &folder, &through, &command, &socket)
         }
-        Action::Watch { groups, recent } => watch(&socket, groups, recent),
+        Action::Watch {
+            groups,
+            recent,
+            after,
+        } => watch(&socket, groups, recent, after),
         Action::Machines { .. }
         | Action::Machine { .. }
         | Action::Holds(_)
@@ -2861,17 +2874,108 @@ fn not_held(dir: &Path, id: &str) -> io::Error {
 }
 
 /// Prints what the node says of `groups` as it says it, after the
-/// `recent` it already holds, until the node goes.
-fn watch(socket: &Path, groups: Pattern, recent: usize) -> io::Result<()> {
+/// `recent` it already holds or every one `after` a message, until the
+/// node closes the watch, which ends it failed: a reader can't otherwise
+/// tell a node gone, or one letting go of a watch fallen behind, from a
+/// watch that ended. A node too old to pick up `after` says so by sending
+/// its messages without first saying whether they are all of them.
+fn watch(socket: &Path, groups: Pattern, recent: usize, after: Option<String>) -> io::Result<()> {
     let mut client = Client::connect(socket)?;
     print_line(&client.ask(&Request::Watch {
         groups: Some(groups),
         recent,
+        after: after.clone(),
     })?)?;
-    while let Some(event) = client.next_event()? {
+    let mut unsaid = after;
+    // The last message printed, or the mark a pick-up began after, which
+    // a reader the node lets go passes to --after to pick up where it
+    // stopped. Escaped, as an id comes from whoever sent the message.
+    let mut last: Option<String> = None;
+    let closed = |last: Option<&str>| match last {
+        Some(id) => format!(
+            "the node closed the watch; pick up with --after {}",
+            id.escape_debug()
+        ),
+        None => "the node closed the watch".to_owned(),
+    };
+    loop {
+        let event = match client.next_event() {
+            Ok(Some(event)) => event,
+            Ok(None) => break,
+            // A line this command can't read ends the watch rather than
+            // skipping what it said, which may have been a message.
+            Err(why) if why.kind() == io::ErrorKind::InvalidData => {
+                return Err(io::Error::new(
+                    io::ErrorKind::ConnectionAborted,
+                    format!("the watch ended: mycelium couldn't read what the node said: {why}"),
+                ));
+            }
+            // A node letting go partway through a line ends the watch as surely.
+            Err(why) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::ConnectionAborted,
+                    format!("{}: {why}", closed(last.as_deref())),
+                ));
+            }
+        };
+        match &event {
+            Event::Message { message } => last = Some(message.id.clone()),
+            Event::MessagesChanged { messages } => {
+                if let Some(message) = messages.last() {
+                    last = Some(message.id.clone());
+                }
+            }
+            _ => {}
+        }
+        match &event {
+            Event::NotHeld {
+                id,
+                more_than: Some(most),
+            } => {
+                unsaid = None;
+                // Escaped, as the node says back what it was asked.
+                let id = id.escape_debug();
+                tell!(
+                    "mycelium: more than {most} came after {id}, so the latest {recent} \
+                     come instead"
+                );
+            }
+            Event::NotHeld { id, .. } => {
+                unsaid = None;
+                let id = id.escape_debug();
+                tell!(
+                    "mycelium: the node holds no message {id}, so the latest {recent} come instead"
+                );
+            }
+            Event::PickedUp { after, stored } => {
+                unsaid = None;
+                // Its mark stands until a message is printed after it.
+                last = Some(after.clone());
+                if *stored {
+                    let after = after.escape_debug();
+                    tell!(
+                        "mycelium: the node started after {after}, so one caught up late before \
+                         it started may not come"
+                    );
+                }
+            }
+            Event::MessagesChanged { .. } => {
+                if let Some(id) = unsaid.take() {
+                    let id = id.escape_debug();
+                    tell!(
+                        "mycelium: the node can't pick up after {id}, so the latest {recent} \
+                         come instead: it is older than --after"
+                    );
+                }
+            }
+            _ => {}
+        }
         print_line(&event)?;
     }
-    Ok(())
+    Err(io::Error::new(
+        io::ErrorKind::ConnectionAborted,
+        closed(last.as_deref()),
+    ))
 }
 
 /// `realm`, once it reads as one. A realm names a socket and goes into the

@@ -307,6 +307,11 @@ pub enum Request {
         /// not given.
         #[serde(default)]
         recent: usize,
+        /// The message a client read last, so the first state holds every
+        /// later one to the groups heard in place of the latest `recent`;
+        /// none when not given.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<String>,
     },
 }
 
@@ -801,8 +806,38 @@ pub enum Event {
     },
     /// The latest messages, replacing what the client held.
     MessagesChanged {
-        /// Oldest first.
+        /// Oldest sent first, but after [`Event::PickedUp`], in the order
+        /// the node heard them, so the last is where to pick up after.
         messages: Vec<Message>,
+    },
+    /// The message a watch asked to pick up after is one the node doesn't
+    /// hold, as once it is older than every message kept, or more came
+    /// after it than a first state sends, so the first state holds the
+    /// latest instead. Only a watch that named one hears it, just before
+    /// its first `MessagesChanged`.
+    NotHeld {
+        /// The message's id, as the watch named it.
+        id: String,
+        /// Where the node holds it, but more than this many came after
+        /// it; none where it doesn't hold it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        more_than: Option<usize>,
+    },
+    /// The first state holds every message heard after the one a watch
+    /// asked to pick up after, so a reader knows it missed none the node
+    /// heard since it started, and is told where it read that one from
+    /// its store: a node too old to read `after` says neither this nor
+    /// `NotHeld`. Only a watch that named one hears it, just before its
+    /// first `MessagesChanged`.
+    PickedUp {
+        /// The message's id, as the watch named it.
+        after: String,
+        /// Whether the node read it from its store when it started,
+        /// rather than hearing it since: the order heard isn't kept
+        /// across a start, so one caught up late before the node started
+        /// may sort before it and not come.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        stored: bool,
     },
     /// A message went to a group the watch hears.
     Message {
@@ -821,6 +856,7 @@ mod tests {
         let sessions_only = Request::Watch {
             groups: None,
             recent: 0,
+            after: None,
         };
         for said in [
             r#"{"Watch":{}}"#,
