@@ -94,6 +94,27 @@ fn a_worker_says_to_any_group_of_the_mesh() {
         assert_eq!(body["to"], json!(to));
         assert_eq!(body["intent"], intent);
     }
+    // Our round on #793 (F33): a group is written as the mesh writes
+    // it, however the session spelled it, so the file, the link and a
+    // watch agree on which it is. And F31: a group of one part that
+    // sessions join by name is said to like any.
+    let spelled = [
+        "#Repo.Mycelium",
+        "#Quest/WCJQSG/Kp0l6a",
+        "#harness",
+        "@P9R1KI",
+    ];
+    let (_, body) = rebuilt(&message(NOW, &spelled, "fyi"), &holding(), PID, NOW)
+        .expect("a message a worker may say");
+    assert_eq!(
+        body["to"],
+        json!([
+            "#repo/mycelium",
+            "#quest/wcjqsg/kp0l6a",
+            "#harness",
+            "@P9R1KI"
+        ])
+    );
 }
 
 #[test]
@@ -103,8 +124,21 @@ fn a_worker_says_no_hold_pivot_or_ended_hold_and_nothing_beyond_its_reach() {
         (message(NOW, &["@P9R1KI"], "pivot"), "pivot"),
         (message(NOW, &["#quest/wcjqsg"], "hold"), "hold"),
         (message(NOW, &["#orchestration/wcjqsg"], "pivot"), "pivot"),
-        (message(NOW, &["#machine"], "fyi"), "machine"),
-        (message(NOW, &["#repo/mycelium", "#All"], "fyi"), "machine"),
+        (message(NOW, &["#machine"], "fyi"), "whole machine's"),
+        (message(NOW, &["#MACHINE"], "fyi"), "whole machine's"),
+        (message(NOW, &["#global"], "fyi"), "whole machine's"),
+        (
+            message(NOW, &["#repo/mycelium", "#All"], "fyi"),
+            "whole machine's",
+        ),
+        // Every group of a kind at once reaches wider than the machine's.
+        (message(NOW, &["#quest"], "fyi"), "every group of its kind"),
+        (message(NOW, &["#Repo"], "fyi"), "every group of its kind"),
+        (
+            message(NOW, &["#orchestration"], "question"),
+            "every group of its kind",
+        ),
+        (message(NOW, &["#peer/p9r1ki"], "fyi"), "no group"),
         (message(NOW, &["quest/wcjqsg"], "fyi"), "no group"),
         (message(NOW, &["#"], "fyi"), "no group"),
         (message(NOW, &["#quest/a b"], "fyi"), "no group"),
@@ -355,6 +389,59 @@ async fn a_worker_is_present_and_speaks_within_its_reach_through_the_node() {
     node.await.expect("the node's task").expect("the node ends");
 }
 
+// Our round on #793 (F37): no test said a group through the socket,
+// so the lift was shown only below it. What goes to a group of
+// another's is kept, and what goes to the machine's, or answers what
+// it said, is refused, saying the one way to answer.
+#[tokio::test]
+async fn a_worker_says_to_a_group_and_never_the_machines_through_the_node() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let socket = dir.path().join("mycelium").join("work.sock");
+    let store = Memory::default();
+    let worker = dir.path().join("worker").join("socket");
+    let (stop, node) = alone_with(&store, &socket, worker_beside(dir.path(), own_uid()));
+    let held = store.clone();
+    tokio::task::spawn_blocking(move || {
+        let mut present = Client::connect(&worker);
+        let asked = present.ask(&json!({"Presence": {"presence": presence("01b2", "7WRKR1")}}));
+        assert_eq!(asked, json!({"Ok": "Present"}));
+
+        let now = jiff::Timestamp::now().as_millisecond();
+        let to_group = message(now, &["#Repo.Mycelium"], "fyi");
+        let sent = present.ask(&json!({"Send": {"message": to_group}}));
+        let kept = format!("{now}-7WRKR1-4242-ab12cd");
+        assert_eq!(sent["Ok"]["Sent"]["id"], json!(kept), "{sent}");
+        assert_eq!(
+            held.message(&kept).expect("what it said to a group")["to"],
+            json!(["#repo/mycelium"]),
+            "as the mesh writes the group"
+        );
+
+        let to_machine = message(now + 1, &["#machine"], "fyi");
+        let refused = present.ask(&json!({"Send": {"message": to_machine}}));
+        let why = refused["Err"].as_str().unwrap_or_default();
+        assert!(why.contains("by address"), "{refused}");
+
+        let said_there = format!("{now}-P9R1KI-1-b");
+        held.send_here(
+            &said_there,
+            json!({
+                "v": 1, "id": said_there, "from": "P9R1KI", "to": ["#machine"],
+                "intent": "hold", "text": "a restart",
+            }),
+        );
+        let mut answering = message(now + 2, &["@P9R1KI"], "fyi");
+        answering["re"] = json!(said_there);
+        let refused = present.ask(&json!({"Send": {"message": answering}}));
+        let why = refused["Err"].as_str().unwrap_or_default();
+        assert!(why.contains("naming none it answers"), "{refused}");
+    })
+    .await
+    .expect("the worker's run");
+    let _ = stop.send(());
+    node.await.expect("the node's task").expect("the node ends");
+}
+
 // A watch judged by the presence its session held as it began, so a
 // group the session joined after was never heard on it.
 #[tokio::test]
@@ -392,6 +479,33 @@ async fn a_watch_hears_a_group_its_session_joined_since_it_began() {
             heard["Message"]["message"]["id"],
             json!(id),
             "its orchestrator's pivot isn't heard: {heard}"
+        );
+
+        // Our round on #793 (F36): the watch hears as the session
+        // holds now in what it left too. One that kept what it once
+        // listed would hear a group its session left, for as long as
+        // the watch lived.
+        said["groups"] = json!([]);
+        let asked = present.ask(&json!({"Presence": {"presence": said}}));
+        assert_eq!(asked, json!({"Ok": "Present"}));
+        let said_to = |n: u8, to: &str| {
+            let id = format!("{}-P9R1KI-1-{n}", now.as_millisecond());
+            held.send_here(
+                &id,
+                json!({
+                    "v": 1, "id": id, "at": now.to_string(), "from": "P9R1KI",
+                    "to": [to], "intent": "fyi", "text": "more",
+                }),
+            );
+            id
+        };
+        said_to(1, "#orchestration/wcjqsg");
+        let by_address = said_to(2, "@7WRKR1");
+        let heard = watch.next();
+        assert_eq!(
+            heard["Message"]["message"]["id"],
+            json!(by_address),
+            "what went to a group it left is heard: {heard}"
         );
     })
     .await
@@ -704,6 +818,10 @@ fn a_watch_hears_the_groups_its_presence_lists() {
         "#quest/wcjqsg/kp0l6a",
         "#quest/wcjqsg",
         "#quest/kp0l6a",
+        // Our round on #793 (F35): a quest it lists, named anywhere
+        // down another's chain, which only the mesh's rule for quests
+        // hears.
+        "#quest/other/wcjqsg",
         "#repo/mycelium",
         // The group above one it lists, as the mesh judges who hears.
         "#repo",
@@ -718,6 +836,10 @@ fn a_watch_hears_the_groups_its_presence_lists() {
         "#orchestration/other",
         "#quest/wcjqsg/other",
         "#repo/core",
+        // F35: what is below a group it lists isn't its to hear, or a
+        // session listing a repository would hear every group under it.
+        "#repo/mycelium/link",
+        "#orchestration/wcjqsg/sub",
         "@P9R1KI",
         "@4UHC5Q",
     ] {
@@ -733,6 +855,46 @@ fn a_watch_hears_the_groups_its_presence_lists() {
     assert!(
         !narrowed.reaches(&to("#orchestration/wcjqsg")),
         "what it didn't ask for"
+    );
+}
+
+// Our round on #793 (F34, F39): the bound on what a presence lists
+// had no test, so dropping it, counting what doesn't read against it,
+// or miscounting it passed. The first 64 of the mesh's shape count,
+// whatever else is listed among them, each no longer than 128 bytes.
+#[test]
+fn only_the_first_groups_a_presence_lists_of_the_meshs_shape_count() {
+    let mut listed = vec![
+        json!("repo/unmarked"),
+        json!("#"),
+        json!(7),
+        json!("#machine"),
+        json!("@4UHC5Q"),
+        json!(format!("#repo/{}", "r".repeat(128))),
+    ];
+    listed.extend((1..=65).map(|n| json!(format!("#repo/r{n}"))));
+    let mut present = presence("01b2", "7WRKR1");
+    present["groups"] = json!(listed);
+    let watch = Watch {
+        holding: holding_of(&present).expect("a presence of a session"),
+        pid: 1,
+        groups: None,
+        since: None,
+    };
+    let to = |to: &str| -> Message {
+        let group = mesh::group_for(to).expect("a group");
+        serde_json::from_value(json!({
+            "id": "21-P9R1KI-1-a", "at": "", "from": "P9R1KI", "groups": [group],
+            "intent": "fyi", "text": ""
+        }))
+        .expect("a message")
+    };
+    assert!(watch.reaches(&to("#repo/r1")), "the first it lists");
+    assert!(watch.reaches(&to("#repo/r64")), "the 64th it lists");
+    assert!(!watch.reaches(&to("#repo/r65")), "the 65th it lists");
+    assert!(
+        !watch.reaches(&to(&format!("#repo/{}", "r".repeat(128)))),
+        "one longer than a group may be"
     );
 }
 
