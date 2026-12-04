@@ -633,8 +633,8 @@ fn id_parts(id: &str) -> Option<(i64, &str, u32)> {
 /// stamped within a minute of the node's clock at its time to the
 /// millisecond; its sender one of the session's names; each it goes to a
 /// peer by address or a group, never the machine's; and no intent but
-/// news, a question or a finding. Anything else in it is let go. Its process is `pid`, the
-/// connection's as this machine's kernel names it, not the one its id
+/// news, a question or a finding. Anything else in it is let go. Its
+/// process is `pid`, the connection's as this machine's kernel names it, not the one its id
 /// gives: a fenced session runs in a process namespace of its own, where
 /// every one is 1, and the harness hands a peer only what a process
 /// other than its own wrote, so lanes on rooms dropped each other's words
