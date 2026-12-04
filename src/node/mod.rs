@@ -41207,6 +41207,63 @@ esac
         );
     }
 
+    // The second round on #786's fix (F3, F8, F24): the node hands its
+    // rules the realm's machines, so a sprout named on one a rule would
+    // rather begins where the rule says, and one named on any other is
+    // left where it was asked.
+    #[test]
+    fn a_sprout_named_on_a_machine_moves_only_where_the_realm_says_a_rule_would_rather_it() {
+        use crate::placement::tests::machine;
+        let place = tempfile::tempdir().expect("a place");
+        let home = place.path().canonicalize().expect("real");
+        let tree = home.join("reef/trees/tidy/areas");
+        fs::create_dir_all(tree.join(".git")).expect("a tree only here");
+        let declared = crate::declared::Declared {
+            prefers_in: vec![crate::declared::PrefersIn {
+                folders: vec![PathBuf::from("reef")],
+                words: Vec::new(),
+                prefers: vec![Need::Cloud],
+                begins_in: Some(PathBuf::from("reef/trees")),
+                told: None,
+            }],
+            ..crate::declared::Declared::default()
+        };
+        let mut room = machine("room", "x86_64-linux", 8, &[]);
+        if let Some(declared) = room.declared.as_mut() {
+            declared.costs_money = true;
+        }
+        let realm = [room, machine("heron", "x86_64-linux", 8, &[])];
+        let begins = |named: &str| {
+            let mut asked = sprout_here(Some(&tree));
+            asked.on = Some(named.to_owned());
+            let ruled = (Some(&declared), &realm[..]);
+            sprouted(
+                &asked,
+                By::Person,
+                None,
+                &Processes::Listed,
+                &home,
+                "osprey",
+                ruled,
+            )
+            .expect("it starts")
+            .0
+            .start
+            .folder
+        };
+
+        assert_eq!(
+            begins("room"),
+            Some(PathBuf::from("reef/trees")),
+            "a room costs money, as the cloud the rule would rather does"
+        );
+        assert_eq!(
+            begins("heron"),
+            Some(PathBuf::from("reef/trees/tidy/areas")),
+            "heron is nothing the rule would rather, so it is left as asked"
+        );
+    }
+
     // A worker keeps what it takes ([`placement::asked_on`]), so a rule of
     // what work would rather, which would only take work out of its tree
     // there, moves nothing.

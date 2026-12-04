@@ -1994,6 +1994,19 @@ pub(crate) mod tests {
         }]
     }
 
+    /// The realm [`shared`]'s rule is judged with: tern, which the rule
+    /// names; a room, which costs money as the cloud does; and heron,
+    /// which the rule would rather nothing went to.
+    fn realm() -> Vec<Machine> {
+        use crate::placement::tests::machine;
+        let mut room = machine("room", "x86_64-linux", 8, &[]);
+        if let Some(declared) = room.declared.as_mut() {
+            declared.costs_money = true;
+        }
+        let plain = |name| machine(name, "x86_64-linux", 8, &[]);
+        vec![plain("tern"), room, plain("heron")]
+    }
+
     /// A disk holding `~/repo/trees`, where [`shared`] begins work, and
     /// its trunk's tree.
     fn holding_trees() -> Held {
@@ -2021,7 +2034,7 @@ pub(crate) mod tests {
                 named_folder: named,
                 kept_here: false,
                 here: "skiff",
-                realm: Some(&[]),
+                realm: Some(&realm()),
             },
             Path::new("/home/kestrel"),
             rules,
@@ -2387,7 +2400,8 @@ pub(crate) mod tests {
         let disk = holding_trees();
         let judged = |asked: Sprout| {
             let mut sprouted = starting(&asked, home, home, "osprey", &disk).expect("it starts");
-            let said = as_declared(&mut sprouted, &asked, home, (&[], &shared()), &[], &disk);
+            let rules = (&[][..], &shared()[..]);
+            let said = as_declared(&mut sprouted, &asked, home, rules, &realm(), &disk);
             (sprouted.start, said)
         };
         let on = |machine| {
@@ -2428,6 +2442,177 @@ pub(crate) mod tests {
                 "named on this machine, it stays as asked"
             );
         }
+        // The room that was named: the rule names no machine like it, but
+        // would rather the cloud, which it declares itself to be.
+        for (start, _) in [on("room"), needing("room")] {
+            assert_eq!(
+                (start.folder, start.work.needs),
+                (
+                    Some(PathBuf::from("repo/trees")),
+                    vec![Need::Machine("room".to_owned())]
+                ),
+                "named on a machine of a kind the rule would rather, it moves too"
+            );
+        }
+        // A machine the rule names is one it would rather whatever the
+        // realm knows of it; and one judging what may be, as the command
+        // does, knowing no realm, takes any machine named as one.
+        let begins = |machine: &str, known: Option<&[Machine]>| {
+            let asked = sprouting("tidy the rows", Some("repo/trees/trunk"), Some(machine));
+            let mut sprouted = starting(&asked, home, home, "osprey", &disk).expect("it starts");
+            let rules = (&[][..], &shared()[..]);
+            let _ = match known {
+                Some(realm) => as_declared(&mut sprouted, &asked, home, rules, realm, &disk),
+                None => as_may_be_declared(&mut sprouted, &asked, home, rules, &disk),
+            };
+            sprouted.start.folder
+        };
+        assert_eq!(
+            begins("tern", Some(&[])),
+            Some(PathBuf::from("repo/trees")),
+            "named by the rule, it moves though the realm knows nothing of it"
+        );
+        assert_eq!(
+            begins("heron", None),
+            Some(PathBuf::from("repo/trees")),
+            "judged with no realm known, it may begin wherever a node might move it"
+        );
+    }
+
+    // The owner's round on #786 (F2, F4, F9): a machine named that the
+    // rule would rather nothing went to is promised none of the rule's
+    // folder, so work named there was moved into a folder it may not
+    // have and refused for lacking it, which is the refusal the rule was
+    // made to end, on another machine; and it was told the rule's words
+    // whether it moved or not. It is left as asked, in every word, and so
+    // is work named on a machine the realm knows nothing of.
+    #[test]
+    fn work_named_on_a_machine_no_rule_would_rather_is_left_as_asked() {
+        let home = Path::new("/home/kestrel");
+        let disk = holding_trees();
+        let judged = |machine: &str, rules: &[PrefersIn]| {
+            // Named by a word of the rule's where it's asked on tern, in
+            // a folder of its asker's choosing, which no rule moves.
+            let (words, folder) = if machine == "tern" {
+                ("fix forge.example/repo", "src/rows")
+            } else {
+                ("tidy the rows", "repo/trees/trunk")
+            };
+            let asked = sprouting(words, Some(folder), Some(machine));
+            let mut sprouted = starting(&asked, home, home, "osprey", &disk).expect("it starts");
+            let said = as_declared(&mut sprouted, &asked, home, (&[], rules), &realm(), &disk);
+            // All of it but its seed's id, which is made anew each time.
+            let Start {
+                work, folder, zone, ..
+            } = sprouted.start.clone();
+            let told = first_text(&sprouted.start).to_owned();
+            let seeded = seed_given(&sprouted.start).is_some();
+            let beside = (zone, sprouted.cut, sprouted.left_out.reasons);
+            ((work, folder, told, seeded, beside), said)
+        };
+        for machine in ["heron", "gannet"] {
+            let (as_asked, _) = judged(machine, &[]);
+            assert!(as_asked.3, "asked with no rule, it has its seed");
+            assert_eq!(
+                judged(machine, &shared()),
+                (as_asked, None),
+                "named on {machine}, no rule moves it, tells it anything or would rather"
+            );
+        }
+        assert_eq!(
+            judged("tern", &shared()),
+            (judged("tern", &[]).0, None),
+            "nor is it told a rule's words on a machine the rule would rather, unmoved"
+        );
+    }
+
+    // The same round (F7): a need a rule declares of a folder names a
+    // machine as `--on` does, and placed work it kept there was moved
+    // out of its folder by a rule that would rather it went elsewhere.
+    // It moves only where the machine it must go to is one that rule
+    // would rather.
+    #[test]
+    fn work_a_declared_need_keeps_on_a_machine_moves_only_where_a_rule_would_rather_it() {
+        let home = Path::new("/home/kestrel");
+        let asked = sprouting("tidy the rows", None, None);
+        let judged = |machine: &str| {
+            let mut sprouted = start(
+                None,
+                Some(PathBuf::from("repo/trees/trunk")),
+                &Seed::of(&asked.words),
+                (None, None),
+                "sprout-1",
+            );
+            sprouted.here = "osprey".to_owned();
+            let needs = needing("repo", &Need::Machine(machine.to_owned()));
+            let rules = (&needs[..], &shared()[..]);
+            let said = as_declared(
+                &mut sprouted,
+                &asked,
+                home,
+                rules,
+                &realm(),
+                &holding_trees(),
+            );
+            (sprouted.start.folder, said.is_some())
+        };
+        assert_eq!(
+            judged("tern"),
+            (Some(PathBuf::from("repo/trees")), true),
+            "kept on a machine the rule names, it begins where the rule says"
+        );
+        assert_eq!(
+            judged("heron"),
+            (Some(PathBuf::from("repo/trees/trunk")), false),
+            "kept on one the rule would rather nothing went to, it stays in its folder"
+        );
+    }
+
+    // The second round on this change (F1, F15, F22): work a rule moved
+    // by its words gained, once moved, what `needs_in` declares of the
+    // rule's folder, and a machine named there kept it, in that folder,
+    // on one the rule wouldn't rather, which is promised none of it.
+    #[test]
+    fn work_a_rule_moves_isnt_kept_by_its_folder_on_a_machine_the_rule_wouldnt_rather() {
+        let home = Path::new("/home/kestrel");
+        let asked = sprouting("fix forge.example/repo/pull/7", None, None);
+        let judged = |machine: &str| {
+            let mut sprouted = start(
+                None,
+                Some(PathBuf::from("src/other")),
+                &Seed::of(&asked.words),
+                (None, None),
+                "sprout-1",
+            );
+            sprouted.here = "osprey".to_owned();
+            let needs = needing("repo", &Need::Machine(machine.to_owned()));
+            let rules = (&needs[..], &shared()[..]);
+            let said = as_declared(
+                &mut sprouted,
+                &asked,
+                home,
+                rules,
+                &realm(),
+                &holding_trees(),
+            );
+            let Start { work, folder, .. } = sprouted.start;
+            (folder, work.needs, work.prefers.len(), said.is_some())
+        };
+        assert_eq!(
+            judged("tern"),
+            (
+                Some(PathBuf::from("repo/trees")),
+                vec![Need::Machine("tern".to_owned())],
+                2,
+                true
+            ),
+            "moved to a folder that keeps it on a machine the rule names, it moves"
+        );
+        assert_eq!(
+            judged("heron"),
+            (Some(PathBuf::from("src/other")), Vec::new(), 0, false),
+            "moved to one that would keep it where the rule wouldn't rather, it is left as asked"
+        );
     }
 
     #[test]
