@@ -41,13 +41,9 @@ pub fn stays_here(body: &Value, earlier: impl Fn(&str) -> Option<Value>) -> bool
 
 /// Whether a mesh message is sent to the machine-wide group.
 fn to_machine(body: &Value) -> bool {
-    body.get("to").and_then(Value::as_array).is_some_and(|to| {
-        to.iter().filter_map(Value::as_str).any(|to| {
-            MACHINE_TARGETS
-                .iter()
-                .any(|target| target.eq_ignore_ascii_case(to))
-        })
-    })
+    body.get("to")
+        .and_then(Value::as_array)
+        .is_some_and(|to| to.iter().filter_map(Value::as_str).any(machine_wide))
 }
 
 /// What a mesh message says that steers the sessions of the machine it
@@ -147,6 +143,43 @@ pub fn target_for(group: &Group) -> String {
     match group.as_str().strip_prefix("peer.") {
         Some(address) if !address.contains('.') => format!("@{}", address.to_uppercase()),
         _ => format!("#{}", group.as_str().replace('.', "/")),
+    }
+}
+
+/// Whether `target`, as the mesh writes it, is its machine-wide group.
+#[must_use]
+pub fn machine_wide(target: &str) -> bool {
+    MACHINE_TARGETS
+        .iter()
+        .any(|machine| machine.eq_ignore_ascii_case(target))
+}
+
+/// The quest groups, which reach every peer of a quest and of the quests
+/// under it, each named down its parent chain.
+const QUEST_GROUPS: &str = "#quest/";
+
+/// Whether a session in `member` hears what is sent to `group`, each as
+/// the mesh writes a group, lower case: the group itself, one under it,
+/// or, for a quest, one that names that quest anywhere down its chain,
+/// since a quest may be named by its own id.
+#[must_use]
+pub fn within(member: &str, group: &str) -> bool {
+    if member == group
+        || member
+            .strip_prefix(group)
+            .is_some_and(|under| under.starts_with('/'))
+    {
+        return true;
+    }
+    match (
+        member.strip_prefix(QUEST_GROUPS),
+        group.strip_prefix(QUEST_GROUPS),
+    ) {
+        (Some(chain), Some(quest)) => {
+            let quest = quest.rsplit('/').next().unwrap_or(quest);
+            chain.split('/').any(|one| one == quest)
+        }
+        _ => false,
     }
 }
 
