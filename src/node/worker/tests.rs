@@ -80,13 +80,34 @@ fn a_fenced_lanes_message_names_the_process_the_kernel_knows_it_by() {
     );
 }
 
+// A lane on a cloud machine works with cells of other quests: the cell
+// that orchestrates it, those of its repository, and any group it
+// joined. Its node let it say only to peers by address and to its own
+// quest, so what it said to any other group was refused (ruled open on
+// 4 December 2026: a worker says to any group, and still steers none).
+#[test]
+fn a_worker_says_to_any_group_of_the_mesh() {
+    let to = ["#quest/wcjqsg", "#repo/mycelium", "#orchestration/wcjqsg"];
+    for intent in ["fyi", "question", "finding"] {
+        let (_, body) = rebuilt(&message(NOW, &to, intent), &holding(), PID, NOW)
+            .expect("a message a worker may say");
+        assert_eq!(body["to"], json!(to));
+        assert_eq!(body["intent"], intent);
+    }
+}
+
 #[test]
 fn a_worker_says_no_hold_pivot_or_ended_hold_and_nothing_beyond_its_reach() {
     for (said, why) in [
         (message(NOW, &["@P9R1KI"], "hold"), "hold"),
         (message(NOW, &["@P9R1KI"], "pivot"), "pivot"),
-        (message(NOW, &["#machine"], "fyi"), "beyond"),
-        (message(NOW, &["#quest/wcjqsg"], "fyi"), "beyond"),
+        (message(NOW, &["#quest/wcjqsg"], "hold"), "hold"),
+        (message(NOW, &["#orchestration/wcjqsg"], "pivot"), "pivot"),
+        (message(NOW, &["#machine"], "fyi"), "machine"),
+        (message(NOW, &["#repo/mycelium", "#All"], "fyi"), "machine"),
+        (message(NOW, &["quest/wcjqsg"], "fyi"), "no group"),
+        (message(NOW, &["#"], "fyi"), "no group"),
+        (message(NOW, &["#quest/a b"], "fyi"), "no group"),
         (message(NOW, &[], "fyi"), "list of groups"),
     ] {
         let refused =
@@ -453,6 +474,69 @@ fn a_watch_from_a_marker_hears_what_came_after_it() {
     assert!(
         !watch.reaches(&at("21-P9R1KI-1-a", "@P9R1KI")),
         "another peer"
+    );
+}
+
+// A lane on a cloud machine heard only what went to its own addresses
+// and its own quest, so a pivot its orchestrator sent its orchestration
+// never reached it, nor anything said to its repository's group.
+#[test]
+fn a_watch_hears_the_groups_its_presence_lists() {
+    let mut present = presence("01b2", "7WRKR1");
+    present["groups"] = json!([
+        "#orchestration/wcjqsg",
+        "#quest/wcjqsg/kp0l6a",
+        "#Repo/Mycelium",
+        "#peer/p9r1ki",
+        "#machine",
+        "@4UHC5Q",
+        7,
+    ]);
+    let watch = Watch {
+        holding: holding_of(&present).expect("a presence of a session"),
+        pid: 1,
+        groups: None,
+        since: None,
+    };
+    let to = |to: &str| -> Message {
+        let group = mesh::group_for(to).expect("a group");
+        serde_json::from_value(json!({
+            "id": "21-P9R1KI-1-a", "at": "", "from": "P9R1KI", "groups": [group],
+            "intent": "pivot", "text": ""
+        }))
+        .expect("a message")
+    };
+    for heard in [
+        "#orchestration/wcjqsg",
+        "#quest/wcjqsg/kp0l6a",
+        "#quest/wcjqsg",
+        "#quest/kp0l6a",
+        "#repo/mycelium",
+        "@7WRKR1",
+    ] {
+        assert!(watch.reaches(&to(heard)), "{heard} isn't heard");
+    }
+    for unheard in [
+        "#orchestration/other",
+        "#quest/wcjqsg/other",
+        "#repo/core",
+        "#repo",
+        "#machine",
+        "@P9R1KI",
+        "@4UHC5Q",
+    ] {
+        assert!(!watch.reaches(&to(unheard)), "{unheard} is heard");
+    }
+
+    // What the watch asked for narrows it still.
+    let narrowed = Watch {
+        groups: Some(Pattern::new("repo.*").expect("a pattern")),
+        ..watch
+    };
+    assert!(narrowed.reaches(&to("#repo/mycelium")), "what it asked for");
+    assert!(
+        !narrowed.reaches(&to("#orchestration/wcjqsg")),
+        "what it didn't ask for"
     );
 }
 
