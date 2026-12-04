@@ -1584,7 +1584,8 @@ struct Sharing {
     quest: String,
     /// A folder of the quest's scratch to share too, such as `notes`;
     /// none is shared unless named, but its handover, and one holding
-    /// more than 10,000 files or 1 GiB is refused.
+    /// more than 10,000 files or 4 GiB, or a file over 512 MiB, is
+    /// refused.
     #[arg(long)]
     scratch: Vec<String>,
     /// The machine to wait for, by name.
