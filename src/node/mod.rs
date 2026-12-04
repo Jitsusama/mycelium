@@ -13001,6 +13001,7 @@ impl<S: Store> Shared<S> {
             attach: start::attach_here(&self.realm, &held),
             machine,
             held,
+            parked: false,
         }))
     }
 
@@ -37839,6 +37840,7 @@ esac
             held: "h-reopened".to_owned(),
             folder: dir.path().to_owned(),
             attach: vec!["mycelium".to_owned(), "attach".to_owned()],
+            parked: false,
         };
         lead.ends(now, &Ok(landed.clone()));
         let again = Start {
@@ -39814,6 +39816,7 @@ esac
             held: "388f9b98".to_owned(),
             folder: "/home/kestrel".into(),
             attach: Vec::new(),
+            parked: false,
         })));
         assert_eq!(
             passed_over_for(&started, fair, ("wren", &[])),
@@ -39908,6 +39911,7 @@ esac
             held: "5e55".to_owned(),
             folder: folder.to_owned(),
             attach: Vec::new(),
+            parked: false,
         }));
         let silent = Err("tern didn't answer within 90s".to_owned());
         let saturated = Err("tern doesn't take it now: it's saturated".to_owned());

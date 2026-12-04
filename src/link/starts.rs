@@ -737,6 +737,7 @@ mod tests {
                     held: "h-1".to_owned(),
                     folder: PathBuf::new(),
                     attach: Vec::new(),
+                    parked: false,
                 })));
             });
             answered.push(

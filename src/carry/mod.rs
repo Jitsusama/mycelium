@@ -2174,6 +2174,7 @@ mod tests {
                     .into_iter()
                     .chain(self.attach_also.iter().cloned())
                     .collect(),
+                parked: false,
             })
         }
         fn takes(&mut self, taking: &Taking) -> Result<(), Untaken> {

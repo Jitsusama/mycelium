@@ -579,6 +579,12 @@ pub struct Started {
     pub folder: PathBuf,
     /// The words that join it, run from a terminal on this machine.
     pub attach: Vec<String>,
+    /// Whether its program was parked by the time its start was
+    /// answered, so nothing runs in it until it is woken. It is left out
+    /// where that wasn't seen, and by a node from before it said so, so
+    /// an answer without it doesn't say that its program runs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub parked: bool,
 }
 
 /// A message as a client writes it; the node gives it its id and time.
