@@ -926,17 +926,19 @@ or write isn't caught. A folder once named stays shared. The
 scratch's `handover/` crosses whenever it is there as the quest is
 shared, named or not, under the same limits, since a carry or a spawn
 leaves there what the other machine needs to start. A worker is sent no
-scratch file over 16 MiB but one a carry names: a file in
+scratch file over 16 MiB but one a carry yet to start names: a file in
 `handover/<machine>/` that a done file beside it, `<session>.done.json`,
 says is its session's file or the bundle or patch of one of its trees,
-or one the worker said it holds as this end does, as a gate's bundle
-it sent here. A done file over 1 MiB, or one that isn't JSON, names
+while no `<session>.started` beside it is as new as that done file,
+as a handover keeps every carry made through it and a session carried
+again writes its done file afresh; or one the worker said it holds as
+this end does, as a gate's bundle it sent here. A done file over 1 MiB, or one that isn't JSON, names
 nothing. One withheld so is said once in the node's log for as long as
 it is, with each done file beside it that names nothing and why, and
 once more when it is withheld no longer; it is never said to the
 worker nor sent it if asked, and is said to it once a carry names it,
-which is judged as a done file beside it changes or the link starts
-again. Sharing a quest
+which is judged as a done file or a start's mark beside it is written
+or the link starts again. Sharing a quest
 shares each quest above it too, up its README's `parent` while each is
 on this machine, so a session on the other machine can tell what
 orchestrates it. One shared only so carries its `README.md` alone, none
