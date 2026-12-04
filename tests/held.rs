@@ -364,3 +364,61 @@ fn a_holder_told_to_start_exactly_refuses_a_folder_that_leads_elsewhere() {
         "its program begins where it was judged to"
     );
 }
+
+// A room's launcher runs a lane as its worker, whose home the node's own
+// account, which the holder runs as, can't enter: the holder began the
+// launcher there, so the start failed before its launcher ran, saying
+// only "Permission denied" (PUR3W9 682afd64).
+#[test]
+fn a_holder_begins_its_launcher_where_it_can_and_its_program_in_its_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().expect("a temporary home");
+    let home = fs::canonicalize(home.path()).expect("the home is there");
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .create(home.join("r"))
+        .expect("its runtime folder is made");
+    let closed = home.join("closed");
+    fs::create_dir(&closed).expect("another account's home");
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).expect("closed to the holder");
+    // The launcher opens it, as running as the account that owns it would.
+    let launcher = serde_json::json!(["sh", "-c", "chmod 700 \"$0\" && exec \"$@\"", closed]);
+    let mut holder = Command::new(env!("CARGO_BIN_EXE_mycelium"))
+        .env("HOME", &home)
+        .env("XDG_RUNTIME_DIR", home.join("r"))
+        .env("XDG_STATE_HOME", home.join("s"))
+        .args([
+            "--realm", "harbour", "holder", "--id", "closed01", "--folder",
+        ])
+        .arg(&closed)
+        .arg("--within")
+        .arg(launcher.to_string())
+        .args(["--", "sh", "-c", "pwd -P > here; read nothing"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("the holder starts");
+    let mut said = String::new();
+    BufReader::new(holder.stdout.take().expect("its standard output"))
+        .read_line(&mut said)
+        .expect("the holder says how it went");
+    let _holder = Running(holder);
+    assert_eq!(said.trim(), "held", "a folder its launcher opens is held");
+    let here = closed.join("here");
+    let begun = Instant::now();
+    let mut ran = String::new();
+    while !ran.ends_with('\n') {
+        assert!(
+            begun.elapsed() < PATIENCE,
+            "its program never said where it ran"
+        );
+        ran = fs::read_to_string(&here).unwrap_or_default();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        Path::new(ran.trim()),
+        closed,
+        "its program begins in its folder"
+    );
+}
