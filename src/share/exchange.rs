@@ -8652,11 +8652,10 @@ mod tests {
     fn a_worker_is_served_only_the_quests_it_was_given_and_hands_nothing_back() {
         let skiff = Machine::new("skiff");
         let tern = Machine::new("tern");
-        let (given, ungiven, began) = (QUEST, "QEST-20261014-KEEPME", "QEST-20261015-TERNQS");
+        let (given, ungiven) = (QUEST, "QEST-20261014-KEEPME");
         shared(&skiff, given, "# Given\n");
         shared(&skiff, ungiven, "# Ours\n");
         skiff.places.give("tern", given).expect("the quest given");
-        shared(&tern, began, "# Begun there\n");
 
         let mut near = skiff.exchange(&tern).for_worker();
         let mut far = tern.exchange(&skiff);
@@ -8671,16 +8670,6 @@ mod tests {
             readme(&tern, ungiven),
             None,
             "a quest of skiff's it wasn't given never does"
-        );
-        assert_eq!(
-            readme(&skiff, began),
-            None,
-            "the quest the worker began stays on it: skiff's sessions read none of a worker's \
-             words as a quest of their own"
-        );
-        assert!(
-            !skiff.places.given("tern", began),
-            "nor is it given to the worker by its beginning it"
         );
         let ledger = || skiff.places.ledgers().hold(given).expect("held").ledger;
         assert!(
@@ -8730,6 +8719,152 @@ mod tests {
         assert!(
             !skiff.places.ledgers().shares(given),
             "what a worker says of a quest skiff stopped sharing doesn't share it again"
+        );
+    }
+
+    // 259FDF08 43601885: a quest made on a room stayed there, refused at
+    // home as one the worker began, so no other machine could see what a
+    // lane on a room made (QEST-20261204-5S1KK8 and QEST-20261204-VJMOEM
+    // sat on one room). A quest a worker speaks of that this machine has
+    // no record and no ledger of is taken up as one given it to write,
+    // and is from then on a quest of this machine's as any.
+    #[test]
+    fn a_quest_a_worker_began_is_taken_up_to_write_and_served_on() {
+        const BEGAN: &str = "QEST-20261015-TERNQS";
+        const PLAN: &str = "plans/PLAN-20261204-BEGUN.md";
+        let skiff = Machine::new("skiff");
+        let tern = Machine::new("tern");
+        let osprey = Machine::new("osprey");
+        let at = |machine: &Machine, path: &str| {
+            fs::read_to_string(machine.places.quests.join(BEGAN).join(path)).ok()
+        };
+        shared(&tern, BEGAN, "# Begun there\n");
+        put(
+            &tern.places.quests,
+            &format!("{BEGAN}/{PLAN}"),
+            "# A plan\n",
+        );
+        let before = crate::lines::said().len();
+        let mut near = skiff.exchange(&tern).for_worker();
+        let mut far = tern.exchange(&skiff);
+        talk(&mut near, &mut far);
+        talk(&mut near, &mut far);
+
+        assert_eq!(
+            (
+                readme(&skiff, BEGAN).as_deref(),
+                at(&skiff, PLAN).as_deref()
+            ),
+            (Some("# Begun there\n"), Some("# A plan\n")),
+            "the record of a quest the worker began comes, each file a new one"
+        );
+        assert!(
+            skiff.places.given_to_write("tern", BEGAN),
+            "as one given to the worker to write, by the node itself"
+        );
+        let began: Vec<String> = crate::lines::said()[before..]
+            .iter()
+            .filter(|line| line.contains("tern, a worker, began QEST-20261015-TERNQS"))
+            .cloned()
+            .collect();
+        assert_eq!(began.len(), 1, "which the log says once: {began:?}");
+        let here = crate::share::reached::holds_here(&tern.places, BEGAN, "tern").expect("read");
+        let ledger = tern.places.ledgers().read(BEGAN).expect("read");
+        let there = ledger.theirs.get("skiff").cloned().unwrap_or_default();
+        assert_eq!(
+            crate::share::reached::lacking(&here, &there),
+            Vec::<String>::new(),
+            "and the worker hears this machine holds it all, so its wait for it ends"
+        );
+
+        // What a worker may write of any quest given it, and no more.
+        put(&tern.places.quests, &format!("{BEGAN}/harness.log"), "x\n");
+        fs::remove_file(tern.places.quests.join(BEGAN).join(PLAN)).expect("deleted");
+        talk(&mut near, &mut far);
+        assert_eq!(
+            (at(&skiff, "harness.log"), at(&skiff, PLAN).as_deref()),
+            (None, Some("# A plan\n")),
+            "never its harness log, and never a deletion"
+        );
+
+        talk(&mut skiff.exchange(&osprey), &mut osprey.exchange(&skiff));
+        assert_eq!(
+            readme(&osprey, BEGAN).as_deref(),
+            Some("# Begun there\n"),
+            "it is served on as any quest here is"
+        );
+
+        // A quest this machine knows is none the worker began: one whose
+        // record is here unshared, and one this machine stopped sharing.
+        let known = "QEST-20261016-KNOWN1";
+        put(
+            &skiff.places.quests,
+            &format!("{known}/README.md"),
+            "# Ours\n",
+        );
+        shared(&tern, known, "# Theirs\n");
+        skiff.places.ledgers().stop(BEGAN).expect("stopped");
+        shared(&tern, BEGAN, "# Begun there, and written since\n");
+        talk(&mut near, &mut far);
+        assert_eq!(
+            (
+                readme(&skiff, known).as_deref(),
+                readme(&skiff, BEGAN).as_deref()
+            ),
+            (Some("# Ours\n"), Some("# Begun there\n")),
+            "neither is written by the worker"
+        );
+        assert!(
+            !skiff.places.given("tern", known) && !skiff.places.ledgers().shares(BEGAN),
+            "nor given it or shared again by its saying it shares it"
+        );
+    }
+
+    // A room is a machine others may administer, so what it may begin
+    // here has a bound: the sixty-fifth of its own standing is refused
+    // and said, until one of them is shared here no longer.
+    #[test]
+    fn a_worker_begins_no_more_than_sixty_four_quests_standing_here() {
+        let skiff = Machine::new("skiff");
+        let tern = Machine::new("tern");
+        let ids: Vec<String> = (0..65)
+            .map(|n| format!("QEST-20261204-ROOM{n:02}"))
+            .collect();
+        for id in &ids {
+            shared(&tern, id, "# Begun there\n");
+        }
+        let begun = || {
+            let written = |id: &&String| skiff.places.given_to_write("tern", id);
+            ids.iter().filter(written).cloned().collect::<Vec<_>>()
+        };
+        let before = crate::lines::said().len();
+        let mut near = skiff.exchange(&tern).for_worker();
+        let mut far = tern.exchange(&skiff);
+        talk(&mut near, &mut far);
+
+        let taken = begun();
+        assert_eq!(taken.len(), 64, "sixty-four are taken up");
+        let refused = ids.iter().find(|id| !taken.contains(id)).expect("one");
+        assert_eq!(readme(&skiff, refused), None, "the next is refused");
+        assert!(
+            !skiff.places.ledgers().shares(refused),
+            "and isn't shared here"
+        );
+        let said = crate::lines::said()[before..].join("\n");
+        assert!(
+            said.contains(&format!(
+                "tern, a worker, spoke of {refused}, a quest it began past"
+            )),
+            "and said: {said}"
+        );
+
+        skiff.places.ledgers().stop(&taken[0]).expect("stopped");
+        talk(&mut near, &mut far);
+        talk(&mut near, &mut far);
+        assert_eq!(
+            readme(&skiff, refused).as_deref(),
+            Some("# Begun there\n"),
+            "one of them shared here no longer, the next is taken up"
         );
     }
 
