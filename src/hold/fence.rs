@@ -50,3 +50,30 @@ pub fn say_fenced(dir: &Path, id: &str, kind: Kind) -> io::Result<()> {
 pub fn fenced_in(dir: &Path, id: &str) -> Option<Kind> {
     serde_json::from_str(read_small(&fenced(dir, id))?.trim()).ok()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A holder takes its files away as it goes, so a fence said of its
+    // hold after that stayed beside nothing for good (the owner's round
+    // on #778).
+    #[test]
+    fn a_fence_left_beside_no_record_goes_when_the_next_is_said() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        say_fenced(dir.path(), "gone1", Kind::Fence).expect("said as its holder went");
+        for held in ["held1", "held2"] {
+            fs::write(dir.path().join(format!("{held}.json")), "{}").expect("a hold's record");
+            say_fenced(dir.path(), held, Kind::Fence).expect("it is said");
+        }
+        assert_eq!(
+            ["held1", "held2", "gone1"].map(|id| fenced_in(dir.path(), id)),
+            [Some(Kind::Fence), Some(Kind::Fence), None],
+            "each hold that stands keeps its word, and the one that went has none"
+        );
+        assert!(
+            fenced(dir.path(), "gone1").symlink_metadata().is_err(),
+            "nothing is left of it"
+        );
+    }
+}
