@@ -459,6 +459,11 @@ pub const RUNS_NOTHING: &str = "runs-nothing";
 /// holder starts it outside any fence.
 pub const LIFTS_FENCE: &str = "lifts-fence";
 
+/// The key of the refusal a start of the cloud declaring the agent fence
+/// meets on a room the node's `fence-rooms` file doesn't name as keeping
+/// that fence.
+pub const KEEPS_NO_FENCE: &str = "keeps-no-fence";
+
 /// The key of the taint a machine past its queue's processor limit carries.
 pub const CPU_PRESSURE: &str = "cpu-pressure";
 

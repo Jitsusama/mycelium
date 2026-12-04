@@ -77,6 +77,7 @@ pub mod demand;
 mod ended;
 mod enters;
 mod feeding;
+mod fence_rooms;
 mod fences;
 mod formed;
 pub use formed::Formed;
@@ -7309,6 +7310,10 @@ impl<S: Store> Shared<S> {
                 refused
             })
             .unwrap_or_default();
+        // A start of the cloud declaring the agent fence goes only to a
+        // room `fence-rooms` names, while no room says which it keeps.
+        let kept = self.book.fence_rooms();
+        refused.extend(fence_rooms::refused(work, fence, kept.as_ref(), &machines));
         // This machine is measured first, so work asked on a worker stays
         // there unless it names another.
         let work = &placement::asked_on(work, &machines[0], &machines);
@@ -12269,6 +12274,9 @@ impl<S: Store> Shared<S> {
         };
         if reopens {
             return Err(nowhere);
+        }
+        if let Some(why) = fence_rooms::kept_out(&misses) {
+            return Err(why);
         }
         if asked.may_cost {
             return self.start_on_made(asked, &misses, fence).await;

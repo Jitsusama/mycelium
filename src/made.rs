@@ -243,6 +243,10 @@ pub const GRANTS: &str = "grants.json";
 /// share ([`Book::agent_rooms`]).
 pub const AGENT_ROOMS: &str = "agent-rooms";
 
+/// The file beside the book that names the rooms keeping the agent fence
+/// a start declares ([`Book::fence_rooms`]).
+pub const FENCE_ROOMS: &str = "fence-rooms";
+
 /// The file beside the rooms file held while it is written again, so two
 /// changes at once never lose one.
 const ROOMS_LOCK: &str = "agent-rooms.lock";
@@ -550,6 +554,23 @@ impl Book {
         grants
             .into_iter()
             .find(|grant| grant.address.eq_ignore_ascii_case(address) && now < grant.until)
+    }
+
+    /// The rooms that keep the agent fence a start declares, as whoever
+    /// proved each room's image names them: `fence-rooms` beside the
+    /// book, in the shape of `agent-rooms`. Unknown where the file isn't
+    /// there, can't be read or isn't a plain file, so placement goes on as
+    /// it did before the file. Only its first [`ROOMS_AT_MOST`] bytes are
+    /// read.
+    #[must_use]
+    pub fn fence_rooms(&self) -> Option<BTreeSet<String>> {
+        let said = rooms_said(&self.path.with_file_name(FENCE_ROOMS)).ok()?;
+        Some(
+            said.lines()
+                .filter_map(room_of)
+                .map(str::to_owned)
+                .collect(),
+        )
     }
 
     /// The machines made for agents to share, each already up and paid
@@ -1163,6 +1184,32 @@ mod tests {
                 .is_some(),
             "and why is kept, so it is said once"
         );
+    }
+
+    #[test]
+    fn the_rooms_keeping_the_agent_fence_are_unknown_without_their_file() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let book = Book::at(dir.path().join("made.jsonl"));
+        assert_eq!(book.fence_rooms(), None, "no file is unknown");
+        fs::write(dir.path().join(FENCE_ROOMS), "").expect("written");
+        assert_eq!(
+            book.fence_rooms(),
+            Some(BTreeSet::new()),
+            "an empty file names none"
+        );
+        fs::write(
+            dir.path().join(FENCE_ROOMS),
+            "# c60g\nwren # proved\n\n tern \n",
+        )
+        .expect("written");
+        assert_eq!(
+            book.fence_rooms(),
+            Some(BTreeSet::from(["tern".to_owned(), "wren".to_owned()])),
+            "each name a line, as agent-rooms names them"
+        );
+        fs::remove_file(dir.path().join(FENCE_ROOMS)).expect("removed");
+        fs::create_dir(dir.path().join(FENCE_ROOMS)).expect("a folder in its place");
+        assert_eq!(book.fence_rooms(), None, "what isn't a file is unknown");
     }
 
     #[test]
