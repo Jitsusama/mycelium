@@ -9108,4 +9108,44 @@ mod tests {
             "and what it pointed at is left be"
         );
     }
+
+    // 80ECO2 206b1ed5: a room's lend request never crossed home, since the
+    // quest was shared from a scratch with no handover folder, so none was
+    // named and the worker never said what it wrote there. A quest shared
+    // to a worker carries its handover whether or not the maker had one.
+    #[test]
+    fn a_quest_shared_to_a_worker_takes_its_lend_with_no_handover_made_first() {
+        let skiff = Machine::new("skiff");
+        let tern = Machine::new("tern");
+        shared(&skiff, QUEST, "# Given\n");
+        skiff
+            .places
+            .offer_to("tern", QUEST, &[])
+            .expect("the quest shared to tern");
+        talked(&skiff, &tern);
+        assert_eq!(readme(&tern, QUEST).as_deref(), Some("# Given\n"));
+
+        let asked = lend_path(&tern, QUEST, "request.json");
+        fs::create_dir_all(asked.parent().expect("a lend's folder")).expect("made");
+        fs::write(&asked, "{\"size\":\"small\"}\n").expect("written");
+        let lent = skiff.places.state.join("lends-for");
+        fs::write(&lent, "tern\n").expect("the lends' list written");
+        let gates = Arc::new(
+            Gates::new(
+                PathBuf::from("/bin/true"),
+                skiff.places.state.join("answers-for"),
+            )
+            .expect("the gates")
+            .lending(lent),
+        );
+        let mut near = skiff.exchange(&tern).for_worker().gating(Some(gates));
+        let mut far = tern.exchange(&skiff);
+        talk(&mut near, &mut far);
+
+        assert_eq!(
+            fs::read_to_string(lend_path(&skiff, QUEST, "request.json")).ok(),
+            Some("{\"size\":\"small\"}\n".to_owned()),
+            "the worker's lend request is taken though skiff had no handover"
+        );
+    }
 }
