@@ -467,6 +467,16 @@ impl Drop for Files {
     }
 }
 
+/// Whether this process's account may enter `folder`, as a held program
+/// begun there needs. A holder whose account may not, holding through a
+/// launcher that runs its program as another account, as a room's runs
+/// its worker, is told words that enter the folder as that account
+/// within the launcher, and begins the launcher where it stands.
+#[must_use]
+pub fn enters(folder: &Path) -> bool {
+    rustix::fs::access(folder, rustix::fs::Access::EXEC_OK).is_ok()
+}
+
 /// How `command` starts, as `holding` says, told its wake, next-command
 /// and steers files.
 fn starting(
@@ -486,8 +496,10 @@ fn starting(
     // A holder standing in its folder already, as one told to start
     // exactly where the node judged does, lets its program begin where it
     // stands, never finding the folder again by a name that may lead
-    // elsewhere by then.
-    if std::env::current_dir().ok().as_deref() != Some(holding.folder) {
+    // elsewhere by then. One that can't enter its folder begins the words
+    // it holds through where it stands, as they enter the folder as the
+    // account they run as ([`enters`]).
+    if std::env::current_dir().ok().as_deref() != Some(holding.folder) && enters(holding.folder) {
         command.current_dir(holding.folder);
     }
     command

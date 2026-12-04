@@ -2579,6 +2579,7 @@ fn run(realm: Option<String>, socket: Option<PathBuf>, action: Action) -> io::Re
                 enter_exactly(&folder)?;
             }
             let within = within.map(|Within(words)| words).unwrap_or_default();
+            let within = entered_within(within, &folder, exactly)?;
             let through = held_through(&within, login, &realm, kit.as_deref());
             hold_here(&realm, &id, &folder, &through, &command, &socket)
         }
@@ -4723,6 +4724,45 @@ fn held_through(within: &[String], login: bool, realm: &str, kit: Option<&Path>)
         through.extend(login_shell(realm, kit));
     }
     through
+}
+
+/// What a launcher's shell runs to enter the folder its first word names
+/// before running the rest.
+const ENTERS: &str = r#"cd -- "$0" && exec "$@""#;
+
+/// The words a held program starts `within`, a fence's launcher, entering
+/// `folder` within it where this holder's account can't, as a room's
+/// launcher runs a lane as its worker, whose home the node's account
+/// can't enter: the holder then begins the launcher where it stands. One
+/// told to begin `exactly` stands in its folder already.
+///
+/// # Errors
+///
+/// When this account can't enter `folder` and no launcher runs the
+/// program as another, or the folder's name isn't UTF-8.
+fn entered_within(within: Vec<String>, folder: &Path, exactly: bool) -> io::Result<Vec<String>> {
+    if exactly || hold::holder::enters(folder) {
+        return Ok(within);
+    }
+    if within.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!(
+                "this holder's account can't enter {}, and no launcher runs its program as one \
+                 that can",
+                folder.display()
+            ),
+        ));
+    }
+    let Some(named) = folder.to_str() else {
+        return Err(io::Error::other(format!(
+            "{} can't be named to a launcher, as it isn't UTF-8",
+            folder.display()
+        )));
+    };
+    let mut words = within;
+    words.extend(["/bin/sh", "-c", ENTERS, named].map(str::to_owned));
+    Ok(words)
 }
 
 /// A fence's launcher, as the words a held program starts within.
