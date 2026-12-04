@@ -311,12 +311,19 @@ impl Places {
 
     /// Shares `quest` as [`Self::offer`] does, asked for machine `to`,
     /// and gives it to `to`, so a worker there is served it; nothing
-    /// above it is given, so a worker is served the quest alone.
+    /// above it is given, so a worker is served the quest alone. Its
+    /// [`HANDOVER`] is shared always, made empty when it isn't there, as
+    /// a worker's lends, gates and outbox cross home only through it.
     ///
     /// # Errors
     ///
-    /// As [`Self::offer`], or when the gift can't be marked.
+    /// As [`Self::offer`], or when the handover can't be made or the
+    /// gift can't be marked.
     pub fn offer_to(&self, to: &str, quest: &str, scratch: &[String]) -> io::Result<String> {
+        // Only for a quest that is here, so a refused one leaves no folder.
+        if is_quest(quest) && self.record(quest).is_dir() {
+            fs::create_dir_all(self.scratch.join(quest).join(HANDOVER))?;
+        }
         let said = self.offer(quest, scratch)?;
         self.give(to, quest).map_err(|error| {
             io::Error::new(
