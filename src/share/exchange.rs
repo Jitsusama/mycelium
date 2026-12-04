@@ -7836,6 +7836,25 @@ mod tests {
         );
     }
 
+    // PROTOCOL.md said a named folder past 1 GiB or a file past 64 MiB is
+    // refused, and `share --scratch`'s help the same of the folder, while
+    // the node refuses past 4 GiB and 512 MiB: whoever sized a carry by
+    // what was written went by a quarter and an eighth of what crosses.
+    // Both say what the node holds, and are read here against it.
+    #[test]
+    fn what_is_written_of_a_named_folders_limits_is_what_the_node_holds() {
+        let said = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert_eq!(MOST_FILES, 10_000, "written as 10,000");
+        let folder = format!("more than 10,000 files or {} GiB", MOST_BYTES >> 30);
+        let file = format!("a file over {} MiB", LARGEST_FILE >> 20);
+        let protocol = said(include_str!("../../PROTOCOL.md"));
+        let written = format!("A folder holding {folder}, or {file}, is refused when named");
+        assert!(protocol.contains(&written), "PROTOCOL.md says: {written}");
+        let help = said(&include_str!("../main.rs").replace("///", ""));
+        let written = format!("one holding {folder}, or {file}, is refused");
+        assert!(help.contains(&written), "share's help says: {written}");
+    }
+
     #[test]
     fn a_long_sessions_file_is_named_but_one_past_the_largest_is_refused() {
         let skiff = Machine::new("skiff");
