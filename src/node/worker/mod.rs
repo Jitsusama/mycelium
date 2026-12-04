@@ -185,6 +185,36 @@ struct Holding {
     names: Vec<String>,
     /// Its own quest's group, if its presence names a quest.
     quest: Option<Group>,
+    /// The groups its presence lists, each as the mesh writes one, lower
+    /// case: what it hears beside its own names and quest. A session
+    /// writes its presence as it likes, so none is a peer's own group or
+    /// the machine's, and only the first [`MOST_GROUPS`] count.
+    groups: Vec<String>,
+}
+
+/// How many of the groups a presence lists a session hears, so a watch
+/// judges each message against a list of bounded length.
+const MOST_GROUPS: usize = 64;
+
+impl Holding {
+    /// Whether the session hears what is sent to `group`: its own quest,
+    /// one of its names, this machine's own group, which every session of
+    /// the machine hears, or a group its presence lists, as the mesh
+    /// judges who is within one ([`mesh::within`]).
+    fn hears(&self, group: &Group) -> bool {
+        if self.quest.as_ref() == Some(group) {
+            return true;
+        }
+        if let Some(peer) = group.as_str().strip_prefix("peer.") {
+            return self.names.iter().any(|name| name.to_lowercase() == peer);
+        }
+        let target = mesh::target_for(group);
+        mesh::machine_wide(&target)
+            || self
+                .groups
+                .iter()
+                .any(|member| mesh::within(member, &target))
+    }
 }
 
 impl Holdings {
@@ -570,11 +600,34 @@ fn holding_of(presence: &Value) -> Result<Holding, String> {
         .and_then(Value::as_str)
         .and_then(|quest| quest.rsplit('-').next())
         .and_then(|tail| mesh::group_for(&format!("#quest/{}", tail.to_lowercase())));
+    let groups = presence
+        .get("groups")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter_map(group_said)
+        .take(MOST_GROUPS)
+        .collect();
     Ok(Holding {
         session: session.to_owned(),
         names: names(session, presence),
         quest,
+        groups,
     })
+}
+
+/// The group `target` names, as the mesh writes one, lower case, if it
+/// is a group a worker's session may say to or list as its own: of the
+/// mesh's shape, and neither a peer's own group, however it is spelled,
+/// nor the machine's.
+fn group_said(target: &str) -> Option<String> {
+    if !target.starts_with('#') {
+        return None;
+    }
+    let group = mesh::group_for(target)?;
+    let written = mesh::target_for(&group);
+    (written.starts_with('#') && !mesh::machine_wide(&written)).then_some(written)
 }
 
 /// The names a presence of `session` saying `body` answers to: its id and
@@ -608,9 +661,9 @@ fn id_parts(id: &str) -> Option<(i64, &str, u32)> {
 /// milliseconds), written again by the node with only the fields the mesh
 /// reads, each judged: its id of the mesh's shape, naming its sender and
 /// stamped within a minute of the node's clock at its time to the
-/// millisecond; its sender one of the session's names; every group it
-/// goes to within the worker's reach; and no intent but news, a question
-/// or a finding. Anything else in it is let go. Its process is `pid`, the
+/// millisecond; its sender one of the session's names; each it goes to a
+/// peer by address or a group, never the machine's; and no intent but
+/// news, a question or a finding. Anything else in it is let go. Its process is `pid`, the
 /// connection's as this machine's kernel names it, not the one its id
 /// gives: a fenced session runs in a process namespace of its own, where
 /// every one is 1, and the harness hands a peer only what a process
@@ -658,7 +711,7 @@ fn rebuilt(
             holding.session
         ));
     }
-    let to = targets(message.get("to"), holding)?;
+    let to = targets(message.get("to"))?;
     let text = words("text")?.ok_or("a message says something")?;
     let mut body = json!({
         "v": 1, "id": id, "at": at, "from": from, "to": to, "text": text, "pid": pid,
@@ -690,9 +743,13 @@ fn rebuilt(
     Ok((id.to_owned(), body))
 }
 
-/// The groups `to` names, as the mesh writes them, when each is within
-/// `holding`'s reach: a peer by address, or its own quest.
-fn targets(to: Option<&Value>, holding: &Holding) -> Result<Vec<String>, String> {
+/// The groups `to` names, as the session wrote them, when each is one a
+/// worker may say to: a peer by address, or any group of the mesh's but
+/// the machine's, which steers every session here. A lane works with
+/// cells of other quests, so it reaches their groups as any session
+/// does (ruled on 4 December 2026); what it may say there is still no
+/// hold, pivot or end of one.
+fn targets(to: Option<&Value>) -> Result<Vec<String>, String> {
     let to = to
         .and_then(Value::as_array)
         .filter(|to| !to.is_empty())
@@ -703,11 +760,15 @@ fn targets(to: Option<&Value>, holding: &Holding) -> Result<Vec<String>, String>
             let peer = target.strip_prefix('@').is_some_and(|address| {
                 !address.is_empty() && address.bytes().all(|byte| byte.is_ascii_alphanumeric())
             });
-            if peer || own_quest(target, holding) {
+            if peer || group_said(target).is_some() {
                 Ok(target.to_owned())
+            } else if mesh::machine_wide(target) {
+                Err(format!(
+                    "{target} is the whole machine's, which a worker can't say to"
+                ))
             } else {
                 Err(format!(
-                    "{target} is beyond a worker's reach: its own quest and peers by address"
+                    "{target} is no group of the mesh's, nor a peer by address"
                 ))
             }
         })
@@ -733,7 +794,7 @@ impl Watch {
     /// anything more, hangs up or falls behind, or the session is no
     /// longer present through its process.
     async fn keep<S: Store>(
-        &self,
+        mut self,
         shared: &Shared<S>,
         holdings: &Holdings,
         recent: usize,
@@ -749,9 +810,12 @@ impl Watch {
             tokio::select! {
                 event = events.recv() => {
                     let Some(event) = event else { break };
-                    if holdings.held_by(self.pid, &self.holding.session).is_none() {
+                    // Judged by what the session holds now, so a group it
+                    // joined since the watch began is heard.
+                    let Some(holding) = holdings.held_by(self.pid, &self.holding.session) else {
                         break;
-                    }
+                    };
+                    self.holding = holding;
                     let Some(heard) = self.heard(&event, |id| shared.store.message(id)) else {
                         continue;
                     };
@@ -786,18 +850,15 @@ impl Watch {
         }
     }
 
-    /// Whether `message` goes to a group within the session's reach, and
-    /// that the watch asked for, if it asked.
+    /// Whether `message` goes to a group the session hears
+    /// ([`Holding::hears`]), and that the watch asked for, if it asked.
     fn reaches(&self, message: &Message) -> bool {
         message.groups.iter().any(|group| {
-            let ours = self.holding.quest.as_ref() == Some(group)
-                || self.holding.names.iter().any(|name| {
-                    group.as_str().strip_prefix("peer.") == Some(name.to_lowercase().as_str())
-                });
-            ours && self
-                .groups
-                .as_ref()
-                .is_none_or(|groups| groups.matches(group))
+            self.holding.hears(group)
+                && self
+                    .groups
+                    .as_ref()
+                    .is_none_or(|groups| groups.matches(group))
         })
     }
 

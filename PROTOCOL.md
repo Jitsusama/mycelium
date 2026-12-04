@@ -5072,18 +5072,26 @@ The node writes a message again with only the fields the mesh reads,
 keeping it only when its id is of the mesh's shape, names its sender
 and was stamped within a minute of the node's clock, its `at` is its
 id's time to the millisecond, its sender is one of the presence's
-names, and it goes only to peers by address or to the presence's
-own quest, the group its `quest` field's last part names. Its intent
-is none, `fyi`, `question` or `finding`; it ends no hold and invites
-only to its own quest. A message whose id is said already is refused.
+names, and each it goes to is a peer by address or a group of the
+mesh's, any but the machine's: a lane works with cells of other
+quests, so it says to their groups as any session does. Its intent
+is none, `fyi`, `question` or `finding`, so it holds and pivots
+none; it ends no hold and invites only to its own quest, the group
+its `quest` field's last part names. A message whose id is said
+already is refused.
 It answers `{"Ok": {"Sent": {...}}}` with the file it kept.
 
 A second connection of the same process may ask `{"Watch":
 {"session", "groups"?, "since"?, "recent"?}}` for a session it holds,
 answered `{"Ok": "Watching"}`. It hears `{"MessagesChanged":
 {"messages"}}` then `{"Message": {"message"}}` for each new one, each
-in its file's shape, and only those to the session's own addresses
-or quest, which `groups` narrows. `recent` counts the latest of all
+in its file's shape, and only those the session hears: what goes to
+one of its addresses, to its own quest, to this machine's group, or
+to a group its presence lists in `groups`, to one above such a group
+or, for a quest, to one its chain names. The first 64 it lists of the
+mesh's shape count, none a peer's own group or the machine's, as its
+presence stands when each message comes, so a pivot its orchestrator
+sends its orchestration is heard. The ask's `groups` narrows them. `recent` counts the latest of all
 messages before they are narrowed, a thousand when `since` is given
 and none otherwise; `since` keeps those after it, by time then id, so
 one the node doesn't hold starts from its time. The watch ends at
