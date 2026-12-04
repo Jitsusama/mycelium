@@ -32992,6 +32992,144 @@ esac
         assert!(stopped.is_ok(), "the node stops cleanly: {stopped:?}");
     }
 
+    /// A holder in `dir` that keeps in `held` the record and socket of
+    /// the hold it was named, as a holder writes its record, and stands
+    /// past the time a start watches it for. Its program does what the
+    /// command's last word says once the holder has said it holds:
+    /// `parks` has its record say it parked a second on, so a start
+    /// that read it as its holder said it holds would miss it, `hangs`
+    /// leaves only the program's own word that it quits to park,
+    /// `restarts` leaves that word beside its own wake, as a program
+    /// starting again by itself does, and any other runs on. One whose
+    /// command resumes a session is recorded parked before the holder
+    /// says it holds, as one waiting for its turn is.
+    fn holder_whose_program_may_park(dir: &Path, held: &Path) -> PathBuf {
+        let holder = dir.join("parking-holder");
+        let script = r#"#!/bin/sh
+while [ $# -gt 1 ] && [ "$1" != --id ]; do shift; done
+id=$2 how=runs
+for word; do case $word in parks | hangs | restarts | --session) how=$word ;; esac; done
+say() {
+  printf '{"id":"%s","command":["pi"],"folder":"/","holder":HOLDER,"pid":%s,"since":"2026-12-04T06:00:00Z"}' "$id" "$1" > HELD/."$id".json.tmp
+  mv HELD/."$id".json.tmp HELD/"$id".json
+}
+if [ "$how" = --session ]; then say '0,"parked":true'; else say 5151; fi
+: > HELD/"$id".sock
+echo held
+if [ "$how" = parks ]; then sleep 0.2; say '0,"parked":true'; fi
+if [ "$how" = hangs ]; then : > HELD/"$id".parked; fi
+if [ "$how" = restarts ]; then : > HELD/"$id".parked; : > HELD/"$id".wake; fi
+exec sleep LASTS >/dev/null 2>&1
+"#;
+        crate::stand_in::program(
+            &holder,
+            &script
+                .replace("LASTS", "6")
+                .replace("HOLDER", &std::process::id().to_string())
+                .replace("HELD", &held.display().to_string()),
+        );
+        holder
+    }
+
+    /// A start of `command` here, under the asker's name `once` for it.
+    fn once_here_of(command: &[&str], once: Option<&str>) -> Request {
+        let Request::Start(start) = once_here(once) else {
+            panic!("a start is asked");
+        };
+        Request::Start(Start {
+            command: command.iter().map(|&word| word.to_owned()).collect(),
+            ..start
+        })
+    }
+
+    // 9R6RA6 (4 Dec): a start whose program parked as it began, as a pi
+    // that its bar refuses or that eases at once does, answered as any
+    // start, so its asker took a parked session for one at work.
+    #[tokio::test]
+    async fn a_start_whose_program_parked_as_it_began_says_so() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let socket = dir.path().join("skiff").join("work.sock");
+        let mut given = given_beside(&socket, None, None);
+        let holder = holder_whose_program_may_park(dir.path(), &given.held);
+        let held = given.held.clone();
+        given.starter = Some(Starter {
+            program: holder,
+            scope: start::Scope::None,
+            kit: None,
+            worker_socket: None,
+        });
+        let (_stop, _node) = alone_with(&Memory::default(), &socket, given);
+        asks_as_person(&socket);
+
+        // Each holder stands past the start's watch, so they are asked
+        // at once, and each is answered as the watch ends.
+        let asked = |command: &'static [&'static str], once: Option<&'static str>| {
+            let socket = socket.clone();
+            async move {
+                let answer = ask(socket, once_here_of(command, once)).await;
+                serde_json::to_value(&answer).expect("an answer is JSON")
+            }
+        };
+        let (parked, hung, runs, waits, restarts) = tokio::join!(
+            asked(&["pi", "parks"], Some("parked-as-it-began")),
+            asked(&["pi", "hangs"], None),
+            asked(&["pi"], None),
+            asked(&["pi", "--session", "s-1"], None),
+            asked(&["pi", "restarts"], None),
+        );
+        assert_eq!(
+            parked["Ok"]["Started"]["parked"],
+            json!(true),
+            "a start whose program parked while it was watched says so: {parked}"
+        );
+        assert_eq!(
+            hung["Ok"]["Started"]["parked"],
+            json!(true),
+            "so does one whose program said it quits to park and hasn't ended yet: {hung}"
+        );
+        assert!(
+            runs["Ok"]["Started"]["held"].is_string()
+                && runs["Ok"]["Started"].get("parked").is_none(),
+            "one whose program runs is answered as before, saying nothing of it: {runs}"
+        );
+        assert!(
+            waits["Ok"]["Started"]["held"].is_string()
+                && waits["Ok"]["Started"].get("parked").is_none(),
+            "one resuming a session is recorded parked while it waits for its turn, and \
+             starts by itself, so nothing is said of it: {waits}"
+        );
+        assert!(
+            restarts["Ok"]["Started"]["held"].is_string()
+                && restarts["Ok"]["Started"].get("parked").is_none(),
+            "nor of one that quits to start again by itself, a wake said beside its word: \
+             {restarts}"
+        );
+        let logged = crate::lines::said();
+        let logged_parked = |answer: &Value| {
+            let id = answer["Ok"]["Started"]["held"].as_str().expect("its hold");
+            let line = format!("{id} was parked once its start had watched it");
+            logged.iter().any(|said| said.contains(&line))
+        };
+        assert!(
+            logged_parked(&parked)
+                && logged_parked(&hung)
+                && ![&runs, &waits, &restarts].into_iter().any(logged_parked),
+            "the node's log says which it read as parked, and no other: {logged:?}"
+        );
+        // Its record says it runs again, as one woken since does.
+        let id = parked["Ok"]["Started"]["held"].as_str().expect("its hold");
+        let runs_again = json!({"id": id, "command": ["pi"], "folder": "/", "pid": 5151,
+                                "holder": std::process::id(), "since": "2026-12-04T06:00:00Z"});
+        fs::write(held.join(format!("{id}.json")), runs_again.to_string())
+            .expect("its record is written");
+        let again = asked(&["pi", "parks"], Some("parked-as-it-began")).await;
+        assert_eq!(
+            again, parked,
+            "asked again under its name, it is answered as it first was, whatever its hold \
+             says by then"
+        );
+    }
+
     // A start the asking node sends on goes as a relay, under the name
     // it gives it there; asked again after its link stopped waiting, the
     // node that started it answers that start rather than another.
@@ -38566,6 +38704,10 @@ esac
         tokio::pin!(sprouting);
         let given = holder_given(dir.path(), &mut sprouting).await;
         let held = given_after(&given, "--id").to_owned();
+        // Its program says it quits to park before its holder says it
+        // holds, so its start sees it parked.
+        fs::create_dir_all(dir.path().join("held")).expect("the held folder is made");
+        fs::write(hold::parked(&dir.path().join("held"), &held), "").expect("its word");
         let mut let_go = LetGo::default();
         let (holder, program) = holds_for_real(&dir.path().join("held"), &held);
         let_go.0.extend([holder, program]);
@@ -38597,6 +38739,16 @@ esac
         assert_eq!(
             (started.machine.as_str(), started.held.as_str()),
             ("skiff", held.as_str())
+        );
+        let said = serde_json::to_value(&started).expect("an answer is JSON");
+        assert!(
+            said.get("parked").is_none(),
+            "a session of it present runs, whatever its start saw: {said}"
+        );
+        let saw = format!("{held} was parked once its start had watched it");
+        assert!(
+            crate::lines::said().iter().any(|line| line.contains(&saw)),
+            "and its start did see it parked, as the node's log says"
         );
     }
 
