@@ -39,6 +39,10 @@ pub fn mycelium(home: &Path, args: &[&str]) -> Command {
         .env("XDG_DATA_HOME", home.join("d"))
         .env("XDG_CACHE_HOME", home.join("k"))
         .env_remove("INVOCATION_ID")
+        // No worker socket of the session running the tests, as one on a
+        // room is told: what is read before the node here stands would
+        // be read from the node the tests run under.
+        .env_remove("MYCELIUM_WORKER_SOCKET")
         .stdin(Stdio::null());
     command
 }
