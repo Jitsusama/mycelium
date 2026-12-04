@@ -3,8 +3,10 @@
 //! node, rather than writing the mesh's folders, which would let them say
 //! anything as anyone. The node answers only that account, keeps each
 //! presence under its own process, and judges every message before it is
-//! kept, so a worker reaches its own quest and peers by address and
-//! steers nothing. Its starts are a lane sprouted below the hold it runs
+//! kept, so a worker says to a peer by address or to a group of the
+//! mesh's below its first part, never the machine's, hears the groups
+//! its presence lists and what the machine's says, and steers nothing.
+//! Its starts are a lane sprouted below the hold it runs
 //! in ([`sprout`]) and a builder borrowed of the machine that made it
 //! ([`lend`]), each asked by the session the kernel's word names.
 
@@ -106,11 +108,12 @@ enum Asked {
     /// ask of a connection of its own. It names nothing, so a read can't
     /// reach past this machine (ISXEG8, 2 December).
     Cells(serde_json::Map<String, Value>),
-    /// The messages within its reach, on a connection of its own.
+    /// The messages its session hears ([`Holding::hears`]), on a
+    /// connection of its own.
     Watch {
-        /// The session, present through this process, whose reach it is.
+        /// The session, present through this process, that hears them.
         session: String,
-        /// Narrows what is sent to these groups, within its reach.
+        /// Narrows what is sent to these groups, among those it hears.
         #[serde(default)]
         groups: Option<Pattern>,
         /// The message after which the first state begins.
@@ -188,13 +191,29 @@ struct Holding {
     /// The groups its presence lists, each as the mesh writes one, lower
     /// case: what it hears beside its own names and quest. A session
     /// writes its presence as it likes, so none is a peer's own group or
-    /// the machine's, and only the first [`MOST_GROUPS`] count.
+    /// the machine's, and only the first [`MOST_GROUPS`] count, each no
+    /// longer than [`LONGEST_GROUP`].
     groups: Vec<String>,
+    /// How many of what its presence lists as groups don't count, said
+    /// in the log as it changes: the link carries a group's words to a
+    /// session listing it by a rule of its own, so a group that doesn't
+    /// count here is one whose words come and are never heard.
+    uncounted: usize,
 }
 
 /// How many of the groups a presence lists a session hears, so a watch
 /// judges each message against a list of bounded length.
 const MOST_GROUPS: usize = 64;
+
+/// The kinds of group the mesh makes for every quest, repository and
+/// orchestration, each named alone: every session in any quest is
+/// within `#quest`, so a message to it reaches the realm.
+const WHOLE_KINDS: [&str; 3] = ["#quest", "#repo", "#orchestration"];
+
+/// How long a group a session lists or says to may be, in bytes, so
+/// each of that list is bounded too: a quest's chain of eight ids
+/// takes 64.
+const LONGEST_GROUP: usize = 128;
 
 impl Holding {
     /// Whether the session hears what is sent to `group`: its own quest,
@@ -277,12 +296,15 @@ impl Holdings {
 
     /// What `session` holds through a connection of process `pid`'s.
     fn held_by(&self, pid: i32, session: &str) -> Option<Holding> {
+        // Found before it is copied: a watch asks at each event, with
+        // every connection waiting on this lock.
         self.lock()
             .connections
             .values()
             .filter(|connection| connection.pid == pid)
-            .filter_map(|connection| connection.holding.clone())
+            .filter_map(|connection| connection.holding.as_ref())
             .find(|holding| holding.session == session)
+            .cloned()
     }
 }
 
@@ -513,8 +535,11 @@ impl<S: Store> Present<'_, S> {
                 fields.insert("wake".to_owned(), Value::String(wake));
             }
         }
-        let session = holding.session.clone();
+        let (session, uncounted) = (holding.session.clone(), holding.uncounted);
         let was = self.holdings.hold(self.id, holding)?;
+        // Said as it changes, so a session that lists them at each
+        // presence fills no log.
+        let recounted = was.as_ref().map(|was| was.uncounted) != Some(uncounted);
         if let Err(error) = self.shared.store.put_own_presence(&session, &body) {
             let anothers = crate::store::anothers(&error);
             if anothers && was.as_ref().is_some_and(|was| was.session == session) {
@@ -541,6 +566,14 @@ impl<S: Store> Present<'_, S> {
             said!(
                 "a worker's presence of {} couldn't be let go: {error}",
                 was.session
+            );
+        }
+        if recounted && uncounted > 0 {
+            said!(
+                "a worker's presence of {session} lists {uncounted} groups that don't count: \
+                 past the first {MOST_GROUPS}, longer than {LONGEST_GROUP} bytes, a peer's \
+                 own or the machine's, or of no shape the mesh reads; what is said to one \
+                 isn't heard through its watch"
             );
         }
         Ok(Said::Present)
@@ -576,7 +609,18 @@ impl<S: Store> Present<'_, S> {
             ));
         }
         if let Some(steers) = mesh::steers(&body, |earlier| store.message(earlier)) {
-            return Err(format!("{id} is {steers}, which a worker can't say"));
+            // What the machine's group says is heard on a watch, and
+            // an answer naming it stays the machine's, so it is told
+            // the one way left to answer.
+            let answered = if steers.contains("whole machine") {
+                "; what the whole machine hears is answered by a message of its own, by \
+                 address, naming none it answers"
+            } else {
+                ""
+            };
+            return Err(format!(
+                "{id} is {steers}, which a worker can't say{answered}"
+            ));
         }
         match store.put_message(&id, &body) {
             Ok(true) => Ok(Said::Sent(body)),
@@ -600,29 +644,30 @@ fn holding_of(presence: &Value) -> Result<Holding, String> {
         .and_then(Value::as_str)
         .and_then(|quest| quest.rsplit('-').next())
         .and_then(|tail| mesh::group_for(&format!("#quest/{}", tail.to_lowercase())));
-    let groups = presence
-        .get("groups")
-        .and_then(Value::as_array)
+    let listed = presence.get("groups").and_then(Value::as_array);
+    let groups: Vec<String> = listed
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
         .filter_map(group_said)
         .take(MOST_GROUPS)
         .collect();
+    let uncounted = listed.map_or(0, Vec::len) - groups.len();
     Ok(Holding {
         session: session.to_owned(),
         names: names(session, presence),
         quest,
         groups,
+        uncounted,
     })
 }
 
 /// The group `target` names, as the mesh writes one, lower case, if it
 /// is a group a worker's session may say to or list as its own: of the
 /// mesh's shape, and neither a peer's own group, however it is spelled,
-/// nor the machine's.
+/// nor the machine's, and no longer than [`LONGEST_GROUP`].
 fn group_said(target: &str) -> Option<String> {
-    if !target.starts_with('#') {
+    if !target.starts_with('#') || target.len() > LONGEST_GROUP {
         return None;
     }
     let group = mesh::group_for(target)?;
@@ -664,8 +709,8 @@ fn id_parts(id: &str) -> Option<(i64, &str, u32)> {
 /// millisecond; its sender one of the session's names; each it goes to a
 /// peer by address or a group, never the machine's; and no intent but
 /// news, a question or a finding. Anything else in it is let go. Its
-/// process is `pid`, the connection's as this machine's kernel names it, not the one its id
-/// gives: a fenced session runs in a process namespace of its own, where
+/// process is `pid`, the connection's as this machine's kernel names
+/// it, not the one its id gives: a fenced session runs in a process namespace of its own, where
 /// every one is 1, and the harness hands a peer only what a process
 /// other than its own wrote, so lanes on rooms dropped each other's words
 /// as their own (2 December, room to room).
@@ -743,12 +788,18 @@ fn rebuilt(
     Ok((id.to_owned(), body))
 }
 
-/// The groups `to` names, as the session wrote them, when each is one a
-/// worker may say to: a peer by address, or any group of the mesh's but
-/// the machine's, which steers every session here. A lane works with
-/// cells of other quests, so it reaches their groups as any session
-/// does (ruled on 4 December 2026); what it may say there is still no
-/// hold, pivot or end of one.
+/// The groups `to` names, each as the mesh writes it, when each is one
+/// a worker may say to: a peer by address, or a group of the mesh's
+/// that is neither the machine's, which steers every session here, nor
+/// a whole kind of them ([`WHOLE_KINDS`]), which every group of that
+/// kind is within, so it reaches wider than the machine's does. A lane
+/// works
+/// with cells of other quests, so it reaches their groups as any
+/// session does (ruled on 4 December 2026); what it may say there is
+/// still no hold, pivot or end of one. A group is written as the mesh
+/// writes it, lower case with `/` between its parts, however the
+/// session spelled it, so the file, the link and a watch agree on
+/// which it is.
 fn targets(to: Option<&Value>) -> Result<Vec<String>, String> {
     let to = to
         .and_then(Value::as_array)
@@ -760,11 +811,21 @@ fn targets(to: Option<&Value>) -> Result<Vec<String>, String> {
             let peer = target.strip_prefix('@').is_some_and(|address| {
                 !address.is_empty() && address.bytes().all(|byte| byte.is_ascii_alphanumeric())
             });
-            if peer || group_said(target).is_some() {
+            if peer {
                 Ok(target.to_owned())
+            } else if let Some(group) = group_said(target) {
+                if WHOLE_KINDS.contains(&group.as_str()) {
+                    Err(format!(
+                        "{target} is every group of its kind at once, which a worker \
+                         can't say to: name one of them"
+                    ))
+                } else {
+                    Ok(group)
+                }
             } else if mesh::machine_wide(target) {
                 Err(format!(
-                    "{target} is the whole machine's, which a worker can't say to"
+                    "{target} is the whole machine's, which a worker hears and can't say \
+                     to: answer what is said there with a message of its own, by address"
                 ))
             } else {
                 Err(format!(

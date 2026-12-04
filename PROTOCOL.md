@@ -5073,12 +5073,18 @@ keeping it only when its id is of the mesh's shape, names its sender
 and was stamped within a minute of the node's clock, its `at` is its
 id's time to the millisecond, its sender is one of the presence's
 names, and each it goes to is a peer by address or a group of the
-mesh's, any but the machine's: a lane works with cells of other
-quests, so it says to their groups as any session does. Its intent
-is none, `fyi`, `question` or `finding`, so it holds and pivots
-none; it ends no hold and invites only to its own quest, the group
-its `quest` field's last part names. A message whose id is said
-already is refused.
+mesh's, written as the mesh writes one however the session spelled
+it: any but the machine's or a whole kind named alone (`#quest`,
+`#repo`, `#orchestration`), which every group of its kind is
+within. A lane works with cells of other quests, so it says
+to their groups as any session does. Its intent is none, `fyi`,
+`question` or `finding`, so it holds and pivots none; it ends no
+hold and invites only to its own quest, the group its `quest`
+field's last part names. What the machine's group says it hears,
+and can answer only by a message of its own, by address, naming
+none it answers: one naming what the machine's group said is the
+machine's too, and refused. A message whose id is said already is
+refused.
 It answers `{"Ok": {"Sent": {...}}}` with the file it kept.
 
 A second connection of the same process may ask `{"Watch":
@@ -5089,9 +5095,16 @@ in its file's shape, and only those the session hears: what goes to
 one of its addresses, to its own quest, to this machine's group, or
 to a group its presence lists in `groups`, to one above such a group
 or, for a quest, to one its chain names. The first 64 it lists of the
-mesh's shape count, none a peer's own group or the machine's, as its
-presence stands when each message comes, so a pivot its orchestrator
-sends its orchestration is heard. The ask's `groups` narrows them. `recent` counts the latest of all
+mesh's shape count, each of at most 128 bytes and none a peer's own
+group or the machine's; the node's log says how many it lists that
+don't count, as that changes. Each message is judged by the presence
+as it stands when the watch reads the message, so a pivot its
+orchestrator sends its orchestration is heard, and a client that
+changes its groups asks its watch again with `since` for what came
+meanwhile. A group first listed brings what was sent to it within
+the hour and held back from this machine, each as a `Message`, an
+old hold or pivot among them, which a client judges by its time.
+The ask's `groups` narrows them. `recent` counts the latest of all
 messages before they are narrowed, a thousand when `since` is given
 and none otherwise; `since` keeps those after it, by time then id, so
 one the node doesn't hold starts from its time. The watch ends at
