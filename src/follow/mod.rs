@@ -25,7 +25,9 @@
 //!    the second fails the run.
 //! 2. The node doesn't say which machine this is: the run fails, but
 //!    where what is kept says the node restarts on the build (4),
-//!    which is nothing, and the run ends there.
+//!    which is nothing, and the run ends there. A run that fails so,
+//!    or because what it does can't be kept, still says what it did
+//!    with each kind before ([`Ran`]).
 //! 3. The node's `taken` fact says how a take of that path ended, no
 //!    earlier than what is kept and other than it: that ending is
 //!    kept, and nothing is asked. A take asked by hand is followed so,
@@ -292,17 +294,33 @@ pub fn build(program: &Path) -> Option<PathBuf> {
     Some(store.join(name))
 }
 
+/// What a run did: a line for each kind it reached, in their order,
+/// and why it stopped before the rest, where it did.
+#[derive(Debug)]
+pub struct Ran {
+    /// What it did with each kind it reached.
+    pub lines: Vec<Line>,
+    /// Why it stopped: the node didn't say which machine this is and
+    /// nothing kept says it restarts, or what the run does couldn't be
+    /// kept.
+    pub stopped: Option<io::Error>,
+}
+
 /// Follows each kind's record, mycelium first, asking `node` to take
 /// what one names and this machine lacks, and says what it did with
 /// each, in that order. A node that restarts on a build, or one that
 /// doesn't answer, ends the run before the kinds after.
-///
-/// # Errors
-///
-/// Where the node doesn't say which machine this is and nothing kept
-/// says it restarts, or what the run does can't be kept.
-pub fn follow(given: &Given, node: &mut dyn Node) -> io::Result<Vec<Line>> {
+/// A run that stops says what it did with each kind before, and why
+/// it stopped ([`Ran::stopped`]).
+pub fn follow(given: &Given, node: &mut dyn Node) -> Ran {
     let mut lines = Vec::new();
+    let stopped = reached(given, node, &mut lines).err();
+    Ran { lines, stopped }
+}
+
+/// Follows each kind as [`follow`] does, adding what it did with each
+/// to `lines` as it goes, so a run that stops leaves those before.
+fn reached(given: &Given, node: &mut dyn Node, lines: &mut Vec<Line>) -> io::Result<()> {
     let mut here = None;
     for kind in [Kind::Mycelium, Kind::Harness] {
         let record = match record(&given.records, kind) {
@@ -340,7 +358,7 @@ pub fn follow(given: &Given, node: &mut dyn Node) -> io::Result<Vec<Line>> {
             break;
         }
     }
-    Ok(lines)
+    Ok(())
 }
 
 /// Whether what is `kept` says the node may be on trial on the build

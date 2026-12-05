@@ -2039,7 +2039,8 @@ impl mycelium::follow::Node for OwnNode<'_> {
 
 /// Follows the records in `records` with the node at `socket`
 /// ([`mycelium::follow`]), printing what it did with each kind as a
-/// line and ending badly where any failed.
+/// line and ending badly where any failed, or where the run stopped
+/// before the rest, the lines before it printed first.
 fn follow(socket: &Path, records: PathBuf, kept: Option<PathBuf>) -> io::Result<ExitCode> {
     let state = place::state();
     // What the node's link names is what starts it; with no link, this
@@ -2055,11 +2056,15 @@ fn follow(socket: &Path, records: PathBuf, kept: Option<PathBuf>) -> io::Result<
         own: started_from.or_else(program),
         now: jiff::Timestamp::now(),
     };
-    let lines = mycelium::follow::follow(&given, &mut OwnNode(socket))?;
-    for line in &lines {
+    let ran = mycelium::follow::follow(&given, &mut OwnNode(socket));
+    for line in &ran.lines {
         print_line(line)?;
     }
-    let failed = lines.iter().any(mycelium::follow::Line::failed);
+    // Said after what it did before, which a run that stops still did.
+    if let Some(stopped) = ran.stopped {
+        return Err(stopped);
+    }
+    let failed = ran.lines.iter().any(mycelium::follow::Line::failed);
     Ok(if failed {
         ExitCode::FAILURE
     } else {

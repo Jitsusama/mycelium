@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use serde_json::json;
 
 use super::{
-    Answered, Did, Followed, Given, Line, Node, REFUSED, SETTLES_WITHIN, UNANSWERED, build, follow,
-    gap,
+    Answered, Did, Followed, Given, Line, Node, REFUSED, Ran, SETTLES_WITHIN, UNANSWERED, build,
+    follow, gap,
 };
 use crate::take::{Kind, LET_GO, POINTED_BACK, RESTARTING, TOOK, Take, Taken, UNPROVED};
 
@@ -191,8 +191,14 @@ impl Rooms {
 
     /// Follows at `seconds` with `node`, as a program that is no build.
     fn follows(&self, seconds: i64, node: &mut Fake) -> Vec<Line> {
-        follow(&self.given(seconds), node).expect("a run")
+        whole(follow(&self.given(seconds), node))
     }
+}
+
+/// The lines of a run that reached every kind it would.
+fn whole(ran: Ran) -> Vec<Line> {
+    assert!(ran.stopped.is_none(), "a run: {:?}", ran.stopped);
+    ran.lines
 }
 
 /// What each line says it did, with how its path's last ask ended.
@@ -359,7 +365,7 @@ fn the_build_of_mycelium_this_program_is_isnt_asked() {
         own: Some(MYCELIUM.into()),
         ..rooms.given(0)
     };
-    let lines = follow(&given, &mut node).expect("a run");
+    let lines = whole(follow(&given, &mut node));
     assert_eq!(
         did(&lines),
         [
@@ -377,7 +383,7 @@ fn the_build_of_mycelium_this_program_is_isnt_asked() {
     let rooms = Rooms::new();
     rooms.names(Kind::Harness, MYCELIUM);
     let mut node = Fake::answering([took(Kind::Harness, MYCELIUM, 0)]);
-    follow(&given_over(&rooms, &given), &mut node).expect("a run");
+    whole(follow(&given_over(&rooms, &given), &mut node));
     assert_eq!(node.asked(), [(Kind::Harness, MYCELIUM)]);
 }
 
@@ -673,7 +679,7 @@ fn a_node_down_as_it_restarts_fails_no_run() {
     rooms.names(Kind::Harness, HARNESS);
     rooms.follows(0, &mut Fake::answering([restarting(MYCELIUM, 0)]));
     let mut node = Fake::down();
-    let lines = follow(&rooms.given(60), &mut node).expect("a run that waits");
+    let lines = whole(follow(&rooms.given(60), &mut node));
     assert_eq!(
         did(&lines),
         [(Kind::Mycelium, Did::Nothing, Some(RESTARTING))],
@@ -685,12 +691,12 @@ fn a_node_down_as_it_restarts_fails_no_run() {
     // that is down.
     let within = i64::try_from(SETTLES_WITHIN.as_secs()).expect("a short time");
     let late = follow(&rooms.given(within), &mut Fake::down());
-    assert!(late.is_err(), "{late:?}");
+    assert!(late.stopped.is_some(), "{late:?}");
     // As is one where nothing kept says it restarts.
     let rooms = Rooms::new();
     rooms.names(Kind::Harness, HARNESS);
     let down = follow(&rooms.given(0), &mut Fake::down());
-    assert!(down.is_err(), "{down:?}");
+    assert!(down.stopped.is_some(), "{down:?}");
 
     // A build on trial that the node is started from is on trial
     // still: the harness waits as for any other.
@@ -703,7 +709,7 @@ fn a_node_down_as_it_restarts_fails_no_run() {
         ..rooms.given(60)
     };
     let mut node = Fake::answering([]);
-    let lines = follow(&given, &mut node).expect("a run");
+    let lines = whole(follow(&given, &mut node));
     assert_eq!(
         did(&lines),
         [(Kind::Mycelium, Did::Nothing, Some(RESTARTING))]
@@ -786,7 +792,7 @@ fn an_ask_is_kept_before_its_node_is_asked() {
         std::fs::set_permissions(&kept, closed).expect("closed to writing");
         let mut node = Fake::answering([refused()]);
         let ran = follow(&rooms.given(0), &mut node);
-        assert!(ran.is_err(), "{ran:?}");
+        assert!(ran.stopped.is_some(), "{ran:?}");
         assert_eq!(node.asked(), [], "its node is asked nothing");
     }
 
