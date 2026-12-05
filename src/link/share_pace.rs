@@ -83,8 +83,17 @@
 //! or its group or anyone may write, is not taken. Nor is one that
 //! isn't these settings, and either leaves the pace last read, said
 //! once it has been read so twice running, so a file caught half
-//! written says nothing. A node given a pace keeps one: taking the
-//! file away as it runs leaves it paced as it last read.
+//! written says nothing, and said again once it is written again. A
+//! node given a pace keeps one: taking the file away as it runs
+//! leaves it paced as it last read.
+//!
+//! The start reads the file as it did before any was read again, held
+//! to nothing but being these settings, so no node that started
+//! yesterday is refused today. So the rule keeps a running node from
+//! being pointed at another program, and no more: a file others may
+//! write is still taken, program and all, by the next start, which a
+//! refusal says beside its reason, as it says where the file is one
+//! no node would start with.
 
 use std::fmt;
 use std::fs;
@@ -400,6 +409,16 @@ impl Allowance {
         owed
     }
 
+    /// Earns at `per_minute` from `now` on. What it owes stands and is
+    /// paid off at the new rate, so a rate lowered lets go of nothing
+    /// sent at the one before, and one put right is waited on no
+    /// longer than its bytes take at it.
+    fn repaced(&mut self, per_minute: u64, now: Duration) {
+        self.fill(now);
+        self.per_minute = per_minute.max(1);
+        self.held = self.held.min(self.most());
+    }
+
     /// The most it holds unspent: what [`MOST_HELD`] earns, a byte at
     /// least.
     fn most(&self) -> i128 {
@@ -465,12 +484,19 @@ impl fmt::Display for Rates {
 /// away otherwise, each begun afresh as they come or go.
 pub struct Pace {
     began: Instant,
-    /// Behind a lock of its own, which a link due to ask only tries: while
-    /// a call program takes its time, only the link asking it waits, and
-    /// every other goes on the last answer.
-    presence: Mutex<Box<dyn Presence>>,
+    /// The way the person is asked after, behind a lock of its own,
+    /// which a link due to ask only tries: while a call program takes
+    /// its time, only the link asking it waits, and every other goes on
+    /// the last answer. Which way that is sits behind a lock held only
+    /// to take or change it, so a way that never answers holds up no
+    /// change of it.
+    presence: Mutex<Way>,
     state: Mutex<State>,
 }
+
+/// A way the person is asked after, held by the pace and by each link
+/// asking it.
+type Way = Arc<Mutex<Box<dyn Presence>>>;
 
 /// A pace's state, behind its lock.
 struct State {
@@ -481,6 +507,10 @@ struct State {
     /// When the ask after the person now out began, while one is.
     asking_since: Option<Duration>,
     here: bool,
+    /// How many times the settings were told again. An ask begun
+    /// before a telling answers nothing after it: it asked the way
+    /// before.
+    told: u64,
 }
 
 impl Pace {
@@ -490,7 +520,7 @@ impl Pace {
     pub fn new(rates: Rates, presence: Box<dyn Presence>) -> Self {
         Self {
             began: Instant::now(),
-            presence: Mutex::new(presence),
+            presence: Mutex::new(Arc::new(Mutex::new(presence))),
             // The person is taken as there until first told, so the line
             // stays theirs while a call program can't yet say.
             state: Mutex::new(State {
@@ -499,8 +529,17 @@ impl Pace {
                 asked_at: None,
                 asking_since: None,
                 here: true,
+                told: 0,
             }),
         }
+    }
+
+    /// The way the person is asked after now, as a link that panicked
+    /// holding it left it: it is only ever whole.
+    fn way(&self) -> std::sync::MutexGuard<'_, Way> {
+        self.presence
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// The state, as a link that panicked holding it left it: a count, not
@@ -513,29 +552,37 @@ impl Pace {
 
     /// Paces every send from here on to `rates`, as `presence` says the
     /// person is at the machine or away: what the links holding this
-    /// pace are told once the node's settings change. It waits for a
-    /// link still asking after the person the old way, which a call
-    /// program may hold ten seconds, so it is called away from any
-    /// link's work. The allowance begins afresh only where the rate
-    /// that applies now changed, as it does when the person comes or
-    /// goes; and the next send asks after the person the new way,
-    /// however lately the old was asked. A wait a link was already
-    /// told stands, so a pace raised takes hold once what was sent at
-    /// the old one is waited out, and one lowered at the next send.
+    /// pace are told once the node's settings change. It waits on no
+    /// link: one still asking after the person the old way, as one
+    /// reading a record on a disk that hangs may be for good, is left
+    /// to it, and what it comes to answer is taken for nothing, since
+    /// the next send asks the new way, however lately the old was
+    /// asked. What the sends before it owe stands and is paid off at
+    /// the rate that applies now, so a rate lowered lets go of
+    /// nothing; only between paced and unpaced is it let go or begun
+    /// afresh. A wait a link was already told stands too: that link
+    /// sends when it was told to, whatever the rate has become.
     pub fn retold(&self, rates: Rates, presence: Box<dyn Presence>) {
-        *self
-            .presence
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = presence;
-        let now = self.began.elapsed();
+        self.retold_at(rates, presence, self.began.elapsed());
+    }
+
+    /// Paces every send from `now`, since the pace began, to `rates`,
+    /// as `presence` says the person is there.
+    fn retold_at(&self, rates: Rates, presence: Box<dyn Presence>, now: Duration) {
         let mut state = self.state();
-        if rates.of(state.here) != state.rates.of(state.here) {
-            state.allowance = rates
-                .of(state.here)
-                .map(|per_minute| Allowance::new(per_minute, now));
+        *self.way() = Arc::new(Mutex::new(presence));
+        let applies = rates.of(state.here);
+        match (state.allowance.as_mut(), applies) {
+            (Some(allowance), Some(per_minute)) => allowance.repaced(per_minute, now),
+            (_, per_minute) => {
+                state.allowance = per_minute.map(|per_minute| Allowance::new(per_minute, now));
+            }
         }
         state.rates = rates;
         state.asked_at = None;
+        // The ask out the old way is no longer waited on.
+        state.asking_since = None;
+        state.told = state.told.wrapping_add(1);
     }
 
     /// How long a link waits before it sends `bytes` of a file now. It may
@@ -568,7 +615,7 @@ impl Pace {
         // The link that finds the person due to be asked asks with the
         // state let go, so the others send meanwhile on the last answer
         // rather than wait on a call program.
-        let due = {
+        let (due, told) = {
             let mut state = self.state();
             let due = state
                 .asked_at
@@ -576,15 +623,16 @@ impl Pace {
             if due {
                 state.asked_at = Some(now);
             }
-            due
+            (due, state.told)
         };
         let answer = if due {
-            match self.presence.try_lock() {
-                Ok(mut presence) => Some(self.ask(&mut **presence, now)),
+            let way = Arc::clone(&self.way());
+            match way.try_lock() {
+                Ok(mut presence) => self.ask(&mut **presence, now, told),
                 // A link that panicked while asking left the presence as it
                 // was, so this one asks it as it stands.
                 Err(std::sync::TryLockError::Poisoned(poisoned)) => {
-                    Some(self.ask(&mut **poisoned.into_inner(), now))
+                    self.ask(&mut **poisoned.into_inner(), now, told)
                 }
                 // Another link is still asking, so this one goes on the
                 // last answer rather than wait on it.
@@ -639,12 +687,25 @@ impl Pace {
     /// Asks `presence` whether the person is there, at `now`, keeping
     /// when the ask began for as long as it is out. One that panics
     /// leaves it kept, so the person is taken as there until the next
-    /// ask answers.
-    fn ask(&self, presence: &mut dyn Presence, now: Duration) -> bool {
-        self.state().asking_since = Some(now);
+    /// ask answers. `told` is how many times the settings had been
+    /// told again when the link found the ask due: once they are told
+    /// again ([`Self::retold`]) the way asked is no longer the pace's,
+    /// so it is not asked, or what it answers says nothing.
+    fn ask(&self, presence: &mut dyn Presence, now: Duration, told: u64) -> Option<bool> {
+        {
+            let mut state = self.state();
+            if state.told != told {
+                return None;
+            }
+            state.asking_since = Some(now);
+        }
         let here = presence.here();
-        self.state().asking_since = None;
-        here
+        let mut state = self.state();
+        if state.told != told {
+            return None;
+        }
+        state.asking_since = None;
+        Some(here)
     }
 }
 
@@ -698,46 +759,78 @@ struct Followed {
     file: PathBuf,
     /// The settings its pace last took.
     taken: Settings,
-    /// Why the file couldn't be taken as last read, while it couldn't,
+    /// How the file couldn't be taken as last read, while it couldn't,
     /// and whether that was said.
-    refused: Option<(String, bool)>,
+    refused: Option<(Refused, bool)>,
+}
+
+/// A settings file that couldn't be taken: why, and when it was last
+/// written where that can be told, so one written again and refused
+/// for the same is another refusal.
+#[derive(PartialEq, Eq)]
+struct Refused {
+    why: String,
+    written: Option<SystemTime>,
 }
 
 impl Followed {
     /// Reads the file again and tells `pace` what it changed to. One
     /// that can't be taken leaves the pace last read, said the second
-    /// time running it is read so and no more until it is refused for
-    /// something else.
+    /// time running it is read so and no more until it is written
+    /// again or refused for something else; and once that was said,
+    /// the read that takes it again says so.
     fn read(&mut self, pace: &Pace) {
+        let file = self.file.display();
         let settings =
             crate::link::discovery::read(&self.file).and_then(|text| Settings::of(&text));
-        match settings {
+        let why = match settings {
             Ok(settings) => {
-                self.refused = None;
+                let was_said = matches!(self.refused.take(), Some((_, true)));
                 if settings == self.taken {
+                    if was_said {
+                        said!("{file} is taken as this node's pace again");
+                    }
                     return;
                 }
                 pace.retold(settings.rates(), Box::new(settings.presence()));
-                said!(
-                    "shares over this node's links now go {}, as {} says",
-                    settings.rates(),
-                    self.file.display()
-                );
-                self.taken = settings;
-            }
-            Err(why) => match &mut self.refused {
-                Some((last, said)) if *last == why => {
-                    if !*said {
-                        *said = true;
-                        said!(
-                            "{} can't be taken as this node's pace, so shares keep the pace \
-                             last read: {why}",
-                            self.file.display()
-                        );
-                    }
+                let rates = settings.rates();
+                if rates == self.taken.rates() {
+                    said!(
+                        "shares over this node's links still go {rates}, the person now \
+                         asked after as {file} says"
+                    );
+                } else {
+                    said!("shares over this node's links now go {rates}, as {file} says");
                 }
-                refused => *refused = Some((why, false)),
-            },
+                self.taken = settings;
+                return;
+            }
+            Err(why) => why,
+        };
+        let written = fs::metadata(&self.file)
+            .and_then(|about| about.modified())
+            .ok();
+        let refused = Refused { why, written };
+        match &mut self.refused {
+            Some((last, said)) if *last == refused => {
+                if !*said {
+                    *said = true;
+                    // The start reads the file as it always has, held to
+                    // less, so what a refusal means for the next start
+                    // is said beside it.
+                    let next = if Settings::read(&self.file).is_ok() {
+                        "though a node starting would take it"
+                    } else {
+                        "and a node would not start with it"
+                    };
+                    said!(
+                        "{file} can't be taken as this node's pace, so shares keep the pace \
+                         last read, {next}: {}",
+                        refused.why
+                    );
+                }
+            }
+            last => *last = Some((refused, false)),
         }
     }
 }
