@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
-use std::os::fd::{AsFd, OwnedFd};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -331,6 +331,8 @@ fn seen(root: &impl AsFd, most: usize) -> Result<(BTreeSet<String>, bool), Errno
 /// most that runs across quests, and what it has found so far.
 struct Look<'a> {
     most: &'a Most,
+    /// What opens each quest's folder.
+    folders: &'a dyn Folders,
     /// What was read of each README before this look.
     read: &'a Read,
     /// The documents it may yet name ([`MOST_NAMED`]).
@@ -349,7 +351,7 @@ impl Look<'_> {
     /// Indexes the quest `id` of the store opened as `root`; nothing
     /// where it is no quest, or is past what the look holds or reads.
     fn quest(&mut self, root: &impl AsFd, id: &str) -> Result<(), Errno> {
-        let Some(folder) = folder_in(root, id)? else {
+        let Some(folder) = self.folders.quest(root.as_fd(), id)? else {
             return Ok(());
         };
         let Some(stamp) = stamp_in(&folder, "README.md")? else {
@@ -428,6 +430,25 @@ impl Walk for OnDisk {
     }
 }
 
+/// What opens a quest's folder for a look: this machine's disk, or
+/// what a test puts in its place to have the read of one quest fail
+/// as no test can make a disk fail.
+pub(super) trait Folders {
+    /// The folder of the quest `id` in the store opened as `root`,
+    /// as [`folder_in`] opens it; none where it is no folder.
+    ///
+    /// # Errors
+    ///
+    /// When it can't be told whether the folder is there.
+    fn quest(&self, root: BorrowedFd<'_>, id: &str) -> Result<Option<OwnedFd>, Errno>;
+}
+
+impl Folders for OnDisk {
+    fn quest(&self, root: BorrowedFd<'_>, id: &str) -> Result<Option<OwnedFd>, Errno> {
+        folder_in(&root, id)
+    }
+}
+
 /// `error` as what stopped a look at the quest `id`, so the log names
 /// where it stopped.
 fn stopped_at(id: &str, error: Errno) -> io::Error {
@@ -445,6 +466,20 @@ fn stopped_at(id: &str, error: Errno) -> io::Error {
 /// of what it holds: `read` is then left as it was. Where one quest
 /// stopped the look, the error names it.
 pub(super) fn index(store: &Path, read: &mut Read, most: &Most) -> io::Result<Indexed> {
+    index_by(&OnDisk, store, read, most)
+}
+
+/// As [`index`], each quest's folder opened by `folders`.
+///
+/// # Errors
+///
+/// As [`index`]'s.
+pub(super) fn index_by(
+    folders: &dyn Folders,
+    store: &Path,
+    read: &mut Read,
+    most: &Most,
+) -> io::Result<Indexed> {
     let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
     let root = match rustix::fs::open(store, flags, Mode::empty()) {
         Ok(root) => root,
@@ -458,6 +493,7 @@ pub(super) fn index(store: &Path, read: &mut Read, most: &Most) -> io::Result<In
     let (ids, cut) = seen(&root, most.seen)?;
     let mut look = Look {
         most,
+        folders,
         read,
         names_left: most.named,
         reads_left: most.reads,
