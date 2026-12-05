@@ -322,7 +322,7 @@ impl Places {
     /// does, and its attachments whole with it: those past
     /// [`READER_LARGEST`], which a worker given a quest only to read
     /// is otherwise not sent ([`home_from_a_reader`]). The quest's
-    /// handover stays home from it all the same, and writing it was
+    /// scratch stays home from it all the same, and writing it was
     /// given is taken back, as [`Self::give`] takes it. Giving it
     /// again with [`Self::give`] takes the attachments back; sharing
     /// it again with [`Self::offer_to`] doesn't.

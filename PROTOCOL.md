@@ -1854,7 +1854,7 @@ shrinks to the bound is sent again. A reader whose mark in `given`
 holds `attachments` is given the quest's attachments whole: each
 past the bound that stayed home is said it at the next look that
 stands and sent when asked, as one that changes is from then, and
-the handover stays home all the same. A share that says nothing of
+the scratch stays home all the same. A share that says nothing of
 the attachments leaves that mark, as it leaves writing, and one
 that gives the quest only to read takes them back, after which they
 stay home as before. No command writes that mark yet. Of a quest
