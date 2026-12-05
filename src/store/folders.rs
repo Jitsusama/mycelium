@@ -5537,10 +5537,11 @@ mod tests {
             "each kept the once, the one said last last"
         );
         // The file of a build that kept one name reads as that name,
-        // and keeps it as another is said.
+        // by a node started since, and keeps it as another is said.
         let old = "lent-link room-2";
         fs::write(dir.path().join("claims").join(way_file(old)), "\"heron\"")
             .expect("the older file is written");
+        let again = open();
         assert_eq!(again.named_over(old).as_deref(), Some("heron"), "read");
         assert!(again.way_keeps("heron"), "the one name is kept");
         again
@@ -5592,8 +5593,11 @@ mod tests {
         );
         assert!(!store.way_keeps("../h7"), "a name no machine has is kept");
         assert_eq!(store.named_over(way).as_deref(), Some("h10"), "said last");
-        // What is no list of names reads as none, and is written over.
+        // What is no list of names reads as none, by a node started
+        // since, and is written over.
         write(way, json!({"name": "h0"}));
+        let store = Folders::open(&dir.path().join("mesh"), &dir.path().join("claims"))
+            .expect("the store opens again");
         assert_eq!(store.named_over(way), None, "no list of names read as one");
         assert!(!store.way_keeps("h0"), "nor keeps one");
         store
@@ -5635,12 +5639,139 @@ mod tests {
         let way = "lent-link room-7";
         let file = store.claims.join(way_file(way));
         std::os::unix::fs::symlink(&file, &file).expect("a link to itself");
+        let store = Folders::open(&store.dir, &store.claims).expect("the store opens again");
         let unread = store
             .keep_named_over(way, "tern")
             .expect_err("a name was kept over a link that loops");
         assert!(
             unread.to_string().contains(&way_file(way)),
             "it names the file to mend: {unread}"
+        );
+    }
+
+    // A link is let say a known name by what its way keeps, and a
+    // way's file is in a folder any session running as this account
+    // may write. Read at each hello, a file written since the node
+    // began let a name by, and one removed took a name from its way
+    // for the next way to take (the owner's ruling on (8) of row 30
+    // (c)'s follow-up, 5 December 2026).
+    #[test]
+    fn a_ways_file_another_hand_wrote_since_the_first_ask_lets_no_name_by() {
+        let (dir, store) = store();
+        let claims = dir.path().join("claims");
+        let (kept, forged) = ("lent-link room-8", "lent-link room-9");
+        store
+            .keep_named_over(kept, "skiff")
+            .expect("the name is kept");
+        fs::write(claims.join(way_file(forged)), "\"tern\"").expect("the file is written");
+        assert_eq!(
+            store
+                .reached_over(forged)
+                .expect("the way's names are told"),
+            Vec::<String>::new(),
+            "a file written since the store first read let a name by"
+        );
+        assert!(
+            !store.way_kept("tern").expect("the ways' names are told"),
+            "a way kept a name the node never heard over it"
+        );
+        fs::remove_file(claims.join(way_file(kept))).expect("the file is removed");
+        assert_eq!(
+            store.reached_over(kept).expect("the way's names are told"),
+            ["skiff"],
+            "a file removed since took a name the node kept"
+        );
+        assert!(
+            store.way_kept("skiff").expect("the ways' names are told"),
+            "no way kept the name for its file being removed"
+        );
+        // A node started again reads what stands, as ever.
+        let again = Folders::open(&dir.path().join("mesh"), &claims).expect("it opens again");
+        assert_eq!(
+            again
+                .reached_over(forged)
+                .expect("the way's names are told"),
+            ["tern"],
+            "what stands as a node starts is read"
+        );
+        assert!(
+            !again.way_kept("skiff").expect("the ways' names are told"),
+            "and what was removed is kept no more"
+        );
+    }
+
+    // What a way keeps is what a keep must not lose: read from its
+    // file at each keep, the names it kept went with whatever wrote
+    // the file over since.
+    #[test]
+    fn a_keep_over_a_ways_file_spoilt_since_loses_no_name_the_node_kept() {
+        let (_dir, store) = store();
+        let way = "lent-link room-10";
+        store
+            .keep_named_over(way, "tern")
+            .expect("the name is kept");
+        fs::write(store.claims.join(way_file(way)), "{}").expect("the file is spoilt");
+        store
+            .keep_named_over(way, "skiff")
+            .expect("the name is kept");
+        assert_eq!(
+            store.reached_over(way).expect("the way's names are told"),
+            ["tern", "skiff"],
+            "the name kept before the file was spoilt went with it"
+        );
+        let again = Folders::open(&store.dir, &store.claims).expect("it opens again");
+        assert_eq!(
+            again.reached_over(way).expect("the way's names are told"),
+            ["tern", "skiff"],
+            "both are written for the node's next start"
+        );
+    }
+
+    // A store that can't say what the ways keep knows nothing of
+    // them, and what knows nothing refuses rather than lets by: a
+    // way's own file read where the others' couldn't be listed, so a
+    // name was let by that another way may have kept.
+    #[test]
+    fn claims_that_cant_be_listed_at_the_first_ask_tell_no_ways_names() {
+        use std::os::unix::fs::PermissionsExt as _;
+        // Root lists and reads past a mode.
+        if rustix::process::geteuid().is_root() {
+            return;
+        }
+        let (dir, store) = store();
+        let claims = dir.path().join("claims");
+        let mode = |path: &Path, mode: u32| {
+            fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("its mode is set");
+        };
+        let way = "lent-link room-11";
+        fs::write(claims.join(way_file(way)), "\"tern\"").expect("the file is written");
+        let shut = claims.join(way_file("lent-link room-12"));
+        fs::write(&shut, "\"gull\"").expect("the file is written");
+        mode(&shut, 0o000);
+        mode(&claims, 0o300);
+        let unlisted = store.reached_over(way);
+        mode(&claims, 0o700);
+        let unlisted = unlisted.expect_err("a way's names were told where the ways couldn't be");
+        assert!(
+            unlisted.to_string().contains("claims"),
+            "it names the folder to mend: {unlisted}"
+        );
+        // Once they can be listed they are read, and a file that
+        // didn't read is read again at each ask, so a hand's mend of
+        // it needs no start of the node.
+        assert_eq!(
+            store.reached_over(way).expect("the way's names are told"),
+            ["tern"],
+            "what couldn't be listed is read once it can"
+        );
+        assert!(
+            store.way_kept("gull").is_err(),
+            "a file that can't be read may keep it"
+        );
+        mode(&shut, 0o600);
+        assert!(
+            store.way_kept("gull").expect("the ways' names are told"),
+            "a file mended since wasn't read again"
         );
     }
 
