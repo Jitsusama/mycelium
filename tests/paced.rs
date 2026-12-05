@@ -6,6 +6,9 @@
 //! one it can't take as it then stands leaves the pace last read: said
 //! once however often it is read or written, again a while after the
 //! file is written again, and unsaid once it is put right.
+//!
+//! Long because each test starts nodes of its own and writes the files
+//! they follow, over one set of helpers they all share.
 
 use std::fs;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
