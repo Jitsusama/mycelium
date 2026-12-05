@@ -109,12 +109,33 @@ each moves or lets go of what the other hasn't, and neither needs the
 other. The node touches only a file named as a message whose id says
 when it was sent, and a day's folder once it is empty; it follows no
 link, and leaves a file that reads as no message at the top until its
-week is over.
+week is over. An id says when only where it is of the mesh's whole
+shape, `<millis>-<from>-<pid>-<tail>`, its stamp of thirteen digits
+or more and no zero before them: a name that merely opens with a
+number, as one for a date, a count or a time in seconds does, is no
+message's and is left. A hold a week old goes with the rest, ended
+or not.
+
+The node's week is counted by its own clock. Where the newest message
+the folder holds was itself sent over a week before that clock, the
+node moves nothing and lets nothing go, and its log says so once:
+either no message was sent for a week or the clock is ahead, and it
+can't tell which. The newest is of those at the top, or where that
+one is as old or none is there, of the latest day's folder that holds
+any. A day's folder the node can't list on the way leaves the newest
+unknown, so nothing goes and the log says that refusal in its place.
+The bound holds only until a message stamped by that clock is kept:
+a clock that stays ahead while sessions go on sending reads as a
+week gone by, and what was kept before it goes. What a tidy is
+refused the reading, moving or letting go of it leaves, and the log
+says how many and the first with its reason; a file gone since the
+tidy listed it is no refusal.
 
 With the messages go what was left beside them. A read marker,
 `.read-<ADDRESS>`, holds the id of the last message its session read,
 and goes once that message is a week old, so older than any message
-kept; one that holds no id is left, and a node says so once. A write
+kept; one that holds no id of that shape is left, and a node says so
+once, sixteen more of them each tidy up to 256. A write
 staged and never renamed into place goes once it was last touched a
 week ago: a plain file in `messages/.writing/`, or one at the top of
 `messages/` whose name ends `.tmp`, as older code and a node stage
@@ -4367,9 +4388,12 @@ one too high sends a run elsewhere for as long as the record says so.
 It is left out where the record's `running`,
 `waiting` or `runningCores` is missing, named twice, a list or no
 count, as a harness too
-old to count them writes it, where the room is the kernel's with no
-record told, and by a node too old to pass it on; a part of it that
-is no count is left out alone. A machine within another says none,
+old to count them writes it, where `running` names one kind of run
+twice, since which was meant nobody can tell, where the room is the
+kernel's with no record told, and by a node too old to pass it on; a
+part of it that is no count is left out alone. A node from before
+kinds named twice were refused sums the last of each, a count too
+low as above. A machine within another says none,
 though its room is its host's: the runs are its host's queue's, which
 the host says, and said by both they would be counted twice. From a
 record the node is told of, it is as old as the record's heartbeat,
@@ -7703,8 +7727,23 @@ such as `#harness` are reached on purpose. Its intent is none,
 `fyi`, `question` or `finding`, so it holds and pivots none; it ends
 no hold, invites only to its own quest, the group its `quest`
 field's last part names, and withdraws (`supersedes`) only a message
-whose id names its own sender, the name it is from. The home end of
-a worker's link judges a whole kind, the receptors' network and
+whose id names its own sender, the name it is from. Beside the
+fields the mesh reads it keeps one, `omni`, where that is an object
+the node writes in 8 KiB or fewer that nests objects and lists no
+more than eight deep, itself counted: its harness's own, as a
+question to the person carries its record there, in which the node
+reads nothing. A name in it that the mesh reads at a message's top,
+as `intent`, `re` or `endsHold`, steers, answers and ends nothing,
+and who said it is the message's `from`, whatever it names. It is
+kept as JSON, its names in the order and its numbers as the node
+writes them, and said by a watch as every other field a file adds;
+as they do, it stays in its realm, since a flow carries a message's
+text alone. An `omni` that is a list, words, a number or a flag, or
+past either bound, refuses the message, saying the bound and nothing
+it held; a node built before it lets it go unsaid, so the `Sent`
+message carries none. The home end of a worker's link keeps it as
+the worker's node sent it, unjudged, as it keeps every field a file
+adds, and judges a whole kind, the receptors' network and
 what a message withdraws the same way, and lets go one its node
 should have refused. What the
 machine's group says it hears, and can answer only by a message of
