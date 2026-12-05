@@ -6,8 +6,10 @@ area, each a module of `tests.rs`:
 - `bounds.rs`: what a look costs whatever the store's writer left in
   it. One folder shut stops no look, an entry named in no text is
   walked as one, the entries walked have a most across the quests, a
-  README that can't be opened costs nothing, and the log says what a
-  look left out, once while it stays so.
+  README that can't be opened costs nothing, a fault of the disk
+  under one quest leaves that quest out where a fault of the node's
+  own stops the look, and the log says what a look left out, once
+  while it stays so.
 - `headings.rs`: which line of a README is its title, behind a mark
   of byte order and past a fence that closes only on its own; that a
   line that is no text ends what is read wherever it falls; and that

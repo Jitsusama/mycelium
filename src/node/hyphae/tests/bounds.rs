@@ -1,19 +1,24 @@
 //! What a look costs whatever the store's writer left in it: one
 //! folder shut stops no look, every entry walked is counted whatever
 //! it is named, the entries walked have a most across the quests,
-//! only what was read is charged, and the log says what a look left
-//! out.
+//! only what was read is charged, a fault of the disk under one quest
+//! leaves that quest out where one of the node's own stops the look,
+//! and the log says what a look left out.
 
 use std::ffi::{OsStr, OsString};
 use std::fs;
+use std::io;
+use std::os::fd::{BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use rustix::io::Errno;
 use serde_json::{Value, json};
 
-use super::super::{Hyphae, MOST, Most, Read, index};
+use super::super::walk::{Folders, index_by};
+use super::super::{Hyphae, Indexed, MOST, Most, OnDisk, Read, Reading, Walk, index};
 use super::{PATIENCE, names, parsed, write};
 
 /// Lets nobody but its owner do `mode` allows with what is at `path`.
@@ -254,5 +259,96 @@ fn a_store_past_what_a_look_holds_is_said_in_the_log_once_while_it_stays_so() {
           those last by id are in no list"
         ],
         "what it holds past each most, said once over three looks"
+    );
+}
+
+/// A disk on which the folder of each quest in `.0` can't be opened,
+/// for the fault `.1`, and every other opens as this machine's does:
+/// a fault no test can make of a disk it writes.
+struct Faulty(&'static [&'static str], Errno);
+
+impl Folders for Faulty {
+    fn quest(&self, root: BorrowedFd<'_>, id: &str) -> Result<Option<OwnedFd>, Errno> {
+        if self.0.contains(&id) {
+            return Err(self.1);
+        }
+        OnDisk.quest(root, id)
+    }
+}
+
+impl Walk for Faulty {
+    fn index(&self, store: &Path, read: &mut Read, most: &Most) -> io::Result<Indexed> {
+        index_by(self, store, read, most)
+    }
+}
+
+// KP0L6A 5699298e, on HBZALA's row
+// R-quest-index-one-folder-blinds-every-reader and our council's
+// finding for #962: a fault of the disk under one quest stopped the
+// whole look, so every reader of every quest was told the store
+// can't be read.
+#[test]
+fn a_fault_of_the_disk_under_a_quest_leaves_it_out_and_one_of_the_nodes_own_stops_the_look() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let store = dir.path();
+    for (id, title) in [
+        ("QEST-A", "Alder"),
+        ("QEST-B", "Birch"),
+        ("QEST-C", "Cedar"),
+        ("QEST-D", "Dogwood"),
+    ] {
+        write(store, &format!("{id}/README.md"), &format!("# {title}\n"));
+    }
+    let mut read = Read::new();
+    index(store, &mut read, &MOST).expect("the store is read");
+    // The disk under two quests can't be read, or is the file
+    // system's no longer.
+    for fault in [Errno::IO, Errno::STALE] {
+        let faulty = Faulty(&["QEST-B", "QEST-C"], fault);
+        let found = index_by(&faulty, store, &mut read.clone(), &MOST);
+        let keys: Vec<String> = parsed(found.expect("a fault under one quest stops no look"))
+            .into_keys()
+            .collect();
+        assert_eq!(
+            keys,
+            ["hypha:QEST-A", "hypha:QEST-D"],
+            "each quest that can be read is indexed, before those left out and after: {fault:?}"
+        );
+    }
+    // The node itself can't read now: a fault of its own, or one
+    // that is in neither list yet.
+    for fault in [Errno::MFILE, Errno::NFILE, Errno::NOMEM, Errno::INVAL] {
+        let faulty = Faulty(&["QEST-B"], fault);
+        let stopped = index_by(&faulty, store, &mut read, &MOST)
+            .expect_err("a fault of the node's own stops the look");
+        assert!(
+            stopped.to_string().starts_with("at QEST-B: ") && read.len() == 4,
+            "which names where it stopped and leaves what was read: {fault:?}: {stopped}"
+        );
+    }
+    // A reader is answered with the rest, and the log says how many
+    // were left out, where the first was and why, once while it
+    // stays so.
+    let faulty = Faulty(&["QEST-B", "QEST-C"], Errno::IO);
+    let hyphae = Hyphae::walking(store.to_owned(), PATIENCE, faulty);
+    let began = Instant::now();
+    for later in [0, 60] {
+        let asked = began + Duration::from_secs(later);
+        assert_eq!(hyphae.ready(asked), None, "a look");
+    }
+    assert_eq!(
+        (hyphae.records().len(), hyphae.reading()),
+        (2, Reading::Read),
+        "the store was read, less the two"
+    );
+    let said = stood();
+    assert!(
+        said.len() == 1
+            && said[0].starts_with(
+                "mycelium: the quest store holds 2 quests a look left out for a fault of the \
+                 disk under them, the first QEST-B ("
+            )
+            && said[0].ends_with("(os error 5)), so they are in no list until a later look"),
+        "said once over two looks: {said:?}"
     );
 }
