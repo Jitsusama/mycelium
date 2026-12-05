@@ -1056,7 +1056,18 @@ struct Node {
     /// The queue's record another account than the node's keeps, as a
     /// room's worker does, read for what this machine's queue would
     /// start now; without it the node reads its own account's.
-    #[arg(skip)]
+    #[arg(
+        long,
+        env = "MYCELIUM_QUEUE_RECORD",
+        hide_env_values = true,
+        value_name = "FILE",
+        // A path's own reading refuses an empty name, and a unit passing
+        // on a variable left empty starts its node all the same.
+        value_parser = clap::builder::TypedValueParser::map(
+            clap::builder::OsStringValueParser::new(),
+            PathBuf::from
+        )
+    )]
     queue_record: Option<PathBuf>,
     /// The socket this machine's own health daemon answers on in the
     /// daemon interface, whose words its machine record carries as
@@ -1226,9 +1237,28 @@ fn lent_builders(said: &str) -> Result<builders::File, String> {
 }
 
 impl Node {
-    /// The queue's record it is told of, if any.
+    /// The queue's record it is told of, if any: a unit that names no
+    /// file, as one passing on a variable left empty does, tells it of
+    /// none.
     fn queue_record(&self) -> Option<PathBuf> {
-        self.queue_record.clone()
+        self.queue_record
+            .clone()
+            .filter(|file| !file.as_os_str().is_empty())
+    }
+
+    /// The builders it is told of: those its files name and those lent
+    /// it, with where the lender's health is said.
+    fn builders(&self) -> builders::Given {
+        builders::Given {
+            files: self
+                .builders
+                .iter()
+                .chain(&self.lent_builders)
+                .cloned()
+                .collect(),
+            lent_health: self.lent_health.clone(),
+            ssh: "ssh".to_owned(),
+        }
     }
 
     /// The machines to keep linked with: those it dials, and those its
@@ -3332,6 +3362,7 @@ fn run_node(node: Node, realm: String, named: Option<&Path>) -> io::Result<()> {
     process_readied(&node)?;
     let state = node.here.state.clone().unwrap_or_else(place::state);
     let mut builds = builds_given(&node, &state, &realm);
+    let (queue_record, builders) = (node.queue_record(), node.builders());
     let (socket, former) = node_sockets(&realm, named);
     // The node names its machine for every command there: what it was
     // given, else the system's, recorded as its realm is settled, below.
@@ -3339,15 +3370,6 @@ fn run_node(node: Node, realm: String, named: Option<&Path>) -> io::Result<()> {
     let (discovery, serves, demand) = (node.discovery(), node.serves(&machine)?, node.demand()?);
     let declared = node.declared.unwrap_or_else(place::declared);
     let processes = processes_here(node.unattended);
-    let builders = builders::Given {
-        files: node
-            .builders
-            .into_iter()
-            .chain(node.lent_builders)
-            .collect(),
-        lent_health: node.lent_health,
-        ssh: "ssh".to_owned(),
-    };
     let mut here = node.here;
     here.machine = Some(machine.clone());
     // Each realm's node on the machine keeps the one book, its makes named.
@@ -3377,7 +3399,7 @@ fn run_node(node: Node, realm: String, named: Option<&Path>) -> io::Result<()> {
         starter: Some(starter_here()?),
         fences_held: mycelium::facts::FENCES_HELD,
         counts_busy: true,
-        queue_record: None,
+        queue_record,
         awake: Awake::here(),
         updater: place::updater(),
         serves,
