@@ -398,16 +398,18 @@ fn away(given: &Given, was: &pointed::Was) -> Taken {
 /// so a later take isn't refused for it, and the ending kept is that
 /// the build stands unproved, and why, which is said beside the link
 /// first ([`pointed::unproved`]). A build tried again whose link
-/// another hand pointed away meanwhile is kept as pointed back, its
-/// link left as that hand pointed it.
+/// another hand pointed away or took away meanwhile is kept as pointed
+/// back, its link left as that hand left it. Which of these it is,
+/// the one reading of the link that pointing back made says
+/// ([`pointed::Left`]), so what is kept and what was let go agree.
 fn back(given: &Given, was: &pointed::Was, why: String) -> Taken {
     let path = was.path.display();
     let again = was.was.as_deref() == Some(was.path.as_path());
-    if let Err(error) = pointed::back(&given.links, was) {
+    let left = pointed::back(&given.links, was).unwrap_or_else(|error| {
         said!("mycelium: the link isn't pointed back from {path} as it should be: {error}");
-    }
-    let stays = pointed::named(&given.links).as_deref() == Some(was.path.as_path());
-    let taken = if stays {
+        pointed::Left::Taken
+    });
+    let taken = if left == pointed::Left::Taken {
         // Beside the link, since the fact holds one ending and the
         // next take of either kind writes over this one; and before
         // the trial is let go, which is what lets the next take in.
@@ -431,10 +433,17 @@ fn back(given: &Given, was: &pointed::Was, why: String) -> Taken {
             "its link couldn't be pointed back, and still names it"
         };
         Taken::now(&take_of(was), UNPROVED, Some(format!("{why}; {stuck}")))
-    } else if again {
-        let left = "its link was pointed away from it meanwhile, and is left as it was pointed";
-        Taken::now(&take_of(was), POINTED_BACK, Some(format!("{why}; {left}")))
     } else {
+        let why = match left {
+            pointed::Left::Pointed => format!(
+                "{why}; its link was pointed away from it meanwhile, and is left as it was \
+                 pointed"
+            ),
+            pointed::Left::Gone => {
+                format!("{why}; its link was taken away meanwhile, and is left gone")
+            }
+            _ => why,
+        };
         Taken::now(&take_of(was), POINTED_BACK, Some(why))
     };
     keep(&given.kept, &taken);

@@ -281,6 +281,21 @@ pub(super) fn put_back(links: &Path, name: &str, was: Option<&Path>) -> io::Resu
     std::fs::rename(&next, links.join(name))
 }
 
+/// How [`back`] left the link of a build pointed back from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Left {
+    /// Naming the build taken still, with its trial and both roots:
+    /// it was the build before its trial too, so there is none to go
+    /// back to. So is a link that can't be read, which may name it.
+    Taken,
+    /// As another hand pointed it meanwhile, at another build.
+    Pointed,
+    /// Gone, as another hand took it away meanwhile.
+    Gone,
+    /// Naming the build before, or taken away where there was none.
+    Back,
+}
+
 /// Points the link in `links` back at what `was` says it named, or
 /// takes the link away where it named nothing, and with it the root of
 /// a build before, which is then no build to go back to. Once the link
@@ -288,48 +303,71 @@ pub(super) fn put_back(links: &Path, name: &str, was: Option<&Path>) -> io::Resu
 /// ([`untaken`]), and then what says a take waits, whether or not
 /// either root could be: a trial left behind a link pointed back would
 /// have the next start say a build was pointed back from that never
-/// was.
+/// was. Answers how the link was left, from the one reading of it made
+/// here, so whoever asked says and lets go by that and reads it no
+/// second time, between which another hand could move it.
 ///
 /// A build that was the one before its trial too, as one tried again
 /// is, has no build to go back to. Where its link names it still,
-/// nothing is done: nix's root of it stays, and its trial stays for
+/// nothing is done: nix's roots of it stay, and its trial stays for
 /// whoever asked to let go once it has said the build stands unproved
-/// ([`unproved`]). Where another hand pointed its link away or took
-/// it away meanwhile, the link is left as that hand left it, and the
-/// root and the trial are let go as of any build its link names no
-/// more.
+/// ([`unproved`]). So it is where the link can't be read, since it may
+/// name the build still. Where another hand pointed its link away or
+/// took it away meanwhile, the link is left as that hand left it, and
+/// the trial and both roots are let go: a take of the build its link
+/// named held it as the build before too, and nothing goes back to it.
 ///
 /// # Errors
 ///
-/// When the link can't be moved or what says a take waits can't be
-/// removed.
-pub fn back(links: &Path, was: &Was) -> io::Result<()> {
-    let again = was.was.as_deref() == Some(was.path.as_path());
-    if again && named(links).as_deref() == Some(was.path.as_path()) {
-        return Ok(());
-    }
-    match &was.was {
-        // Tried again, and its link another hand's since: left as it is.
-        Some(_) if again => {}
-        Some(before) => link(links, LINK, before)?,
+/// When the link can't be moved or taken away, and it is then left
+/// with its trial and its roots, as far as this can tell naming the
+/// build taken. What says a take waits not being removed is no error:
+/// it is said in the log, and the link is as answered.
+pub fn back(links: &Path, was: &Was) -> io::Result<Left> {
+    let path = was.path.as_path();
+    let again = was.was.as_deref() == Some(path);
+    let left = match &was.was {
+        Some(_) if again => match std::fs::read_link(links.join(LINK)) {
+            Ok(named) if named != path => Left::Pointed,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Left::Gone,
+            _ => return Ok(Left::Taken),
+        },
+        Some(before) => {
+            link(links, LINK, before)?;
+            Left::Back
+        }
         None => {
             gone(&links.join(LINK))?;
-            let before = links.join(BEFORE);
-            if let Err(error) = gone(&before) {
-                said!(
-                    "mycelium: {} stays, though no build is gone back to: {error}",
-                    before.display()
-                );
-            }
+            Left::Back
         }
-    }
-    if let Err(error) = untaken(links, &was.path) {
+    };
+    // Where no build is gone back to, the root of one before holds
+    // nothing a link will name: there was none, or it holds the build
+    // tried again, whose link is another hand's now.
+    let before = links.join(BEFORE);
+    let holds = std::fs::read_link(&before).ok();
+    if (was.was.is_none() || (again && holds.as_deref() == Some(path)))
+        && let Err(error) = gone(&before)
+    {
         said!(
-            "mycelium: {} is held by nix still, though pointed back from: {error}",
-            was.path.display()
+            "mycelium: {} stays, though no build is gone back to: {error}",
+            before.display()
         );
     }
-    proven(links)
+    if let Err(error) = untaken(links, path) {
+        said!(
+            "mycelium: {} is held by nix still, though pointed back from: {error}",
+            path.display()
+        );
+    }
+    if let Err(error) = proven(links) {
+        said!(
+            "mycelium: the record of the take of {} isn't let go, so no build is taken after \
+             it until it is: {error}",
+            path.display()
+        );
+    }
+    Ok(left)
 }
 
 /// Lets go of nix's root of the build taken in `links` where it names

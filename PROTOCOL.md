@@ -6886,11 +6886,15 @@ on the build before, and is ended if it hasn't stopped a minute and
 a half later. A link that can't be pointed back is left, as is one
 whose build was the build before its trial too, a build tried again,
 which has none to go back to and stays held by nix as the build
-taken; where another hand pointed that build's link away by then,
-the link is left as it was pointed, `links/mycelium.taken` and the
-trial are removed, and the node says `pointed back` and stops, to be
-started as what the link names. The node otherwise runs on as the
-build taken, never restarted onto it: it removes
+taken and the build before; where another hand pointed that build's
+link away by then, or took it away, the link is left as that hand
+left it, the trial and each of `links/mycelium.taken` and
+`links/mycelium.before` that names the build are removed, and the
+node says `pointed back`, with which of the two it found, and stops,
+to be started as what the link names or, with no link, as its
+unit's own build. The link is read once to tell these apart, and one
+that can't be read is left as one that names the build still. The
+node otherwise runs on as the build taken, never restarted onto it: it removes
 `links/mycelium.was` and `links/mycelium.started`, so a later take is
 not refused for a trial that can't end, having first made
 `links/mycelium.unproved` name the build, and says the take ended
