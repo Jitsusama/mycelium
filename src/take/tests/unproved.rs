@@ -12,13 +12,17 @@ use super::*;
 const NONE_BEFORE: &str =
     "; it was the build before this trial too, so there is no build to point back to";
 
-/// A build its link named before its trial too, held by nix, as its
-/// start tries it again: where it stands, the build and its trial.
+/// A build its link named before its trial too, as its start tries
+/// it again, held by both of nix's roots, as a take of the build a
+/// link names already leaves it (round 000030: U2, U12): where it
+/// stands, the build and its trial.
 fn tried_again(name: &str) -> (Stood, PathBuf, pointed::Was) {
     let mut tern = stood();
     let path = tern.build(name, true);
     std::os::unix::fs::symlink(&path, tern.links().join(pointed::LINK)).expect("its link");
-    std::os::unix::fs::symlink(&path, tern.links().join(pointed::TAKEN)).expect("held by nix");
+    for root in [pointed::BEFORE, pointed::TAKEN] {
+        std::os::unix::fs::symlink(&path, tern.links().join(root)).expect("held by nix");
+    }
     pointed::point(&tern.given.links, &path, None, false).expect("its link is pointed");
     tern.given.runs = path.join("bin/mycelium");
     let Started::Proving(was) = started::started(&tern.given) else {
@@ -130,8 +134,28 @@ async fn a_build_tried_again_that_fails_is_left_as_taken_and_held_by_nix_still()
     let why = format!("its health failed: no node answers at work.sock{NONE_BEFORE}");
     let unproved = |tern: &Stood| std::fs::read_link(tern.links().join("mycelium.unproved")).ok();
 
-    // One its link named before its trial too.
+    // One its link named before its trial too. Pointed back, it is
+    // left whole: its trial stays for whoever asked, to let go once
+    // the build is said to stand unproved, so a node stopped between
+    // the two leaves a trial to say so (round 000030: U7).
     let (tern, path, was) = tried_again("ppp-mycelium");
+    let roots = |tern: &Stood| {
+        [pointed::BEFORE, pointed::TAKEN]
+            .map(|root| std::fs::read_link(tern.links().join(root)).ok())
+    };
+    assert!(
+        pointed::back(&tern.given.links, &was).is_ok(),
+        "there is nowhere to point it back to"
+    );
+    assert!(
+        beside(&tern, "mycelium.was") && unproved(&tern).is_none(),
+        "its trial stays until it is said to stand unproved"
+    );
+    assert_eq!(
+        roots(&tern),
+        [Some(path.clone()), Some(path.clone())],
+        "and both of nix's roots of it stay"
+    );
     let taken = started::settle(&tern.given, &was, health()).await;
     assert_eq!(
         (taken.ended.as_str(), taken.why.as_deref()),
@@ -139,8 +163,8 @@ async fn a_build_tried_again_that_fails_is_left_as_taken_and_held_by_nix_still()
         "it stands unproved"
     );
     assert_eq!(
-        std::fs::read_link(tern.links().join(pointed::TAKEN)).ok(),
-        Some(path.clone()),
+        roots(&tern),
+        [Some(path.clone()), Some(path.clone())],
         "nix holds the build its link names still, which was pointed back from nowhere"
     );
     assert_eq!(
@@ -153,48 +177,6 @@ async fn a_build_tried_again_that_fails_is_left_as_taken_and_held_by_nix_still()
         "its trial is over"
     );
     assert_eq!(tern.restarts.load(Ordering::SeqCst), 0, "and none restarts");
-
-    // One tried again whose link another hand pointed away as it
-    // failed: the link is left as pointed, and neither its trial nor
-    // nix's root of it is (round 000027: T1, T6, T10, T15).
-    let (tern, _, was) = tried_again("rrr-mycelium");
-    let other = tern.build("sss-mycelium", true);
-    let link = tern.links().join(pointed::LINK);
-    let moved = async {
-        std::fs::remove_file(&link).expect("its link goes");
-        std::os::unix::fs::symlink(&other, &link).expect("it is pointed away");
-        Err("no node answers at work.sock".to_owned())
-    };
-    let taken = started::settle(&tern.given, &was, moved).await;
-    assert_eq!(
-        (taken.ended.as_str(), taken.why.as_deref()),
-        (
-            "pointed back",
-            Some(
-                "its health failed: no node answers at work.sock; its link was pointed away \
-                 from it meanwhile, and is left as it was pointed"
-            )
-        ),
-        "it stands no more, and says whose link it is now"
-    );
-    assert_eq!(
-        (tern.linked(), unproved(&tern)),
-        (Some(other), None),
-        "its link is left as the other hand pointed it, and nothing stands unproved"
-    );
-    assert!(
-        !beside(&tern, "mycelium.was") && !beside(&tern, "mycelium.started"),
-        "its trial is over, so the build its link names now is pointed back from by no start"
-    );
-    assert!(
-        !beside(&tern, pointed::TAKEN),
-        "nix's root of a build its link names no more is let go"
-    );
-    assert_eq!(
-        tern.restarts.load(Ordering::SeqCst),
-        1,
-        "and it restarts, as what its link names"
-    );
 
     // One taken where no link was: the build its node ran, which
     // nix's root of the build taken alone holds.
@@ -223,6 +205,150 @@ async fn a_build_tried_again_that_fails_is_left_as_taken_and_held_by_nix_still()
         "its link names it, and what is beside the link says it stands unproved"
     );
     assert!(!beside(&tern, "mycelium.was"), "its trial is over");
+}
+
+/// What follows why a build tried again failed, where another hand
+/// pointed its link away meanwhile.
+const POINTED_AWAY: &str =
+    "; its link was pointed away from it meanwhile, and is left as it was pointed";
+
+/// Why each build here fails its health.
+const NO_NODE: &str = "no node answers at work.sock";
+
+// One tried again whose link another hand pointed away as it failed:
+// the link is left as pointed, and neither its trial nor a root of it
+// is (round 000027: T1, T6, T10, T15). A take of the build its link
+// named had nix hold it as the build before too, and that root was
+// left, holding a build nothing goes back to; and the case never said
+// the build stood unproved, as one tried again does (round 000030:
+// U2, U6, U12, U16).
+#[tokio::test]
+async fn a_build_tried_again_whose_link_was_pointed_away_is_held_by_neither_root() {
+    let (mut tern, path, was) = tried_again("rrr-mycelium");
+    std::os::unix::fs::symlink(&path, tern.links().join("mycelium.unproved"))
+        .expect("it stands unproved, as one tried again does");
+    let other = tern.build("sss-mycelium", true);
+    let link = tern.links().join(pointed::LINK);
+    let moved = async {
+        std::fs::remove_file(&link).expect("its link goes");
+        std::os::unix::fs::symlink(&other, &link).expect("it is pointed away");
+        Err(NO_NODE.to_owned())
+    };
+    let taken = started::settle(&tern.given, &was, moved).await;
+    let why = format!("its health failed: {NO_NODE}{POINTED_AWAY}");
+    assert_eq!(
+        (taken.ended.as_str(), taken.why.as_deref()),
+        ("pointed back", Some(why.as_str())),
+        "it stands no more, and says whose link it is now"
+    );
+    assert_eq!(
+        (
+            tern.linked(),
+            std::fs::read_link(tern.links().join("mycelium.unproved")).ok()
+        ),
+        (Some(other.clone()), Some(path)),
+        "its link is left as the other hand pointed it, and what says the build stands \
+         unproved is left too, since it passed no trial"
+    );
+    assert!(
+        !beside(&tern, "mycelium.was") && !beside(&tern, "mycelium.started"),
+        "its trial is over"
+    );
+    assert!(
+        !beside(&tern, pointed::TAKEN) && !beside(&tern, pointed::BEFORE),
+        "neither of nix's roots of a build its link names no more is left"
+    );
+    assert_eq!(
+        tern.restarts.load(Ordering::SeqCst),
+        1,
+        "and it restarts, as what its link names"
+    );
+    // Started as what its link names now, it finds no trial to point
+    // back from (round 000030: U5).
+    tern.given.runs = other.join("bin/mycelium");
+    assert!(
+        matches!(started::started(&tern.given), Started::Standing),
+        "the build its link names now stands, on no trial"
+    );
+    assert_eq!(tern.linked(), Some(other), "and its link names it still");
+}
+
+// A link taken away was said to have been pointed away, and the node
+// to be started as what its link names, where no link names anything
+// (round 000030: U3, U5, U11, U14). Here the root of the build
+// before names an older build, as where nix couldn't hold the build
+// its link named: one naming another build is another take's.
+#[tokio::test]
+async fn a_build_tried_again_whose_link_was_taken_away_says_it_has_none() {
+    let (tern, _, was) = tried_again("ttt-mycelium");
+    let older = tern.build("ooo-mycelium", true);
+    let before = tern.links().join(pointed::BEFORE);
+    std::fs::remove_file(&before).expect("its root goes");
+    std::os::unix::fs::symlink(&older, &before).expect("an older build is held");
+    let link = tern.links().join(pointed::LINK);
+    let taken_away = async {
+        std::fs::remove_file(&link).expect("its link goes");
+        Err(NO_NODE.to_owned())
+    };
+    let taken = started::settle(&tern.given, &was, taken_away).await;
+    let why = format!(
+        "its health failed: {NO_NODE}; its link was taken away meanwhile, and is left gone"
+    );
+    assert_eq!(
+        (taken.ended.as_str(), taken.why.as_deref()),
+        ("pointed back", Some(why.as_str())),
+        "it stands no more, and says its link is gone"
+    );
+    assert_eq!(tern.linked(), None, "no link is made in its place");
+    assert!(
+        !beside(&tern, "mycelium.was") && !beside(&tern, "mycelium.started"),
+        "its trial is over"
+    );
+    assert_eq!(
+        (
+            std::fs::read_link(tern.links().join(pointed::TAKEN)).ok(),
+            std::fs::read_link(&before).ok()
+        ),
+        (None, Some(older)),
+        "nix's root of a build no link names is let go, and one of another build stays"
+    );
+    assert_eq!(
+        tern.restarts.load(Ordering::SeqCst),
+        1,
+        "and it restarts, as its unit's own build"
+    );
+}
+
+// A link that can't be read was taken for one pointed away: the fact
+// said so of a link that named the build still, its node restarted
+// onto the same build, and its trial was let go where it could be
+// (round 000030: U3, U14).
+#[tokio::test]
+async fn a_build_tried_again_whose_link_cant_be_read_is_left_as_taken() {
+    use std::os::unix::fs::PermissionsExt;
+    let (tern, path, was) = tried_again("uuu-mycelium");
+    let links = tern.links().to_path_buf();
+    let shut = async {
+        std::fs::set_permissions(&links, std::fs::Permissions::from_mode(0o000))
+            .expect("its folder is shut");
+        Err(NO_NODE.to_owned())
+    };
+    let taken = started::settle(&tern.given, &was, shut).await;
+    std::fs::set_permissions(&links, std::fs::Permissions::from_mode(0o700))
+        .expect("its folder is opened");
+    let why = format!("its health failed: {NO_NODE}{NONE_BEFORE}");
+    assert_eq!(
+        (taken.ended.as_str(), taken.why.as_deref()),
+        ("unproved", Some(why.as_str())),
+        "a link that can't be read isn't said to have been pointed away"
+    );
+    assert_eq!(tern.linked(), Some(path.clone()), "its link names it still");
+    assert_eq!(
+        [pointed::BEFORE, pointed::TAKEN].map(|root| std::fs::read_link(links.join(root)).ok()),
+        [Some(path.clone()), Some(path)],
+        "and both of nix's roots of it stay"
+    );
+    assert_eq!(tern.restarts.load(Ordering::SeqCst), 0, "and none restarts");
 }
 
 // What says a build stands unproved outlasts every take, so one left
