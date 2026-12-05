@@ -322,9 +322,13 @@ same code, each line a JSON value:
    within a minute of the ten, if it was sent within the hour. One
    sent over an hour ago is held, judged
    and kept no more, since a worker's link holds back nearly every
-   message. One let go stays kept, within the week, until a later
-   link's Have lists it, since a link dropping as it was sent may not
-   have delivered it. An older end sent every message.
+   message. One let go stays kept, within the week, until the other
+   end has been heard a minute after it went, since a link dropping
+   as it was sent may not have delivered it; one still kept is taken
+   off when a later link's Have lists it. A Have reaches back only a
+   minute before the last link, so it lists none sent earlier, and
+   kept until one did, each went again at every link's start. An
+   older end sent every message.
 4. `{"Presence": {"session", "body", "leases", "held", "started_by"}}`:
    a living session of the sending end's machine, or one parked as the
    Have counts it. It goes again at once when its leases, its `held`

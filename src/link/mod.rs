@@ -1683,11 +1683,16 @@ struct HeldBack {
     /// them. A message from there answering one has it judged again at
     /// once.
     ids: HashSet<String>,
-    /// The messages held back and then let go on this link, which stay
-    /// in the record kept for the next link until a Have there says the
-    /// far end holds them, since one sent as this link drops may never
-    /// have reached it.
-    released: HashSet<String>,
+    /// The messages held back and then let go on this link, each with
+    /// when it went by this link's clock. One stays in the record kept
+    /// for the next link until the far end has been heard a minute
+    /// after it went, or a Have there says the far end holds it, since
+    /// one sent as this link drops may never have reached it. A Have
+    /// alone never took one off: it reaches back a minute before the
+    /// last link, and a message held back was sent before that, so each
+    /// link's start sent every one again, about 880 to each room on
+    /// 5 December.
+    released: HashMap<String, tokio::time::Instant>,
     /// The messages held back past [`HELD_FOR`], which this link judges
     /// no more, so each minute's catch-up neither reads them again nor
     /// holds them back again.
@@ -4349,7 +4354,9 @@ impl<S: Store> End<S> {
                 }
             }
             if self.held_back.ids.remove(&id) {
-                self.held_back.released.insert(id.clone());
+                self.held_back
+                    .released
+                    .insert(id.clone(), tokio::time::Instant::now());
             }
             self.has.insert(id.clone());
             send(writing, &Frame::Message { id, body }).await?;
@@ -4711,11 +4718,19 @@ impl<S: Store> End<S> {
     /// link and left out of the record at its next writing. Those let go
     /// on this link are kept with them within the week, since the far end
     /// may not hold what was sent as the link dropped, however late in its
-    /// hour it went; the next link takes each off once its Have says the
-    /// far end holds it. The record is written only when what is held or
-    /// let go moved, each minute and as the link ends, so a node killed
-    /// outright loses at most a minute's holds.
+    /// hour it went, until the far end has been heard a minute after one
+    /// went, as a message never held back is taken to have crossed
+    /// ([`Hearing::linked_until`]); the next link takes each still kept
+    /// off once its Have says the far end holds it. The record is written
+    /// only when what is held or let go moved, each minute and as the
+    /// link ends, so a node killed outright loses at most a minute's
+    /// holds.
     fn keep_held_back(&mut self) {
+        self.hearing.arrived(self.arrived.load(Ordering::Relaxed));
+        let unheard = now().saturating_sub(self.hearing.heard).max(0);
+        let unheard = Duration::from_millis(u64::try_from(unheard).unwrap_or(u64::MAX));
+        // How long ago one went that the far end was heard a minute after.
+        let crossed = KEEP_EVERY.saturating_add(unheard);
         let held_since = now() - millis(HELD_FOR);
         let held = &mut self.held_back;
         let aged: Vec<String> = held
@@ -4729,12 +4744,19 @@ impl<S: Store> End<S> {
             held.aged.insert(id);
         }
         let since = now() - millis(REACH);
+        let let_go = held.released.len();
         held.released
-            .retain(|id| store::folders::sent_since(id, since));
+            .retain(|id, went| store::folders::sent_since(id, since) && went.elapsed() < crossed);
+        held.changed |= held.released.len() != let_go;
         if !held.changed {
             return;
         }
-        let ids: BTreeSet<String> = held.ids.iter().chain(&held.released).cloned().collect();
+        let ids: BTreeSet<String> = held
+            .ids
+            .iter()
+            .chain(held.released.keys())
+            .cloned()
+            .collect();
         match self.store.keep_held_back(&self.other, &ids, since) {
             Ok(()) => self.held_back.changed = false,
             Err(error) => said!(
