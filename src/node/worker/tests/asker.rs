@@ -239,3 +239,65 @@ async fn a_process_that_took_a_presences_number_watches_nothing_of_it() {
         "the watch ends, sent nothing of another process's presence"
     );
 }
+
+// The read of this machine's cells gives a lane its own session's
+// record whole, what it was told included, and every other's cut,
+// and finds which is its own by the hold its process runs in. It
+// found that hold by the bare number (our round on #1031, F27), so a
+// process that took a dead asker's number read as its own the record
+// of whichever lane's hold it ran in.
+#[tokio::test]
+async fn a_process_that_took_an_askers_number_reads_no_cells_as_its_own() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let room = room(dir.path(), Some("\"fence\""));
+    let record = dir.path().join("held").join("5e551011.json");
+    let cells = json!({"Cells": {}});
+    let client = client_with(&room, &Holdings::default());
+    // The node has read who connected once its task waits on a line,
+    // as the first test here says of its own yield.
+    tokio::task::yield_now().await;
+    started(dir.path(), 501);
+    let (_, refused) = asked(client, cells.clone()).await;
+    assert!(
+        refuses(&refused, TAKEN),
+        "another process by then: {refused}"
+    );
+    // The process that connected, asking as itself, reads them.
+    let own = client_with(&room, &Holdings::default());
+    let (_, read) = asked(own, cells.clone()).await;
+    assert!(
+        read["Ok"]["Cells"]["sessions"].is_array(),
+        "its own machine's cells: {read}"
+    );
+    // One whose start can't be read is told from no other.
+    let stat = dir
+        .path()
+        .join("proc")
+        .join(std::process::id().to_string())
+        .join("stat");
+    fs::remove_file(stat).expect("its start is unsaid");
+    let unread = client_with(&room, &Holdings::default());
+    let (_, refused) = asked(unread, cells.clone()).await;
+    assert!(refuses(&refused, TAKEN), "no start read: {refused}");
+    // Where the node reads no start of any process, as on a Mac, the
+    // number is all there is, and the process that has it goes on
+    // reading its machine's cells, though never the realm. A listing
+    // reads no stand-in for a process's forebears, so this process is
+    // that hold's own program here.
+    let mut listed = room.clone();
+    listed.processes = Arc::new(Processes::Listed);
+    let keeps = fs::read(&record).expect("the hold's record");
+    let mut keeps: Value = serde_json::from_slice(&keeps).expect("a record");
+    keeps["pid"] = json!(std::process::id());
+    fs::write(&record, keeps.to_string()).expect("the record is written");
+    let number = client_with(&listed, &Holdings::default());
+    let (_, read) = asked(number, cells).await;
+    let cells = &read["Ok"]["Cells"];
+    assert!(
+        cells["sessions"].is_array()
+            && cells["alone"]
+                .as_str()
+                .is_some_and(|why| why.contains("took its number")),
+        "a number alone reads its machine's cells, and those alone: {read}"
+    );
+}
