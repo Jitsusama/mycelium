@@ -19472,6 +19472,17 @@ mod tests {
         ledgers.end(QUEST).expect("stopped again");
         near.look().expect("skiff looks");
         assert_eq!(let_go(before).len(), 2, "let go again, said again");
+
+        // A worker whose writing was taken back is waited on for
+        // nothing, so the quest's stop then lets go of nothing to say.
+        share(&skiff, QUEST);
+        near.look().expect("skiff looks");
+        skiff.places.give("tern", QUEST).expect("taken back");
+        near.look().expect("skiff looks");
+        assert_eq!(near.waiting_on().0, 0, "waited on no longer");
+        ledgers.end(QUEST).expect("stopped a third time");
+        near.look().expect("skiff looks");
+        assert_eq!(let_go(before).len(), 2, "with nothing said of it");
     }
 
     // The same of a quest this link's own look stops, which forgets
