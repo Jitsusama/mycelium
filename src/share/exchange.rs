@@ -12310,6 +12310,93 @@ mod tests {
         );
     }
 
+    // EBA482F1's 8dd24ec0 again: only what a look said was cut, so
+    // the Holds an end answered one with, naming the deletions it
+    // took, was as long as what it heard, and the most a line may be
+    // still had to be held over the longest quest.
+    #[test]
+    fn a_holds_answering_with_deletions_is_cut_as_a_looks_is() {
+        const MOST: usize = 4 << 20;
+        let (skiff, kestrel) = (Machine::new("skiff"), Machine::new("kestrel"));
+        let says = said_of_many(&skiff, &kestrel);
+        // Kestrel deleted every file but the README since.
+        let gone = |(key, state): (&String, &State)| {
+            let version = state.version.clone().changed_on("kestrel");
+            (
+                key.clone(),
+                State {
+                    hash: None,
+                    version,
+                },
+            )
+        };
+        let named = holds_among(&says).into_iter().flatten();
+        let files: BTreeMap<String, State> = named
+            .filter(|(key, _)| key.as_str() != README)
+            .map(gone)
+            .collect();
+        let mut near = skiff.exchange(&kestrel);
+
+        let quest = QUEST.to_owned();
+        let answers = near.hear(Say::Holds { quest, files }).expect("heard");
+
+        let holds = holds_among(&answers);
+        let written: Vec<usize> = holds
+            .iter()
+            .map(|files| serde_json::to_string(files).expect("written").len())
+            .collect();
+        assert!(
+            written.len() == 2 && written.iter().all(|len| *len <= MOST),
+            "over 4 MiB of deletions are answered in two Holds of at most 4 MiB: {written:?}"
+        );
+        let said: usize = holds.iter().map(|files| files.len()).sum();
+        assert_eq!(said, MANY, "and each deletion taken is said once");
+    }
+
+    // The same: a worker's settled version is joined into each state
+    // after the look cut its Holds, sixteen names of 255 bytes at the
+    // most a file, so a Holds cut well under the most went out past it.
+    #[test]
+    fn a_holds_grown_by_a_workers_versions_is_cut_after_they_are_joined() {
+        const MOST: usize = 4 << 20;
+        const FILES: usize = 1200;
+        let (skiff, _tern, mut near, _far) = lent("tern", "# A Quest\n", &journey_of(&[]));
+        let name = |at: usize| format!("attachments/{at:04}.txt");
+        (0..FILES).for_each(|at| skiff.write(&name(at), "x"));
+        near.watch.hear_anything();
+        near.look().expect("skiff looks");
+        // Tern says it holds each as skiff does, under a version naming
+        // as many machines as an end keeps of one, by names as long.
+        let wide = (0..16).fold(Version::default(), |version, nth| {
+            version.changed_on(&format!("{nth:02}{}", "m".repeat(253)))
+        });
+        let alike = State {
+            hash: Some(content(b"x").hash),
+            version: wide,
+        };
+        let files = (0..FILES).map(|at| (format!("record/{}", name(at)), alike.clone()));
+        let quest = QUEST.to_owned();
+        let files = files.collect();
+        near.hear(Say::Holds { quest, files }).expect("heard");
+        // Skiff writes each again, so its look says each over tern's.
+        (0..FILES).for_each(|at| skiff.write(&name(at), "yy"));
+        near.watch.hear_anything();
+
+        let says = near.look().expect("skiff looks");
+
+        let holds = holds_among(&says);
+        let written: Vec<usize> = holds
+            .iter()
+            .map(|files| serde_json::to_string(files).expect("written").len())
+            .collect();
+        assert!(
+            written.len() == 2 && written.iter().all(|len| *len <= MOST),
+            "grown past 4 MiB, they are said in two Holds of at most 4 MiB: {written:?}"
+        );
+        let said: usize = holds.iter().map(|files| files.len()).sum();
+        assert_eq!(said, FILES, "and each file is said once");
+    }
+
     /// How many files [`said_of_many`] writes beside the README.
     const MANY: usize = 5600;
 
