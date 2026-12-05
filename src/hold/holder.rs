@@ -3566,6 +3566,69 @@ mod tests {
             again.pid != 0 && again.pid != held.pid,
             "a key starts it again as a new process"
         );
+        // The word its node left for it, with a line's end or none,
+        // keeps it parked the same way where a signal ended it or a
+        // code says one did, as the first process of a room's session
+        // says its pi's end. Its own word does so on any exit, as does
+        // one that is nearly the node's, or that can't be read.
+        for (word, ends) in [
+            (r#"'{"named":"own"}\n'"#, "kill -KILL $$"),
+            (r#"'{"named":"own"}'"#, "exit 143"),
+            (r#"'{"named":"own"}\n'"#, "exit 129"),
+            (r#"'{"named":"own"}\n'"#, "exit 192"),
+            ("''", "exit 3"),
+            (r#"'{"named": "own"}'"#, "exit 3"),
+            (r"'\377'", "exit 3"),
+        ] {
+            let root = tempfile::tempdir().expect("a temporary folder");
+            let (dir, held, _holder) = holding_sh(root.path()).await;
+            let (_watching, mut changes) = super::super::watch(&dir).expect("it is watched");
+            let mut window = Joined::join(socket(&dir, &held.id), WINDOW, None);
+            window
+                .types(&format!("printf {word} > \"$MYCELIUM_PARKED\"; {ends}\r"))
+                .await;
+            window.sees("Parked").await;
+            let parked = listed_parked(&dir, &mut changes, true).await;
+            assert_eq!(parked.pid, 0, "{ends} under the word {word} parks it");
+        }
+    }
+
+    // Council 000069: a node leaves the word for a session that named
+    // itself to start again at once, since no account of a room's
+    // session may write the folder. Heeded for any end, it started the
+    // named command again after a program that had exited for good.
+    #[tokio::test]
+    async fn a_word_its_node_left_parks_only_a_run_a_signal_ended() {
+        // The word with a line's end and with none; the last three
+        // codes are no signal's number past 128.
+        let (ended, bare) = (r#"'{"named":"own"}\n'"#, r#"'{"named":"own"}'"#);
+        for (word, code) in [
+            (ended, 0),
+            (bare, 0),
+            (ended, 3),
+            (bare, 128),
+            (ended, 193),
+            (bare, 255),
+        ] {
+            let root = tempfile::tempdir().expect("a temporary folder");
+            let (dir, held, holder) = holding_sh(root.path()).await;
+            let mut window = Joined::join(socket(&dir, &held.id), WINDOW, None);
+            // The command named would end as 9.
+            let leaves = concat!(
+                r#"printf '%s' '["sh","-c","exit 9"]'"#,
+                " > \"$MYCELIUM_AGAIN\"; printf '{}' > \"$MYCELIUM_WAKE\"; ",
+            );
+            window
+                .types(&format!(
+                    "{leaves}printf {word} > \"$MYCELIUM_PARKED\"; exit {code}\r"
+                ))
+                .await;
+            assert_eq!(
+                exited(holder).await,
+                Some(code),
+                "an exit {code} under its node's word {word} ends the hold, as with none"
+            );
+        }
     }
 
     #[tokio::test]
@@ -4854,6 +4917,29 @@ mod tests {
         window.types("\r").await;
         let ended = exited(holder).await;
         assert_eq!(ended, Some(3), "the key reached the restarted command");
+        // One its node named to start again at once, with the node's
+        // word that it parks beside its wake, restarts the same way:
+        // ended by a signal before it could exit as parked, exiting
+        // as parked, or quitting unasked, as with no word left.
+        for ends in ["kill -KILL $$", "exit 75", "exit 79"] {
+            let root = tempfile::tempdir().expect("a temporary folder");
+            let (dir, held, holder) = holding_sh(root.path()).await;
+            let mut window = Joined::join(socket(&dir, &held.id), size, None);
+            let leaves = concat!(
+                r#"printf '%s' '["sh","-c","echo restarted $((6 * 7)); read -r line; exit 3"]'"#,
+                " > \"$MYCELIUM_AGAIN\"; printf '{}' > \"$MYCELIUM_WAKE\"; ",
+                r#"printf '%s\n' '{"named":"own"}' > "$MYCELIUM_PARKED"; "#,
+            );
+            window.types(&format!("{leaves}{ends}\r")).await;
+            window.sees("restarted 42").await;
+            assert!(!window.seen.contains("Parked"), "{ends}: no parked line");
+            assert!(
+                !wake(&dir, &held.id).exists() && !parked(&dir, &held.id).exists(),
+                "{ends}: both words are spent by its restart"
+            );
+            window.types("\r").await;
+            assert_eq!(exited(holder).await, Some(3), "the named command ran");
+        }
     }
 
     #[tokio::test]
@@ -5596,7 +5682,15 @@ mod tests {
             .expect("the held folder");
         // As `holds ID end` does: the mark, then the program's signal.
         let marked = ending(&dir, "asked1");
-        let command = ["sh", "-c", r#"echo $$ > "$0"; kill -TERM $$"#].map(str::to_owned);
+        // With a command named, a wake and its node's word that it parks
+        // all standing, as a session that named itself leaves them.
+        let script = concat!(
+            r#"printf '["sh","-c","exit 9"]' > "$MYCELIUM_AGAIN"; "#,
+            r#"printf '{}' > "$MYCELIUM_WAKE"; "#,
+            r#"printf '%s\n' '{"named":"own"}' > "$MYCELIUM_PARKED"; "#,
+            r#"echo $$ > "$0"; kill -TERM $$"#
+        );
+        let command = ["sh", "-c", script].map(str::to_owned);
         let command = [&command[..], &[marked.display().to_string()]].concat();
         let holding = Holding {
             dir: &dir,
