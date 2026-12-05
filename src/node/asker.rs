@@ -442,14 +442,17 @@ const CHILDREN_READ: usize = 64 * 1024;
 /// [`judge`] reads an asker's ([`Line`]): a bubblewrap above it, being
 /// barred from gaining privileges where the node isn't, and seeing
 /// other mounts than the node each show a fence, and it is held to the
-/// strictest fence of the sessions proved on its forebears. A fence so
-/// shown that no session above explains is the strictest.
+/// fence of the session proved on its forebear, the strictest of them
+/// where that forebear is a pi host holding several. A bubblewrap
+/// below such a session is at least the agent fence; any other mark,
+/// or a bubblewrap no session stands above, is the strictest.
 ///
 /// # Errors
 ///
 /// Where who owns `session` can't be proved, or its process read, as on a
-/// Mac, or its host's record names no fence for it, since then the fence
-/// it runs in can't be told.
+/// Mac, or its host's record names no fence for it, or a forebear or a
+/// mark of its line can't be read, since then the fence it runs in
+/// can't be told.
 pub fn shown_fence(
     claims: &[Claim],
     processes: &Processes,
@@ -495,7 +498,10 @@ pub fn shown_fence(
 /// environment is read once for each process, as `began` keeps it,
 /// processes are looked through only below each owner ([`Tree::of`]),
 /// and the line above an owner is read once for all the sessions it
-/// holds.
+/// holds. Below a pi host that holds several sessions a pi is held to
+/// the loosest of them that could have started it, never a sibling's
+/// strictest, for the same cause ([`Beside::held_below`]); and a mark
+/// that can't be read leaves a session out rather than strict.
 pub fn shown_fences(
     claims: &[Claim],
     processes: &Processes,
@@ -536,7 +542,9 @@ pub fn shown_fences(
 /// runs in: the one its own process or its host's record shows
 /// ([`own_fence`]), held to what stands on and above that process
 /// ([`Line`]). The line is read first, since the owner's fence is read
-/// only while `pid` is still the process that owns it.
+/// only while `pid` is still the process that owns it. An owner that
+/// shows the strictest by itself is so whatever of its line can be
+/// read, since no line loosens it.
 fn told_fence(
     procs: &Path,
     hosts: &Path,
@@ -544,8 +552,13 @@ fn told_fence(
     session: &str,
     pid: i32,
 ) -> Result<Kind, String> {
-    let line = line_of(procs, hosts, beside, pid)?;
-    Ok(line.holds(own_fence(procs, hosts, beside, session, pid)?))
+    let line = line_of(procs, hosts, beside, pid);
+    let own = own_fence(procs, hosts, beside, session, pid)?;
+    match line {
+        Ok(line) => Ok(line.holds(own)),
+        Err(_) if own == Kind::Strict => Ok(Kind::Strict),
+        Err(untold) => Err(untold),
+    }
 }
 
 /// The fence `session` shows by its owner `pid` alone, whatever stands
@@ -581,28 +594,80 @@ fn own_fence(
 /// looser than an asker below it would be judged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Line {
-    /// Whether a fence shows on the owner itself: a bubblewrap among
-    /// its forebears, or its process barred from gaining privileges
-    /// where the node isn't, or seeing other mounts than the node.
-    fenced: bool,
-    /// The strictest fence of the sessions proved on its forebears, each
-    /// held by its own line in turn; none where no session is.
+    /// Whether a bubblewrap is among the owner's forebears, as a
+    /// session's fence puts one above each command it runs.
+    wrapped: bool,
+    /// Whether the owner's process shows a fence by itself
+    /// ([`marked`]).
+    marked: bool,
+    /// The fence the sessions proved on its forebears hold it to, each
+    /// held by its own line in turn ([`Beside::held_below`]); none
+    /// where no session is.
     above: Option<Kind>,
 }
 
 impl Line {
     /// The fence a session showing `own` by its owner alone is held to:
-    /// never looser than the strictest above it. Where a fence shows on
-    /// the owner it is at least the agent fence, and the strictest where
-    /// no session above says which fence that is.
+    /// never looser than the one above it. A bubblewrap below a session
+    /// is that session's fence at work, so at least the agent fence. One
+    /// no session stands above, or a mark on the owner that no
+    /// bubblewrap explains, is a fence no session here speaks for, so
+    /// the strictest.
     fn holds(self, own: Kind) -> Kind {
         let found = own.max(self.above.unwrap_or(Kind::None));
-        match (self.fenced, self.above) {
-            (false, _) => found,
-            (true, Some(_)) => found.max(Kind::Fence),
-            (true, None) => Kind::Strict,
+        match (self.wrapped, self.marked, self.above) {
+            (true, _, Some(_)) => found.max(Kind::Fence),
+            (true, _, None) | (false, true, _) => Kind::Strict,
+            (false, false, _) => found,
         }
     }
+}
+
+/// Why the forebears of a process couldn't be listed.
+enum Lost {
+    /// One of them, or the process, couldn't be read.
+    Unread,
+    /// They run deeper than [`FOREBEARS`], or never end.
+    Deep,
+}
+
+/// The forebears of process `pid`, nearest first, each with its name,
+/// as the kernel names them: read no further than [`FOREBEARS`] steps
+/// up, so a parent told wrong, as one naming itself, holds no look up.
+fn line_above(procs: &Path, pid: i32) -> Result<Vec<(i32, String)>, Lost> {
+    let mut forebears = Vec::new();
+    let mut at = pid;
+    for _ in 0..=FOREBEARS {
+        let status = fs::read_to_string(procs.join(at.to_string()).join("status"))
+            .map_err(|_| Lost::Unread)?;
+        let (name, parent) = named(&status).ok_or(Lost::Unread)?;
+        if at != pid {
+            forebears.push((at, name.to_owned()));
+        }
+        if parent <= 1 {
+            return Ok(forebears);
+        }
+        at = parent;
+    }
+    Err(Lost::Deep)
+}
+
+/// Whether process `pid` shows a fence by itself: barred from gaining
+/// privileges where the node isn't, or seeing other mounts than the
+/// node does. None where its status can't be read, or its mounts can't
+/// where the node's own can, as an ending process's can't: [`judge`]
+/// reads such an asker as fenced for the one ask, but what a look
+/// tells is kept for good, so there it is left untold.
+fn marked(procs: &Path, pid: i32) -> Option<bool> {
+    let status = fs::read_to_string(procs.join(pid.to_string()).join("status")).ok()?;
+    if bars(&status) && !barred(procs, "self") {
+        return Some(true);
+    }
+    let mounts = |process: &str| fs::read_link(procs.join(process).join("ns").join("mnt")).ok();
+    let Some(own) = mounts("self") else {
+        return Some(false);
+    };
+    Some(mounts(&pid.to_string())? != own)
 }
 
 /// The [`Line`] of the owner `pid`, read once in a look for all the
@@ -618,59 +683,67 @@ fn line_of(procs: &Path, hosts: &Path, beside: &Beside<'_>, pid: i32) -> Result<
 
 /// The [`Line`] of the owner `pid`, by its forebears as the kernel
 /// names them, from the first of them down: each bubblewrap, and each
-/// forebear that owns sessions proved here, whose strictest fence, held
-/// by its own line, holds all below it.
+/// forebear that owns sessions proved here, whose fences, each held by
+/// its own line, hold all below it ([`Beside::held_below`]). An owner
+/// that shows a mark of its own and whose line runs deeper than
+/// [`FOREBEARS`] reads as marked with nothing above, the strictest:
+/// a fenced pi starts as many shells above its next as it likes, and
+/// one left untold for it would have nothing kept of it.
 ///
 /// # Errors
 ///
-/// Where a forebear can't be read, the line runs deeper than
-/// [`FOREBEARS`], or a session above shows no fence that can be told,
-/// since then the fence can't be told; never told looser for it.
+/// Where a forebear or a mark can't be read, the line of an owner that
+/// shows no mark runs deeper than [`FOREBEARS`], or a session above
+/// shows no fence that can be told, since then the fence can't be told;
+/// never told looser for it, and nothing kept of it.
 fn line_read(procs: &Path, hosts: &Path, beside: &Beside<'_>, pid: i32) -> Result<Line, String> {
     let untold = |why: &str| {
         format!("the line above process {pid} {why}, so the fence it runs in can't be told")
     };
-    // Its forebears, nearest first, each with its name.
-    let mut forebears: Vec<(i32, String)> = Vec::new();
-    let mut at = pid;
-    loop {
-        let status = fs::read_to_string(procs.join(at.to_string()).join("status"))
-            .map_err(|_| untold("can't be read"))?;
-        let (name, parent) = named(&status).ok_or_else(|| untold("can't be read"))?;
-        if at != pid {
-            forebears.push((at, name.to_owned()));
+    let marks = |process: i32| {
+        marked(procs, process).ok_or_else(|| untold("holds a process whose marks can't be read"))
+    };
+    let owner = marks(pid)?;
+    let forebears = match line_above(procs, pid) {
+        Ok(forebears) => forebears,
+        Err(Lost::Deep) if owner => {
+            return Ok(Line {
+                wrapped: false,
+                marked: true,
+                above: None,
+            });
         }
-        if parent <= 1 {
-            break;
-        }
-        if forebears.len() >= FOREBEARS {
-            return Err(untold("runs too deep to read"));
-        }
-        at = parent;
-    }
-    let marked = |process: i32| gains_less(procs, process) || mounts_otherwise(procs, process);
+        Err(Lost::Deep) => return Err(untold("runs too deep to read")),
+        Err(Lost::Unread) => return Err(untold("can't be read")),
+    };
     let (mut wrapped, mut above) = (false, None);
-    for (process, name) in forebears.iter().rev() {
+    for (at, (process, name)) in forebears.iter().enumerate().rev() {
         if name == BWRAP {
             wrapped = true;
             continue;
         }
-        let mut strictest = None;
+        let mut shown = Vec::new();
         for (session, _) in beside.owners.iter().filter(|(_, by)| by == process) {
-            let own = own_fence(procs, hosts, beside, session, *process)
-                .map_err(|_| untold("holds a session whose fence can't be told"))?;
-            strictest = Some(strictest.map_or(own, |kind: Kind| kind.max(own)));
+            shown.push(
+                own_fence(procs, hosts, beside, session, *process)
+                    .map_err(|_| untold("holds a session whose fence can't be told"))?,
+            );
         }
-        if let Some(own) = strictest {
-            let line = Line {
-                fenced: wrapped || marked(*process),
-                above,
-            };
-            above = Some(line.holds(own));
+        if shown.is_empty() {
+            continue;
         }
+        let line = Line {
+            wrapped,
+            marked: marks(*process)?,
+            above,
+        };
+        let held: Vec<Kind> = shown.into_iter().map(|own| line.holds(own)).collect();
+        let between = forebears[..at].iter().any(|(_, name)| name == BWRAP);
+        above = beside.held_below(&held, between);
     }
     Ok(Line {
-        fenced: wrapped || marked(pid),
+        wrapped,
+        marked: owner,
         above,
     })
 }
@@ -906,12 +979,35 @@ struct Beside<'a> {
     claims: &'a [Claim],
     /// Whether a bubblewrap below the host is weighed, as a carry's own
     /// look weighs it and the look kept for good doesn't, unless the
-    /// host's record names no other session.
+    /// host's record names no other session. So too for what a host's
+    /// sessions hold a pi below it to ([`Beside::held_below`]).
     weighs_bubblewrap: bool,
     /// The fence each process began in, as read before.
     began: &'a Began,
     /// The line above each owner, as this look read it.
     lines: RefCell<HashMap<i32, Result<Line, String>>>,
+}
+
+impl Beside<'_> {
+    /// The fence a forebear's sessions, told as `held`, hold a pi below
+    /// it to, with a bubblewrap `between` them or none. A plain pi owns
+    /// one session, which holds it. A pi host owns many, and nothing
+    /// here tells which of them started the pi below. A carry's own
+    /// look, which nothing keeps, takes the strictest. The look kept
+    /// for good takes the loosest that could have started it, the
+    /// loosest fenced one where a bubblewrap stands between, since a
+    /// sibling must never raise what no later look lowers. None where
+    /// it owns none.
+    fn held_below(&self, held: &[Kind], between: bool) -> Option<Kind> {
+        if self.weighs_bubblewrap {
+            return held.iter().copied().max();
+        }
+        let fenced = held.iter().copied().filter(|kind| *kind != Kind::None);
+        between
+            .then(|| fenced.min())
+            .flatten()
+            .or_else(|| held.iter().copied().min())
+    }
 }
 
 /// The text of a file in the hosts folder, opened without blocking and
@@ -2064,12 +2160,15 @@ fn gains_less(procs: &Path, pid: i32) -> bool {
 /// Whether `process` in `procs`, by its id or as `self`, may gain no
 /// privileges, as a fence sets and never sheds.
 pub(super) fn barred(procs: &Path, process: &str) -> bool {
-    fs::read_to_string(procs.join(process).join("status")).is_ok_and(|status| {
-        status
-            .lines()
-            .find_map(|line| line.strip_prefix("NoNewPrivs:"))
-            .is_some_and(|value| value.trim() == "1")
-    })
+    fs::read_to_string(procs.join(process).join("status")).is_ok_and(|status| bars(&status))
+}
+
+/// Whether a process's `status` tells that it may gain no privileges.
+fn bars(status: &str) -> bool {
+    status
+        .lines()
+        .find_map(|line| line.strip_prefix("NoNewPrivs:"))
+        .is_some_and(|value| value.trim() == "1")
 }
 
 /// Whether process `pid` sees other mounts than the node does, as one a
@@ -3824,6 +3923,246 @@ mod tests {
             told(Kind::None, Kind::None),
             "an unfenced pi's unfenced command starts one that shows none"
         );
+    }
+
+    /// Writes in `procs` that `process`, by its id or as `self`, may
+    /// gain no privileges, whatever else its status told.
+    fn is_barred(procs: &Path, process: &str) {
+        let folder = procs.join(process);
+        fs::create_dir_all(&folder).expect("its folder is made");
+        let mut status = fs::read_to_string(folder.join("status")).unwrap_or_default();
+        status.push_str("NoNewPrivs:\t1\n");
+        fs::write(folder.join("status"), status).expect("it gains less");
+    }
+
+    /// What the look kept for good tells of `s-own` and of `s-above`,
+    /// which pi 40, started at 400 ticks in `environ`, owns above pi 58
+    /// in `running`.
+    fn kept_below_40(
+        running: &(tempfile::TempDir, tempfile::TempDir, tempfile::TempDir),
+        environ: &str,
+    ) -> (Option<Kind>, Option<Kind>) {
+        started(running.0.path(), 40, "pi", 400);
+        fs::write(running.0.path().join("40").join("environ"), environ)
+            .expect("its environment is written");
+        holds_log(running.0.path(), 40, running.1.path(), "s-above");
+        let kept = shown_fences(
+            &[
+                claim("s-own", 58, Some(500), None),
+                claim("s-above", 40, Some(400), None),
+            ],
+            &folder(running.0.path()),
+            running.2.path(),
+            running.1.path(),
+            &Began::default(),
+        );
+        (kept.get("s-above").copied(), kept.get("s-own").copied())
+    }
+
+    #[test]
+    fn a_mark_that_cant_be_read_leaves_the_fence_untold_and_nothing_of_it_kept() {
+        // What this look tells is kept for good, so a pi whose mounts
+        // can't be read for a moment, as one ending can't be, must not
+        // be read the strictest: it is left untold until they can.
+        const NODES: &str = "mnt:[4026531832]";
+        let ending = pi_below(1, &[]);
+        sees_mounts(ending.0.path(), "self", NODES);
+        assert!(
+            shown(&ending, None).is_err(),
+            "a pi whose mounts can't be read where the node's can is untold"
+        );
+        let kept = shown_fences(
+            &[claim("s-own", 58, Some(500), None)],
+            &folder(ending.0.path()),
+            ending.2.path(),
+            ending.1.path(),
+            &Began::default(),
+        );
+        assert_eq!(kept.get("s-own"), None, "so nothing of it is kept");
+        // The same of a session above it: what can't be read of that
+        // one's process leaves both untold.
+        let below = pi_below(42, &[(40, "pi", 1), (42, "bash", 40)]);
+        sees_mounts(below.0.path(), "self", NODES);
+        sees_mounts(below.0.path(), "58", NODES);
+        assert_eq!(
+            kept_below_40(&below, "HOME=/home/jsama\0"),
+            (None, None),
+            "a session above whose mounts can't be read leaves the one below untold"
+        );
+        sees_mounts(below.0.path(), "40", NODES);
+        assert_eq!(
+            kept_below_40(&below, "HOME=/home/jsama\0"),
+            (Some(Kind::None), Some(Kind::None)),
+            "and both are told once they can"
+        );
+        // A node that is itself barred from gaining privileges tells
+        // nothing by a pi that is barred as it is.
+        let alike = pi_below(1, &[]);
+        is_barred(alike.0.path(), "self");
+        is_barred(alike.0.path(), "58");
+        assert_eq!(
+            shown(&alike, None),
+            Ok(Kind::None),
+            "a pi barred as the node is shows none"
+        );
+    }
+
+    #[test]
+    fn a_mark_no_bubblewrap_explains_is_the_strictest_whatever_session_stands_above() {
+        // A session's fence puts a bubblewrap above what it starts. A pi
+        // marked with none above it was fenced by something else, which
+        // no session's fence speaks for.
+        let between = [(40, "pi", 1), (42, "bash", 40)];
+        let barred = pi_below(42, &between);
+        is_barred(barred.0.path(), "58");
+        assert_eq!(
+            kept_below_40(&barred, "HOME=/home/jsama\0"),
+            (Some(Kind::None), Some(Kind::Strict)),
+            "barred below an unfenced session, with no bubblewrap between"
+        );
+        let barred = pi_below(42, &between);
+        is_barred(barred.0.path(), "58");
+        assert_eq!(
+            kept_below_40(&barred, "PI_SANDBOX=fence\0"),
+            (Some(Kind::Fence), Some(Kind::Strict)),
+            "and below a fenced one, whose fence would have shown its bubblewrap"
+        );
+        let apart = pi_below(42, &between);
+        sees_mounts(apart.0.path(), "self", "mnt:[4026531832]");
+        sees_mounts(apart.0.path(), "40", "mnt:[4026531832]");
+        sees_mounts(apart.0.path(), "58", "mnt:[4026532901]");
+        assert_eq!(
+            kept_below_40(&apart, "HOME=/home/jsama\0"),
+            (Some(Kind::None), Some(Kind::Strict)),
+            "as is one that sees other mounts than the node and the session above"
+        );
+    }
+
+    #[test]
+    fn a_line_is_read_no_further_than_its_bound_and_a_fenced_pi_cant_hide_past_it() {
+        // Pi 58 below `shells` shells, each the next one's child.
+        let deep = |shells: i32| {
+            let chain: Vec<(i32, &str, i32)> = (0..shells)
+                .map(|at| (100 + at, "bash", if at == 0 { 1 } else { 99 + at }))
+                .collect();
+            pi_below(99 + shells, &chain)
+        };
+        let most = i32::try_from(FOREBEARS).expect("a small bound");
+        assert!(
+            shown(&deep(most + 1), None).is_err(),
+            "a line deeper than the bound can't be told"
+        );
+        assert_eq!(
+            shown(&deep(most), None),
+            Ok(Kind::None),
+            "one as deep as the bound is read whole"
+        );
+        // A fenced pi may start as many shells above its next pi as it
+        // likes, so one that shows a mark of its own isn't left untold
+        // for it: untold is kept as nothing, and it would stay so.
+        let hidden = deep(most + 1);
+        is_barred(hidden.0.path(), "58");
+        assert_eq!(
+            shown(&hidden, None),
+            Ok(Kind::Strict),
+            "a marked pi whose line runs too deep is the strictest"
+        );
+        // A status that names itself its parent ends the read at the
+        // bound too, never holding the look up.
+        let looped = pi_below(58, &[]);
+        assert!(
+            shown(&looped, None).is_err(),
+            "a line that never ends is read no further than the bound"
+        );
+        // What a pi names for itself needs no line to be the strictest.
+        let strict = pi_below(41, &[]);
+        fs::write(
+            strict.0.path().join("58").join("environ"),
+            "PI_SANDBOX=strict\0",
+        )
+        .expect("its environment is written");
+        assert_eq!(
+            shown(&strict, None),
+            Ok(Kind::Strict),
+            "a pi that began strict is so whatever of its line can be read"
+        );
+    }
+
+    /// What is told of `s-below`, which pi 80 owns below the host
+    /// `work-background` that pi 58 runs, with the processes `between`
+    /// them, each `(pid, name, parent)` from the host down, where the
+    /// host's record names `sessions`, each with its fence: first by the
+    /// look kept for good, then by a carry's own.
+    fn below_a_host(
+        sessions: &[(&str, Option<&str>)],
+        between: &[(i32, &str, i32)],
+    ) -> (Option<Kind>, Result<Kind, String>) {
+        let mut below = between.to_vec();
+        below.push((80, "pi", between.last().map_or(58, |last| last.0)));
+        let (procs, logs, hosts) = fenced_pi("", &below);
+        started(procs.path(), 80, "pi", 800);
+        fs::write(
+            procs.path().join("80").join("environ"),
+            "HOME=/home/jsama\0",
+        )
+        .expect("its environment is written");
+        holds_log(procs.path(), 80, logs.path(), "s-below");
+        let hosts = fs::canonicalize(hosts.path()).expect("its real path");
+        hosts_in_58(&hosts, sessions);
+        let mut claims = vec![claim("s-below", 80, Some(800), None)];
+        for (session, _) in sessions {
+            if *session != "s-own" {
+                holds_log(procs.path(), 58, logs.path(), session);
+            }
+            claims.push(claim(session, 58, Some(500), Some("work-background")));
+        }
+        let processes = folder(procs.path());
+        let kept = shown_fences(&claims, &processes, &hosts, logs.path(), &Began::default());
+        (
+            kept.get("s-below").copied(),
+            shown_fence(&claims, &processes, &hosts, logs.path(), "s-below"),
+        )
+    }
+
+    #[test]
+    fn a_pi_below_a_host_is_kept_no_stricter_than_a_session_that_could_have_started_it() {
+        // A host holds many sessions, and any of them could have
+        // started the pi below it. What is kept lasts for good, so it is
+        // the loosest that could have; a carry's own look, which nothing
+        // keeps, takes the strictest.
+        let shell = [(70, "bash", 58)];
+        let fenced = [(70, "bash", 58), (71, "bwrap", 70)];
+        let mixed = [("s-own", Some("none")), ("s-other", Some("strict"))];
+        assert_eq!(
+            below_a_host(&mixed, &shell),
+            (Some(Kind::None), Ok(Kind::Strict)),
+            "with no bubblewrap between, the unfenced session's command started it"
+        );
+        assert_eq!(
+            below_a_host(&mixed, &fenced),
+            (Some(Kind::Strict), Ok(Kind::Strict)),
+            "with one between, only a fenced session's could have"
+        );
+        let three = [
+            ("s-own", Some("none")),
+            ("s-other", Some("fence")),
+            ("s-third", Some("strict")),
+        ];
+        assert_eq!(
+            below_a_host(&three, &fenced),
+            (Some(Kind::Fence), Ok(Kind::Strict)),
+            "the loosest of the fenced ones is kept, the strictest carried"
+        );
+        let open = [("s-own", Some("none")), ("s-other", Some("none"))];
+        assert_eq!(
+            below_a_host(&open, &fenced),
+            (Some(Kind::Fence), Ok(Kind::Fence)),
+            "a bubblewrap below sessions that show none is the agent fence at least"
+        );
+        let untold = [("s-own", None), ("s-other", Some("strict"))];
+        let (kept, carried) = below_a_host(&untold, &shell);
+        assert_eq!(kept, None, "a session above whose fence can't be told");
+        assert!(carried.is_err(), "leaves the one below untold");
     }
 
     /// Writes, for each process in `procs`, the children its kernel tells
