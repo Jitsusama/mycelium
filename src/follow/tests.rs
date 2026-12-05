@@ -31,6 +31,9 @@ struct Fake {
     /// A file it reads as each ask comes, and what each read held.
     watches: Option<PathBuf>,
     watched: Vec<Option<Followed>>,
+    /// A folder it closes to writing as each ask comes, so what it
+    /// answers can't be kept there.
+    closes: Option<PathBuf>,
 }
 
 impl Fake {
@@ -43,6 +46,7 @@ impl Fake {
             down: false,
             watches: None,
             watched: Vec::new(),
+            closes: None,
         }
     }
 
@@ -85,6 +89,11 @@ impl Node for Fake {
             let held = std::fs::read(file).ok();
             self.watched
                 .push(held.and_then(|held| serde_json::from_slice(&held).ok()));
+        }
+        if let Some(folder) = &self.closes {
+            use std::os::unix::fs::PermissionsExt as _;
+            let closed = std::fs::Permissions::from_mode(0o500);
+            std::fs::set_permissions(folder, closed).expect("closed to writing");
         }
         self.answers.pop_front().expect("an answer for each ask")
     }
@@ -858,4 +867,40 @@ fn a_line_and_what_is_kept_are_written_as_their_readers_read_them() {
             "asks": 1, "ended": "refused",
             "why": "it is asked again 1 minutes after its last ask"})
     );
+}
+
+#[test]
+fn a_run_that_stops_leaves_what_it_did_with_each_kind_it_reached() {
+    // A node that is down stops a run at the first record that names a
+    // build, with the kinds before it said.
+    let rooms = Rooms::new();
+    rooms.names(Kind::Harness, HARNESS);
+    let ran = follow(&rooms.given(0), &mut Fake::down());
+    assert!(ran.stopped.is_some(), "{ran:?}");
+    assert_eq!(
+        did(&ran.lines),
+        [(Kind::Mycelium, Did::Nothing, None)],
+        "the kind before the one it stopped on"
+    );
+
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    // A take its node answered is said though the answer can't be
+    // kept: the build was taken, whatever the run could write of it.
+    let rooms = Rooms::new();
+    rooms.names(Kind::Harness, HARNESS);
+    let mut node = Fake::answering([took(Kind::Harness, HARNESS, 0)]);
+    node.closes = Some(rooms.0.path().join("kept"));
+    let ran = follow(&rooms.given(0), &mut node);
+    assert!(ran.stopped.is_some(), "an answer unkept stops it: {ran:?}");
+    assert_eq!(
+        did(&ran.lines),
+        [
+            (Kind::Mycelium, Did::Nothing, None),
+            (Kind::Harness, Did::Asked, Some(TOOK))
+        ],
+        "and the take it asked is said all the same"
+    );
+    assert_eq!(node.asked(), [(Kind::Harness, HARNESS)]);
 }
