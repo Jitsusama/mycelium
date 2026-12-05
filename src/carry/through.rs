@@ -1007,6 +1007,22 @@ mod tests {
     }
 
     #[test]
+    fn a_starts_mark_names_the_machine_and_the_done_file_it_started_from() {
+        let handover = tempfile::tempdir().expect("a handover");
+        let handover = handover.path();
+        write_done(handover, "s-first");
+        mark_started(handover, "s-first").expect("marked");
+        let mark = fs::read_to_string(handover.join("s-first.started")).expect("a mark");
+        let done = fs::read(handover.join("s-first.done.json")).expect("a done file");
+        let from = blake3::hash(&done).to_hex();
+        assert_eq!(
+            mark.lines().collect::<Vec<_>>(),
+            ["s-first", "gull", from.as_str()],
+            "a line each: the session, where it started, the carry it started from"
+        );
+    }
+
+    #[test]
     fn a_session_carried_again_after_it_started_is_carried_again() {
         let handover = tempfile::tempdir().expect("a handover");
         let handover = handover.path();
