@@ -436,6 +436,13 @@ const MOST_NESTED: usize = 16;
 /// worker to write as well as read ([`Places::give_to_write`]).
 const WRITES: &[u8] = b"write\n";
 
+/// How many files of a worker's may be staged here in pieces before
+/// each no ask awaits now is dropped ([`Exchange::room_for`]): two
+/// quests' turns of what it wrote. A crossing that ended unfinished
+/// leaves its pieces until the link is made again, so without a bound a
+/// worker that never finishes one could fill this machine's disk.
+const WORKER_CROSSINGS: usize = 16;
+
 /// The largest file a worker given a quest to write may send of it, in
 /// bytes: a quest's record is words, and a worker is held to what this
 /// machine asks of it.
@@ -1540,6 +1547,16 @@ impl Exchange {
             self.gate_off_its_hash(id, key);
             return Vec::new();
         };
+        // Should room not be made, the piece is staged as it would have
+        // been, and says what failed should it fail too.
+        if at == 0
+            && let Err(error) = self.room_for(id, key, hash)
+        {
+            said!(
+                "gate: making room for {key} of {id} from {}: {error}",
+                self.other
+            );
+        }
         match self.pieces.stage(id, key, hash, at, len, &body) {
             Ok(Staged::More(next)) => vec![Say::Want {
                 quest: id.to_owned(),
@@ -3528,6 +3545,49 @@ impl Exchange {
             .sum()
     }
 
+    /// Makes room for file `key` of quest `id` to begin crossing from the
+    /// other end, a worker, under `hash`. A worker names the hash each
+    /// piece is staged under, so what was staged of the file under
+    /// another goes. And with [`WORKER_CROSSINGS`] other files staged,
+    /// each that no ask awaits now goes too: what a quest stopped, a
+    /// writing taken back, a gate's file refused or an ask lapsed left.
+    /// So a worker's pieces fill no more of this disk than sixteen
+    /// files, or as many as this machine asks of it at once. An ask
+    /// lapsed whose pieces go so is made again from its start in its
+    /// turn, as no late piece follows what is gone.
+    fn room_for(&mut self, id: &str, key: &str, hash: &str) -> io::Result<()> {
+        let others = self.pieces.begin(id, key, hash)?;
+        if others < WORKER_CROSSINGS {
+            return Ok(());
+        }
+        let begun = (id.to_owned(), key.to_owned());
+        let asked = self.wanted.keys().chain(self.gate_wanted.keys());
+        let asked: BTreeSet<String> = asked
+            .chain([&begun])
+            .map(|(quest, key)| Pieces::name_of(quest, key))
+            .collect();
+        let lapsed: Vec<(String, String)> = self
+            .unanswered
+            .iter()
+            .filter(|file| **file != begun)
+            .filter(|(quest, key)| self.pieces.crossing_another(quest, key, None))
+            .cloned()
+            .collect();
+        let dropped = self.pieces.keep_only(&asked)?;
+        for file in lapsed {
+            self.unanswered.remove(&file);
+            self.to_want.entry(file.0).or_default().insert(file.1);
+        }
+        if dropped > 0 {
+            said!(
+                "{}, a worker, had {others} files staged here in pieces as another began, \
+                 so the {dropped} of them that no ask awaited were dropped",
+                self.other
+            );
+        }
+        Ok(())
+    }
+
     /// Stages a piece of a file the other end sent, asking for the next,
     /// and takes the file as a whole one once it is whole.
     fn piece(
@@ -3565,6 +3625,9 @@ impl Exchange {
         let body = STANDARD
             .decode(body)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        if at == 0 && self.worker {
+            self.room_for(id, key, hash)?;
+        }
         match self.pieces.stage(id, key, hash, at, len, &body)? {
             Staged::More(next) => {
                 // The next piece is asked in the same turn as the first,
