@@ -39,7 +39,7 @@ use serde_json::Value;
 use tokio::sync::mpsc;
 
 use super::ends::Ends;
-use super::folder::{Folder, Kind, Stamp, stamp_at};
+use super::folder::{Folder, Kind, LARGEST_FILE, Stamp, stamp_at};
 use super::reading::{Made, Shared};
 use super::{Carried, Change, Changes, Claim, Presence, Reading, Store};
 use crate::facts::Machine;
@@ -350,6 +350,10 @@ struct Records {
     /// When a file read as none is next tried, so no reading made of
     /// these stands past it.
     again: Option<Instant>,
+    /// Whether a file kept as read says no presence: one cut short,
+    /// of two names or too large, which is read again only as it
+    /// changes.
+    bodiless: bool,
 }
 
 #[cfg(test)]
@@ -664,6 +668,7 @@ impl Folders {
             .map(|one| one.tried + TRIED_EACH)
             .min();
         let read = read_of(&seen);
+        let bodiless = seen.values().any(|one| one.body.is_none());
         *self.kept.lock().unwrap_or_else(PoisonError::into_inner) = Arc::new(seen);
         self.patience().unread = unread;
         if let Some(why) = &short {
@@ -673,6 +678,7 @@ impl Folders {
             read,
             whole: short.is_none(),
             again,
+            bodiless,
         }
     }
 
@@ -802,6 +808,7 @@ impl Folders {
             read,
             whole: false,
             again: None,
+            bodiless: false,
         }
     }
 
@@ -843,7 +850,20 @@ impl Folders {
     fn read_presences(&self) -> Made {
         let boot = boot_id();
         let ended = self.ended_processes().clone();
-        let Records { read, whole, again } = self.presence_records();
+        let Records {
+            read,
+            whole,
+            again,
+            bodiless,
+        } = self.presence_records();
+        // A file still there that says no presence, as one cut short,
+        // is left out as one given up unread is. One whose body reads
+        // and says no session's facts isn't: another end may write
+        // such a body, and a machine's presence is no lever of its
+        // own on which names this node holds as ones it may know.
+        // Nor may it write one that reads as none: a body past what
+        // is read back isn't written ([`write_presence`]).
+        let left_out = again.is_some() || bodiless;
         let read: Vec<(Arc<Facts>, Arc<Value>)> = read
             .into_iter()
             .filter_map(|(body, facts)| Some((facts?, body)))
@@ -886,12 +906,16 @@ impl Folders {
         Made {
             // One that missed a file, the listing or the folder says so:
             // a gathering of senses heeds that and stops, rather than
-            // take a session it leaves out as gone. No other reader
-            // does yet.
-            reading: if whole {
-                Reading::new(presences)
-            } else {
-                Reading::short(presences)
+            // take a session it leaves out as gone. A link heeds it
+            // too, and what was left out of a whole one, where it asks
+            // whether a session names a machine.
+            reading: Reading {
+                left_out,
+                ..if whole {
+                    Reading::new(presences)
+                } else {
+                    Reading::short(presences)
+                }
             },
             // A presence refused for a while is read again by the next to
             // ask: a session parked never writes its own again, so no
@@ -1482,7 +1506,7 @@ impl Store for Folders {
         fields.remove(UNREACHABLE_SEEN);
         fields.remove(UNREACHABLE_SEEN_FOR);
         fields.insert(MACHINE.to_owned(), Value::String(machine.to_owned()));
-        let written = write_in(&presence, &file, &body);
+        let written = write_presence(&presence, &file, &body);
         self.wrote(&file);
         written
     }
@@ -1635,7 +1659,7 @@ impl Store for Folders {
                 format!("the presence of {session:?} doesn't read: {error}"),
             )
         })?;
-        let written = write_in(&presence, &file, &body);
+        let written = write_presence(&presence, &file, &body);
         // Kept before the reading moves, so none made after reads the
         // session from a file written over this one.
         if written.is_ok() {
@@ -2300,6 +2324,23 @@ fn read_facts(folder: &Folder, name: &str) -> Option<(Facts, Value)> {
 fn write_in(folder: &Folder, name: &str, body: &Value) -> io::Result<()> {
     let bytes = serde_json::to_vec(body).map_err(io::Error::other)?;
     folder.write_whole(name, &bytes)
+}
+
+/// Writes `body` as the presence `name` in the mesh's `presence`
+/// folder as [`write_in`] does, unless it is more than a file of the
+/// mesh's is read to ([`LARGEST_FILE`]): written, it would be read as
+/// no presence for as long as it stood, leaving every reading short
+/// of a session ([`Made`]), which no end's word of one may bring
+/// about. What was kept of the session before stands.
+fn write_presence(presence: &Folder, name: &str, body: &Value) -> io::Result<()> {
+    let bytes = serde_json::to_vec(body).map_err(io::Error::other)?;
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > LARGEST_FILE {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("the presence {name:?} is more than any file of the mesh's holds"),
+        ));
+    }
+    presence.write_whole(name, &bytes)
 }
 
 /// Writes `body` as the presence `name` in the mesh's `presence` folder,

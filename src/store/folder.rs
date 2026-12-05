@@ -23,7 +23,7 @@ use rustix::fs::{AtFlags, FileType, Mode, OFlags};
 /// The most a file of the mesh's is read to: a message or a presence is a
 /// few kilobytes, so one past this was put there to be read, not written by
 /// the mesh.
-const LARGEST_FILE: u64 = 8 << 20;
+pub(super) const LARGEST_FILE: u64 = 8 << 20;
 
 /// The most links followed on the way to a root, as Linux's own bound.
 const MOST_LINKS: usize = 40;
