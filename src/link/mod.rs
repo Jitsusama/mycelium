@@ -23480,11 +23480,10 @@ mod tests {
 
     // A machine known only by what it said it is was looked for in
     // a listing of the claims, which left out a record that doesn't
-    // read and answered none where the claims can't be listed: its
-    // name then read as new, and was pinned and kept under a second
-    // way (the re-read on #1019, F47 and F50).
+    // read: its name then read as new, and was pinned and kept under
+    // a second way (the re-read on #1019, F47 and F50).
     #[test]
-    fn a_name_known_by_its_record_alone_stays_known_where_that_cant_be_read() {
+    fn a_name_known_by_its_record_alone_stays_known_where_that_doesnt_read() {
         let dir = tempfile::tempdir().expect("a temporary folder");
         let claims = dir.path().join("claims");
         let folders = store::folders::Folders::open(&dir.path().join("mesh"), &claims)
@@ -23508,23 +23507,89 @@ mod tests {
         assert!(why.contains("another way in reaches"), "it says why: {why}");
         assert_eq!(named, None, "gull was pinned all the same");
         assert_eq!(folders.named_over("lent-link room-3"), None);
+    }
 
-        // Root lists past a mode, so only another account sees the
-        // claims go unlisted.
+    // The same where the claims can't be listed, and where a record
+    // in them can't even be looked for, which is held as a machine's
+    // (the round on the mend, 000080 F1, F7, F14 and F19). Root reads
+    // past a mode, so only another account sees either.
+    #[test]
+    fn a_name_known_by_its_record_alone_stays_known_where_the_claims_cant_be_listed() {
         if rustix::process::geteuid().is_root() {
             return;
         }
-        let mode = |mode: u32| {
-            let mode = std::os::unix::fs::PermissionsExt::from_mode(mode);
-            std::fs::set_permissions(&claims, mode).expect("the claims' mode set");
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let claims = dir.path().join("claims");
+        let folders = store::folders::Folders::open(&dir.path().join("mesh"), &claims)
+            .expect("the folders open");
+        pinned(
+            &folders,
+            Some(&OnceLock::new()),
+            Some("lent-link room-1"),
+            "tern",
+        )
+        .expect("a name new to the store is pinned");
+        folders
+            .put_machine(&facts::measure("tern", &facts::Sources::nowhere()))
+            .expect("it said what it is");
+        let said_under = |mode: u32| {
+            let set = |mode: u32| {
+                let mode = std::os::unix::fs::PermissionsExt::from_mode(mode);
+                std::fs::set_permissions(&claims, mode).expect("the claims' mode set");
+            };
+            set(mode);
+            let named = OnceLock::new();
+            let refused = pinned(&folders, Some(&named), Some("lent-link room-3"), "tern");
+            set(0o700);
+            (refused.map_err(|why| why.to_string()), named.get().cloned())
         };
-        mode(0o300);
-        let unlisted = said_over("lent-link room-3", "tern");
-        mode(0o700);
-        let (refused, named) = unlisted;
-        refused.expect_err("a machine known by its record was let in anew, the claims unlisted");
+        // Unlisted, its record is still found by its name.
+        let (refused, named) = said_under(0o300);
+        let why =
+            refused.expect_err("a machine known by its record was let in, the claims unlisted");
+        assert!(why.contains("a machine that said what it is"), "{why}");
+        assert_eq!(named, None, "tern was pinned all the same");
+        // Closed to this account, nothing says whether it is there.
+        let (refused, named) = said_under(0o000);
+        let why = refused.expect_err("a name that can't be looked for was let in as new");
+        assert!(why.contains("which can't be told"), "it says why: {why}");
         assert_eq!(named, None, "tern was pinned all the same");
         assert_eq!(folders.named_over("lent-link room-3"), None);
+    }
+
+    // A machine known only by a session held of it, or a stub, was
+    // looked for in a reading of presence, and one that came up short
+    // of that session read the name as new (000080 F2, F13 and F20).
+    #[test]
+    fn a_name_known_by_a_session_alone_stays_known_where_presence_reads_short() {
+        let store = Memory::default();
+        pinned(
+            &store,
+            Some(&OnceLock::new()),
+            Some("lent-link room-1"),
+            "tern",
+        )
+        .expect("a name new to the store is pinned");
+        let body = json!({"session": "tern01", "addresses": ["SAK9FZ"], "groups": []});
+        store.start_elsewhere("tern01", "tern", body);
+        store.refuse_presences(&["tern01"]);
+
+        let named = OnceLock::new();
+        let refused = pinned(&store, Some(&named), Some("lent-link room-2"), "tern")
+            .expect_err("a machine a session left unread runs on was let in anew");
+        let why = refused.to_string();
+        assert!(why.contains("another way in reaches"), "it says why: {why}");
+        assert_eq!(named.get(), None, "tern was pinned all the same");
+        assert_eq!(store.named_over("lent-link room-2"), None);
+        // A name no way keeps is still a way's that keeps none, read
+        // short or not: nothing new is locked out meanwhile.
+        pinned(
+            &store,
+            Some(&OnceLock::new()),
+            Some("lent-link room-2"),
+            "gull",
+        )
+        .expect("a name no way keeps is pinned over a way that keeps none");
     }
 
     // The name a given way in pinned lived in memory alone, so a node
