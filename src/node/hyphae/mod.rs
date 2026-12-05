@@ -43,7 +43,10 @@
 //! goes on, and the log says so once while looks stay so slow; one
 //! under way [`STALLED_WAITS`] such waits reads as a store that can't
 //! be read until it ends. A store that can't be read leaves the
-//! index as it stood. The kind is the node's own socket's: the worker socket lists
+//! index as it stood, as does a fault of the node's own met at one
+//! quest; a fault of the disk under one quest leaves that quest out,
+//! counted and said, and the look goes on ([`walk::of_one_quest`]
+//! names both lists). The kind is the node's own socket's: the worker socket lists
 //! no kind of it, and answers a session that reads the realm by an ask
 //! of its own ([`super::worker`]), a page of records at a time
 //! ([`Hyphae::after`]) or one ([`Hyphae::record`]).
@@ -129,7 +132,8 @@ const TOLD_AGAIN: Duration = Duration::from_secs(60);
 const QUIETED_NAMED: usize = 8;
 
 /// What the log is told of a store a look held to `most` found past
-/// one or couldn't read; none where it is neither.
+/// one, left a quest of out for a fault, or couldn't read; none
+/// where it is none of them.
 fn stands(found: &io::Result<Indexed>, most: &Most) -> Option<String> {
     let found = match found {
         Ok(found) => found,
@@ -166,11 +170,20 @@ fn stands(found: &io::Result<Indexed>, most: &Most) -> Option<String> {
             found.unwalked, most.walked_in_all
         )
     });
+    let faulted = found.fault.as_ref().map(|(id, fault)| {
+        format!(
+            "holds {} quests a look left out for a fault of the disk under them, the first {id} \
+             ({}), so they are in no list until a later look",
+            found.faulted,
+            io::Error::from(*fault)
+        )
+    });
     let said: Vec<String> = cut
         .into_iter()
         .chain(past)
         .chain(unread)
         .chain(unwalked)
+        .chain(faulted)
         .collect();
     (!said.is_empty()).then(|| format!("mycelium: the quest store {}", said.join(", and ")))
 }

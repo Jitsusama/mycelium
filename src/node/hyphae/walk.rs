@@ -102,8 +102,8 @@ const AS_FOLDER: OFlags = OFlags::RDONLY
     .union(OFlags::CLOEXEC);
 
 /// Whether `error` says a name isn't what was looked for there: absent,
-/// a link, no folder, or not this account's to read. Any other says
-/// the store can't be read now, which is no word on what it holds.
+/// a link, no folder, or not this account's to read. Any other is a
+/// fault, which says nothing of what is there ([`of_one_quest`]).
 fn isnt_there(error: Errno) -> bool {
     matches!(
         error,
@@ -115,6 +115,23 @@ fn isnt_there(error: Errno) -> bool {
             | Errno::PERM
             | Errno::NAMETOOLONG
     )
+}
+
+/// Whether `error`, a fault met while one quest was read, is of the
+/// disk under that quest and says nothing of the rest. Every fault a
+/// look meets at a quest is in one of two lists, so the next one met
+/// is put in one on purpose:
+///
+/// - Of the disk under the quest, which is left out of the look and
+///   counted, and the look goes on: `EIO`, what it holds can't be
+///   read, and `ESTALE`, it is no longer what the file system that
+///   served it holds.
+/// - Of the node's own, which stops the look so the index stands as
+///   it was: `EMFILE`, `ENFILE` and `ENOMEM`, since the node can't
+///   read now and that says nothing of the quest; and any fault not
+///   yet named in either list, until it is.
+pub(super) fn of_one_quest(error: Errno) -> bool {
+    matches!(error, Errno::IO | Errno::STALE)
 }
 
 /// `found`, or none where it [`isnt_there`].
@@ -299,6 +316,11 @@ pub(super) struct Indexed {
     /// How many quests name their README and journey alone for want
     /// of entries to walk in this look.
     pub(super) unwalked: usize,
+    /// How many quests are in no list since the disk under them
+    /// couldn't be read in this look ([`of_one_quest`]).
+    pub(super) faulted: usize,
+    /// The first such quest by id, and the fault.
+    pub(super) fault: Option<(String, Errno)>,
     /// Each quest whose README, read in this look, says a word shaped
     /// like a token, which its record leaves unsaid.
     pub(super) quieted: Vec<(String, Quieted)>,
@@ -363,6 +385,7 @@ impl Look<'_> {
             return Ok(());
         }
         let cost = stamp.0.min(README_READ);
+        let mut quieted = Vec::new();
         let (stamp, readme) = match self.read.get(id) {
             Some((was, readme)) if *was == stamp || cost > self.reads_left => {
                 (*was, readme.clone())
@@ -380,14 +403,16 @@ impl Look<'_> {
                 // Charged once it is read, so one that can't be
                 // opened costs the READMEs after it nothing.
                 self.reads_left -= cost;
-                let quieted = readme.unsaid.iter().map(|word| (id.to_owned(), *word));
-                self.found.quieted.extend(quieted);
+                quieted.extend(readme.unsaid.iter().map(|word| (id.to_owned(), *word)));
                 (stamp, readme)
             }
         };
         let walk = self.most.walked.min(self.walk_left);
         let named = self.most.documents.min(self.names_left);
         let walked = documents(&folder, (named, walk))?;
+        // Said only of a quest that is listed, so one a fault left
+        // out says nothing.
+        self.found.quieted.extend(quieted);
         // One cut short of a quest's own most was cut for the look's.
         self.found.unwalked += usize::from(walked.entries > walk && walk < self.most.walked);
         self.walk_left -= walked.entries.min(walk);
@@ -463,8 +488,10 @@ fn stopped_at(id: &str, error: Errno) -> io::Error {
 /// # Errors
 ///
 /// When the store is there and can't be read now, which says nothing
-/// of what it holds: `read` is then left as it was. Where one quest
-/// stopped the look, the error names it.
+/// of what it holds: `read` is then left as it was. A fault of the
+/// disk under one quest leaves that quest out and stops no look
+/// ([`of_one_quest`]); where any other fault met at a quest stopped
+/// the look, the error names the quest.
 pub(super) fn index(store: &Path, read: &mut Read, most: &Most) -> io::Result<Indexed> {
     index_by(&OnDisk, store, read, most)
 }
@@ -505,8 +532,14 @@ pub(super) fn index_by(
         kept: Read::new(),
     };
     for id in ids {
-        look.quest(&root, &id)
-            .map_err(|error| stopped_at(&id, error))?;
+        match look.quest(&root, &id) {
+            Ok(()) => {}
+            Err(fault) if of_one_quest(fault) => {
+                look.found.faulted += 1;
+                look.found.fault.get_or_insert((id, fault));
+            }
+            Err(error) => return Err(stopped_at(&id, error)),
+        }
     }
     let Look { found, kept, .. } = look;
     *read = kept;

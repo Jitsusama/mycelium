@@ -10069,7 +10069,7 @@ a fence closes only on a line of its own letter, at least as long,
 with nothing after it. A mark of byte order opening the file is none
 of its words. A line that is no text ends what is read of a README,
 as its end does; a read that fails part way says nothing of it, and
-stops the look as a store that can't be read does. A record is heard
+is a fault met at its quest, sorted as any is below. A record is heard
 when the newest of the documents it names last changed. One dated
 ahead of the node's clock, read once the quest's documents were
 measured, isn't counted until the clock reaches it, so a record
@@ -10098,15 +10098,24 @@ that says what was last read of it, and one never read is in no
 list, until a later look. The node's log
 says, once while it stays so, whether a store holds more entries
 than were walked, how many quests it holds past those held, how many
-a look left unread, and how many it left unwalked.
+a look left unread, how many it left unwalked, and how many it left
+out for a fault of the disk under them, with the first by id and its
+fault.
 
 A documents' folder that opens and can't be listed is passed over as
 one that isn't there, so one quest's folder stops no look at the
-rest. Anything else that fails on one quest says nothing of what the
-store holds and stops the look, the log naming the quest. The
-store's own path is the node's to say and is followed as any path
-the node is given, and a file with two names is the file itself:
-whoever can make a link to one in the store can read what it names.
+rest. Anything else that fails on one quest is a fault, in one of
+two lists. A fault of the disk under the quest leaves that quest out
+of the look, in no list until a later look reads it, and the look
+goes on: `EIO`, what it holds can't be read, and `ESTALE`, it is no
+longer what the file system that served it holds. A fault of the
+node's own says the node can't read now and nothing of that quest,
+so it stops the look, the log naming the quest, and the index stands
+as it was: `EMFILE`, `ENFILE` and `ENOMEM`, and any fault not yet
+named in either list. The store's own path is the node's to say and
+is followed as any path the node is given, and a file with two names
+is the file itself: whoever can make a link to one in the store can
+read what it names.
 
 The store is looked at only as it is asked for: before a get or a
 list of the kind takes its turn, where it wasn't looked at within the
