@@ -30599,13 +30599,19 @@ esac
 
     /// What a node answers first to a lend asked of it at `socket`.
     async fn lent_first(socket: &Path) -> Lent {
+        lent_first_of(socket, String::new()).await
+    }
+
+    /// What a node answers first to a lend of `body` asked of it at
+    /// `socket`.
+    async fn lent_first_of(socket: &Path, body: String) -> Lent {
         use tokio::io::AsyncWriteExt as _;
         let lend = Lend {
             budget: None,
             method: "POST".to_owned(),
             path: "/apis/anthropic/v1/messages".to_owned(),
             headers: Vec::new(),
-            body: String::new(),
+            body,
         };
         let mut line = serde_json::to_string(&Request::Lend(lend)).expect("a lend says itself");
         line.push('\n');
@@ -30895,6 +30901,31 @@ esac
                 .iter()
                 .any(|source| source["name"] == "lend" && source["state"] == "refused")),
             "a lend file that isn't there refuses every machine: {health}"
+        );
+    }
+
+    // Our council on the most a line may be (F24): `lend serve` and the
+    // forge hold a lend to what a line carries, and a node handed on
+    // whatever another client asked, which its link now leaves unsent.
+    #[tokio::test]
+    async fn a_lend_longer_than_a_line_may_be_is_refused_unasked() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let socket = dir.path().join("skiff").join("work.sock");
+        let given = Given {
+            lends_from: Some("osprey".to_owned()),
+            ..given_beside(&socket, None, None)
+        };
+        let (_stop, _node) = alone_with(&Memory::default(), &socket, given);
+        // The most a link's line may be, 64 MiB, which the lend around
+        // it passes.
+        let body = "A".repeat(64 * 1024 * 1024);
+        let Lent::Refused { status, why } = lent_first_of(&socket, body).await else {
+            panic!("a lend no line carries is lent by nobody");
+        };
+        assert_eq!(status, 413, "{why}");
+        assert!(
+            why.contains("more than 64 MiB") && why.contains("67108864 bytes in base64"),
+            "{why}"
         );
     }
 
