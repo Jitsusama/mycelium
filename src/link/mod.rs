@@ -24815,6 +24815,229 @@ mod tests {
         assert_eq!(named, None, "tern was pinned all the same");
     }
 
+    // A machine known only by a session held of it, or a stub, was
+    // looked for in a reading of presence, and one that came up short
+    // of that session read the name as new: it was pinned and kept
+    // under a second way (the round on #1061's mend, 000080 F2, F13
+    // and F20, its own change by the owner's go there).
+    #[test]
+    fn a_name_known_by_a_session_alone_stays_another_ways_where_presence_reads_short() {
+        let store = Memory::default();
+        let said_over = |way: &str, name: &str| {
+            let named = OnceLock::new();
+            let refused = pinned(&store, Some(&named), Some(way), name);
+            (refused.map_err(|why| why.to_string()), named.get().cloned())
+        };
+        said_over("lent-link room-1", "tern")
+            .0
+            .expect("a name new to the store is pinned");
+        let body = json!({"session": "tern01", "addresses": ["SAK9FZ"], "groups": []});
+        store.start_elsewhere("tern01", "tern", body);
+        store.refuse_presences(&["tern01"]);
+
+        let (refused, named) = said_over("lent-link room-2", "tern");
+        let why = refused.expect_err("a machine a session left unread runs on was let in anew");
+        assert!(why.contains("another way in reaches"), "it says why: {why}");
+        assert!(
+            why.contains("may know"),
+            "and that it only may be known: {why}"
+        );
+        assert_eq!(named, None, "tern was pinned all the same");
+        assert_eq!(store.named_over("lent-link room-2"), None);
+        // A name no way keeps is nobody's to lose, so it is let in as
+        // a new one is, read short or not, over a way that keeps none
+        // and over one that keeps another: a reading may stay short
+        // for as long as its folder fails, and nothing new is locked
+        // out meanwhile (the round on the first try, 000081).
+        for (way, name) in [("lent-link room-2", "gull"), ("lent-link room-1", "wren")] {
+            let (let_in, named) = said_over(way, name);
+            let_in.expect("a name no way keeps is pinned while presence reads short");
+            assert_eq!(named.as_deref(), Some(name));
+        }
+        // What that costs: a name a session left unread does name,
+        // which no way keeps, is let in so too, over a way that keeps
+        // another, where read known it is refused (000091 F2, F12,
+        // F14 and F20: held here so the cost is one chosen).
+        let body = json!({"session": "egret1", "addresses": ["EGRET1"], "groups": []});
+        store.start_elsewhere("egret1", "egret", body);
+        store.refuse_presences(&["tern01", "egret1"]);
+        let (let_in, named) = said_over("lent-link room-1", "egret");
+        let_in.expect("a name no way keeps is pinned while its session reads short");
+        assert_eq!(named.as_deref(), Some("egret"));
+    }
+
+    // The same where a presence file still there says no presence:
+    // one cut short, as a crash may leave it, is kept as read and as
+    // none, in a reading that says it is whole and gave nothing up
+    // (the round on this change, 000091 F1, F8, F13 and F18). And a
+    // name that may be known is refused where a way's names can't be
+    // read, since that way may keep it (F3, F9 and F16).
+    #[test]
+    fn a_name_known_by_a_session_alone_stays_another_ways_where_its_presence_is_cut_short() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let (mesh, claims) = (dir.path().join("mesh"), dir.path().join("claims"));
+        let open = || store::folders::Folders::open(&mesh, &claims).expect("the folders open");
+        let folders = open();
+        let said_over = |store: &store::folders::Folders, way: &str, name: &str| {
+            let named = OnceLock::new();
+            let refused = pinned(store, Some(&named), Some(way), name);
+            (refused.map_err(|why| why.to_string()), named.get().cloned())
+        };
+        said_over(&folders, "lent-link room-1", "tern")
+            .0
+            .expect("a name new to the store is pinned");
+        let body = json!({"session": "tern01", "addresses": ["SAK9FZ"], "groups": []});
+        folders
+            .put_presence("tern01", "tern", &body)
+            .expect("a session of tern's is held");
+        std::fs::write(mesh.join("presence").join("tern01.json"), "{")
+            .expect("its presence cut short");
+
+        // A node started again reads the folder afresh.
+        let again = open();
+        let (refused, named) = said_over(&again, "lent-link room-2", "tern");
+        let why = refused.expect_err("a machine a session cut short runs on was let in anew");
+        assert!(why.contains("another way in reaches"), "it says why: {why}");
+        assert!(
+            why.contains("may know"),
+            "and that it only may be known: {why}"
+        );
+        assert_eq!(named, None, "tern was pinned all the same");
+        assert_eq!(again.named_over("lent-link room-2"), None);
+        said_over(&again, "lent-link room-1", "gull")
+            .0
+            .expect("a name no way keeps is pinned over a way that keeps another");
+
+        // A way's names unread: a folder where its file would be.
+        let ways = || -> Vec<PathBuf> {
+            let files = std::fs::read_dir(&claims).expect("the claims are listed");
+            let files = files.flatten().map(|entry| entry.path());
+            files
+                .filter(|path| path.extension().is_some_and(|ends| ends == "way"))
+                .collect()
+        };
+        let before = ways();
+        again
+            .keep_named_over("lent-link room-3", "heron")
+            .expect("a third way keeps a name");
+        let file = ways().into_iter().find(|file| !before.contains(file));
+        let file = file.expect("the third way's file");
+        std::fs::remove_file(&file).expect("it is taken away");
+        std::fs::create_dir(&file).expect("a folder in its place");
+        let (refused, named) = said_over(&again, "lent-link room-4", "wren");
+        let why = refused.expect_err("a name that may be known was let in past a way unread");
+        assert!(
+            why.contains("can't be read may reach"),
+            "it says why: {why}"
+        );
+        assert_eq!(named, None, "wren was pinned all the same");
+
+        // Its presence written whole again, the reading leaves none
+        // out, and a name new to the node is held by no way unread:
+        // nothing here may know it (000093 F27).
+        again
+            .put_presence("tern01", "tern", &body)
+            .expect("its presence is whole again");
+        let (let_in, named) = said_over(&again, "lent-link room-4", "wren");
+        assert_eq!(let_in, Ok(()), "a new name was held, each presence read");
+        assert_eq!(named.as_deref(), Some("wren"));
+    }
+
+    // No machine's word is a lever on that: a presence it says that
+    // would be kept as none, as one past what a file of the mesh's is
+    // read to, isn't written, and one whose body reads and says no
+    // session's facts leaves nothing out, so a name new to the node
+    // is held by no way unread (the rounds on this change, 000093
+    // F28, and 000001 F1, F2, F4, F5, F7 and F9).
+    #[test]
+    fn no_presence_a_machine_says_has_a_new_name_held_as_one_that_may_be_known() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let (mesh, claims) = (dir.path().join("mesh"), dir.path().join("claims"));
+        let folders = store::folders::Folders::open(&mesh, &claims).expect("the folders open");
+        folders
+            .keep_named_over("lent-link room-3", "heron")
+            .expect("a way keeps a name");
+        // That way's names unread: a folder where its file would be.
+        let files = std::fs::read_dir(&claims).expect("the claims are listed");
+        let file = files
+            .flatten()
+            .map(|entry| entry.path())
+            .find(|path| path.extension().is_some_and(|ends| ends == "way"))
+            .expect("the way's file");
+        std::fs::remove_file(&file).expect("it is taken away");
+        std::fs::create_dir(&file).expect("a folder in its place");
+
+        let long = json!({"session": "long01", "pad": "x".repeat(9 << 20)});
+        let put = folders.put_presence("long01", "tern", &long);
+        let why = put.expect_err("a presence past what is read back was written");
+        assert_eq!(why.kind(), io::ErrorKind::InvalidData, "it says why: {why}");
+        assert!(
+            !mesh.join("presence").join("long01.json").exists(),
+            "and nothing of it is left"
+        );
+        // One that says no session's facts is kept as it was said.
+        let odd = json!({"session": "odd01", "state": 5});
+        folders
+            .put_presence("odd01", "tern", &odd)
+            .expect("a presence whose facts don't read is kept");
+
+        // A node started again reads the folder afresh.
+        let again = store::folders::Folders::open(&mesh, &claims).expect("the folders open");
+        let named = OnceLock::new();
+        let let_in = pinned(&again, Some(&named), Some("lent-link room-4"), "wren");
+        assert_eq!(
+            let_in.map_err(|why| why.to_string()),
+            Ok(()),
+            "a new name was held by what a machine said of a session"
+        );
+        assert_eq!(named.get().map(String::as_str), Some("wren"));
+    }
+
+    // The same over the folders a node runs on, where a presence this
+    // account may not open is read as none in a reading that says it
+    // is whole (000081 F26 and F28). Root reads past a mode.
+    #[test]
+    fn a_name_known_by_a_session_alone_stays_another_ways_where_its_presence_is_shut() {
+        if rustix::process::geteuid().is_root() {
+            return;
+        }
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let (mesh, claims) = (dir.path().join("mesh"), dir.path().join("claims"));
+        let open = || store::folders::Folders::open(&mesh, &claims).expect("the folders open");
+        let folders = open();
+        pinned(
+            &folders,
+            Some(&OnceLock::new()),
+            Some("lent-link room-1"),
+            "tern",
+        )
+        .expect("a name new to the store is pinned");
+        let body = json!({"session": "tern01", "addresses": ["SAK9FZ"], "groups": []});
+        folders
+            .put_presence("tern01", "tern", &body)
+            .expect("a session of tern's is held");
+        let file = mesh.join("presence").join("tern01.json");
+        let shut = std::os::unix::fs::PermissionsExt::from_mode(0o000);
+        std::fs::set_permissions(&file, shut).expect("its presence shut to this account");
+
+        // A node started again reads the folder afresh.
+        let again = open();
+        let named = OnceLock::new();
+        let refused = pinned(&again, Some(&named), Some("lent-link room-2"), "tern")
+            .expect_err("a machine a session shut to this account runs on was let in anew");
+        let why = refused.to_string();
+        assert!(why.contains("another way in reaches"), "it says why: {why}");
+        assert_eq!(named.get(), None, "tern was pinned all the same");
+        assert_eq!(again.named_over("lent-link room-2"), None);
+        pinned(
+            &again,
+            Some(&OnceLock::new()),
+            Some("lent-link room-1"),
+            "gull",
+        )
+        .expect("a name no way keeps is pinned over a way that keeps another");
+    }
+
     // The name a given way in pinned lived in memory alone, so a node
     // started again knew no machine by it till a link over it came up,
     // and a machine stopped meanwhile never brings one up.
