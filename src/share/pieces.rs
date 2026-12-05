@@ -6,14 +6,20 @@
 //! them rather than waiting behind the whole file. The staged pieces are
 //! kept in mycelium's own folder, apart for each machine they come from and
 //! named by the file and the content it is to hold, so two crossings of
-//! different content never mix, and a crossing a link left unfinished is
-//! cleared when that machine links again, or sooner where the machine is
-//! a worker and its staged files reach their bound ([`Pieces::keep_only`]).
+//! different content never mix. A crossing a link left unfinished is
+//! kept for that machine's next link, which asks the file on from where
+//! it stopped if the machine still says the content it was staged under
+//! ([`Pieces::left`]): a file that took longer to cross than its link
+//! stood would otherwise never cross. It goes once nothing was written
+//! to it for a day, as the file is asked again from its start, or sooner
+//! where the machine is a worker and its staged files reach their bound
+//! ([`Pieces::keep_only`]).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// The most of a file one frame carries, in bytes.
 ///
@@ -105,12 +111,39 @@ impl Pieces {
         }
     }
 
-    /// Clears every crossing an earlier link left unfinished.
-    pub fn clear(&self) -> io::Result<()> {
-        match fs::remove_dir_all(&self.folder) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-            _ => Ok(()),
+    /// What an earlier link left staged here: the hash each file's
+    /// pieces are staged under, by the file's name ([`Self::name_of`]).
+    /// A crossing nothing was written to for `kept_for` goes instead, as
+    /// does one that isn't a file's under a hash: one whose machine
+    /// never asks it on would otherwise stay for good.
+    pub fn left(&self, kept_for: Duration) -> io::Result<BTreeMap<String, String>> {
+        let mut left = BTreeMap::new();
+        for entry in self.staged()? {
+            let name = entry.file_name();
+            let staged = name.to_string_lossy();
+            // One written at a time not yet come counts as fresh.
+            let age = entry.metadata()?.modified()?.elapsed();
+            match staged.rsplit_once('-') {
+                Some((file, hash)) if is_hash(hash) && age.is_ok_and(|age| age <= kept_for) => {
+                    left.insert(file.to_owned(), hash.to_owned());
+                }
+                _ => remove(&entry.path())?,
+            }
         }
+        Ok(left)
+    }
+
+    /// How much of file `key` of quest `id` is staged here under `hash`,
+    /// or none where no crossing of it under that hash is.
+    #[must_use]
+    pub fn staged_to(&self, id: &str, key: &str, hash: &str) -> Option<u64> {
+        if !is_hash(hash) {
+            return None;
+        }
+        fs::metadata(self.staged_at(id, key, hash))
+            .ok()
+            .filter(fs::Metadata::is_file)
+            .map(|staged| staged.len())
     }
 
     /// Stages `body`, the piece at `at` of file `key` of quest `id`, which

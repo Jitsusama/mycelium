@@ -2270,7 +2270,8 @@ hearing the other end is said at the next look:
   asked of that quest is forgotten then, so none of it is asked in
   its turn or waited on. An earlier piece is judged with nothing
   held, so one may be staged as the share stops, where it stays
-  until the link's staged pieces are dropped. Only the taking up of
+  until a link to that machine starts a day or more after it was
+  staged. Only the taking up of
   a quest starts a ledger, as a Shares or a Holds from a machine of
   the person's does, and a worker's word does only where a file it
   was given to write was refused here and is heard again. Each link
@@ -2391,8 +2392,17 @@ hearing the other end is said at the next look:
   pieces to share the first one's length, so a first piece over
   64 KiB keeps one in flight. The pieces come back in the order asked.
   Once whole, it is taken as a `File`; a piece that doesn't follow
-  what is staged is passed over, and a link's start clears what an
-  earlier one left.
+  what is staged is passed over. What a link leaves staged of a file
+  is kept for the next link to that machine, so a file that takes
+  longer to cross than a link stands still crosses: said again under
+  the hash its pieces were staged under, it is asked on from where
+  they end, `at` their length, and its first piece then asks the
+  next few at once as a file's first does. Said under another hash,
+  or begun from its start by any ask of the new link, it is asked
+  from its start and what was staged of it goes. The whole is hashed
+  as it lands, as any `File` is, so staged pieces that weren't the
+  file's are found out there and it is asked again from its start.
+  A link's start clears what nothing was written to for a day.
 - `{"File": {"quest", "file", "state", "body", "mode"}}`: the file, in
   base64, or no body once deleted, and its mode's permission bits, so a
   secret at 0600 lands at 0600. Its hash is checked before it is written,
