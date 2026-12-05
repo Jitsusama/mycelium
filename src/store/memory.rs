@@ -469,6 +469,31 @@ impl Held {
     }
 }
 
+/// `presence` as the folders keep a record a stub stands in the place
+/// of: what it says, its marks among it, and the machine it is held
+/// under.
+fn stood(presence: &Presence) -> Value {
+    let mut stood = (*presence.body).clone();
+    if let (Some(fields), Some(machine)) = (stood.as_object_mut(), &presence.elsewhere) {
+        fields.insert("machine".to_owned(), Value::String(machine.clone()));
+    }
+    stood
+}
+
+/// The presence of `session` that `stood` was kept from ([`stood`]),
+/// out of reach as it was.
+fn stood_again(session: &str, stood: &Value) -> Option<Presence> {
+    let mut body = stood.clone();
+    let machine = body.as_object_mut()?.remove("machine")?;
+    Some(Presence {
+        session: session.to_owned(),
+        unreachable_since: body.get("unreachableSince").and_then(Value::as_i64),
+        body: Arc::new(body),
+        elsewhere: Some(machine.as_str()?.to_owned()),
+        lives: true,
+    })
+}
+
 impl Store for Memory {
     fn message_ids(&self, since: i64) -> Vec<String> {
         self.held()
@@ -697,7 +722,39 @@ impl Store for Memory {
                 "the presence names another session",
             ));
         }
-        if held.presences.contains_key(session)
+        // As the folders settle a stub and its machine's own word.
+        let stubbed = held
+            .presences
+            .get(session)
+            .map_or(super::Stubbed::Apart, |presence| {
+                super::Stubbed::of(
+                    (
+                        presence.elsewhere.as_deref(),
+                        &presence.body,
+                        presence.unreachable_since.is_none(),
+                    ),
+                    (machine, body),
+                )
+            });
+        let ours = (held.presences.get(session))
+            .and_then(|presence| presence.elsewhere.as_deref())
+            .is_some_and(|whose| held.workers.contains(whose));
+        let stubbed = stubbed.unless_of(ours);
+        if stubbed == super::Stubbed::Waits {
+            return Err(super::behind(session, machine, body));
+        }
+        // As the folders keep what a record stands in the place of.
+        let stands_for = held.presences.get(session).and_then(|presence| {
+            if stubbed == super::Stubbed::StandsIn {
+                Some(stood(presence))
+            } else if presence.elsewhere.as_deref() == Some(machine) {
+                presence.body.get(super::STANDS_FOR).cloned()
+            } else {
+                None
+            }
+        });
+        if !matches!(stubbed, super::Stubbed::Replaces | super::Stubbed::StandsIn)
+            && held.presences.contains_key(session)
             && !held.carries(session, machine)
             && (!held.ended_here(session) || held.parked_here(session) || held.woken_here(session))
         {
@@ -714,6 +771,10 @@ impl Store for Memory {
             fields.remove("unreachableSince");
             fields.remove("unreachableSeen");
             fields.remove("unreachableSeenFor");
+            fields.remove(super::STANDS_FOR);
+            if let Some(stood) = stands_for {
+                fields.insert(super::STANDS_FOR.to_owned(), stood);
+            }
         }
         held.presences.insert(
             session.to_owned(),
@@ -862,6 +923,32 @@ impl Store for Memory {
             held.removes_failed += 1;
             return Err(io::Error::new(kind, "the presence can't be removed"));
         }
+        if !held.carries(session, machine) {
+            // As the folders let go of a word a stub stands in the
+            // place of, and leave the stub.
+            let stands_in = (held.presences.get_mut(session))
+                .filter(|presence| super::stood_for(&presence.body) == Some(machine));
+            if let Some(presence) = stands_in {
+                if let Some(fields) = Arc::make_mut(&mut presence.body).as_object_mut() {
+                    fields.remove(super::STANDS_FOR);
+                }
+                if held.holds_for(session, machine) {
+                    held.holdings.remove(session);
+                }
+                held.tell(&Change::Presence);
+            }
+            return Ok(());
+        }
+        // As the folders give a word its place back from the stub that
+        // stood in it.
+        let given_back = (held.presences.get(session))
+            .and_then(|presence| presence.body.get(super::STANDS_FOR))
+            .and_then(|stood| stood_again(session, stood));
+        if let Some(stood) = given_back {
+            held.presences.insert(session.to_owned(), stood);
+            held.tell(&Change::Presence);
+            return Ok(());
+        }
         if held.carries(session, machine) {
             if let Some(presence) = held.presences.remove(session) {
                 // The latest of each session a machine ran, as Folders
@@ -903,6 +990,15 @@ impl Store for Memory {
             && !held.holds_for(session, machine)
             && !(own && held.carries(session, machine))
         {
+            // As the folders: a stub standing in the place of its
+            // machine's word holds no lease and says so.
+            let stands_in = held.carries(session, machine)
+                && (held.presences.get(session))
+                    .and_then(|presence| super::stood_for(&presence.body))
+                    .is_some_and(|whose| held.holds_for(session, whose));
+            if leases.is_empty() && stands_in {
+                return Ok(());
+            }
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "not that machine's holding",

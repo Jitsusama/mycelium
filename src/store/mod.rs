@@ -89,6 +89,134 @@ pub struct Presence {
     pub unreachable_since: Option<i64>,
 }
 
+/// What becomes of the presence one machine says of a session where
+/// another machine's is held of it and one of the two is a stub
+/// ([`crate::link::stubs`]): a node's word of a session living through
+/// another of its links, naming that machine as `relayedFrom`. Two
+/// machines that link each other and one node each hear of the other's
+/// sessions twice, from the machine itself and from that node, and the
+/// machine's own word is the nearer. A stub never does away with that
+/// word: it stands in its place while the machine is out of reach, the
+/// word kept beneath it ([`STANDS_FOR`]), and gives the place back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stubbed {
+    /// It is kept in the held one's place: the own word of the machine
+    /// the held stub names, or whose word the held one stands in the
+    /// place of.
+    Replaces,
+    /// It stands in the held one's place, which is kept beneath it: a
+    /// stub of a session whose machine's own word is marked out of
+    /// reach, so the session is reached through the node that tells of
+    /// it until that word comes back or the stub ends.
+    StandsIn,
+    /// It waits behind the held one, with nothing wrong: a stub of a
+    /// session the machine it names speaks for itself, over a link that
+    /// reaches it.
+    Waits,
+    /// Neither is a stub of the other machine's session, so the two are
+    /// judged as any two machines' words of one session are.
+    Apart,
+}
+
+impl Stubbed {
+    /// How `said`, what `machine` says of a session, stands against
+    /// `held`, the presence held of it under `whose`, `reached` by a
+    /// link or marked out of reach. One held under `machine` itself, or
+    /// under this machine, is no other machine's, so the two are apart,
+    /// as are a stub and a held word that is a stub itself or stands in
+    /// another's place already: one word is kept beneath a stub, never a
+    /// stack of them.
+    pub(crate) fn of(
+        (whose, held, reached): (Option<&str>, &Value, bool),
+        (machine, said): (&str, &Value),
+    ) -> Self {
+        let Some(whose) = whose.filter(|whose| *whose != machine) else {
+            return Self::Apart;
+        };
+        let own = relayed_from(said).is_none();
+        if own && (relayed_from(held) == Some(machine) || stood_for(held) == Some(machine)) {
+            Self::Replaces
+        } else if relayed_from(said) != Some(whose)
+            || relayed_from(held).is_some()
+            || held.get(STANDS_FOR).is_some()
+        {
+            Self::Apart
+        } else if reached {
+            Self::Waits
+        } else {
+            Self::StandsIn
+        }
+    }
+
+    /// This, where `ours` says the held word is of a worker of this
+    /// node's: no other node's stub stands in for a session this node
+    /// holds a worker's lane by, so one that would waits instead.
+    pub(crate) fn unless_of(self, ours: bool) -> Self {
+        if ours && self == Self::StandsIn {
+            Self::Waits
+        } else {
+            self
+        }
+    }
+}
+
+/// The field of a stub's record, as a store keeps it, holding the record
+/// the stub stands in the place of: its machine's own word, marked out
+/// of reach, whole as the store held it. Only a store writes it, never
+/// from what a machine says, and a store gives that record its place
+/// back when the stub ends.
+pub(crate) const STANDS_FOR: &str = "standsFor";
+
+/// The machine whose own word `held`, a record as a store keeps it,
+/// stands in the place of, where it does.
+pub(crate) fn stood_for(held: &Value) -> Option<&str> {
+    held.get(STANDS_FOR)?.get("machine")?.as_str()
+}
+
+/// The machine `presence` names its session as living on, where it is a
+/// stub.
+fn relayed_from(presence: &Value) -> Option<&str> {
+    presence
+        .get(crate::link::stubs::RELAYED_FROM)
+        .and_then(Value::as_str)
+}
+
+/// Why a stub isn't kept while the machine it names speaks for its
+/// session itself ([`Stubbed::Waits`]).
+#[derive(Debug)]
+struct Behind(String);
+
+impl std::fmt::Display for Behind {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Behind {}
+
+/// The refusal of `said`, the stub `machine` told of `session`, that
+/// waits behind the word of the machine it names. It is refused as any
+/// presence that isn't its teller's to say, so a link holds it to put
+/// again, and is told apart by [`waits_behind`].
+pub(crate) fn behind(session: &str, machine: &str, said: &Value) -> io::Error {
+    let whose = relayed_from(said).unwrap_or("its machine");
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        Behind(format!(
+            "{session:?} is {whose}'s to speak for while a link reaches it, so {machine}'s \
+             stub of it waits"
+        )),
+    )
+}
+
+/// Whether `refused`, a refusal of [`Store::put_presence`], is of a stub
+/// that waits behind its machine's own word: nothing is wrong, so
+/// nothing need be said of it.
+#[must_use]
+pub fn waits_behind(refused: &io::Error) -> bool {
+    matches!(refused.get_ref(), Some(inner) if inner.is::<Behind>())
+}
+
 /// Every presence a store held at one reading of it, shared by whoever
 /// reads the store until presence changes, so the links told of one change
 /// read it once between them ([`Store::reading`]).
@@ -331,7 +459,13 @@ pub trait Store: Clone + Send + Sync + 'static {
     /// Keeps the presence of a session that runs on `machine`, another
     /// machine, as that machine wrote it. Refused when the id names this
     /// machine's own session, unless that has ended here, as one carried
-    /// to `machine` has, or another machine's.
+    /// to `machine` has, or another machine's. A stub and the word of
+    /// the machine it names settle between them ([`Stubbed`]): that
+    /// machine's own word is kept in the stub's place, and the stub in
+    /// that word's place only once it is marked out of reach, with the
+    /// word kept beneath it ([`STANDS_FOR`]), which nothing a machine
+    /// says under that name is ever taken for. Until then the stub is
+    /// refused as one that waits ([`waits_behind`]).
     fn put_presence(&self, session: &str, machine: &str, body: &Value) -> io::Result<()>;
 
     /// Says again that a session `machine` carries still stands, so a copy
@@ -364,6 +498,11 @@ pub trait Store: Clone + Send + Sync + 'static {
     /// Lets go of the presence of a session that runs on `machine`, and of
     /// the leases it holds, keeping it among those [`Self::gone`]; this
     /// machine's own sessions, and other machines', are never touched.
+    /// A stub that stands in the place of its machine's own word gives
+    /// that word its place back, out of reach as it was, and is kept
+    /// among none gone, since its session isn't. Where another machine's
+    /// stub stands in the place of `machine`'s word, that word and its
+    /// leases are let go and the stub left.
     fn remove_presence(&self, session: &str, machine: &str) -> io::Result<()>;
 
     /// Keeps `body` as the presence of `session`, a session of this
@@ -506,10 +645,13 @@ pub(crate) fn held_left(machine: &mut Machine, left: Option<jiff::Timestamp>) {
     }
 }
 
-/// Lets go of every session `machine` carried here but those `kept`.
+/// Lets go of every session `machine` carried here but those `kept`,
+/// those whose word a stub stands in the place of among them.
 pub fn let_go(store: &impl Store, machine: &str, kept: impl Fn(&str) -> bool) {
     for presence in store.presences() {
-        if presence.elsewhere.as_deref() == Some(machine) && !kept(&presence.session) {
+        let carried = presence.elsewhere.as_deref() == Some(machine)
+            || stood_for(&presence.body) == Some(machine);
+        if carried && !kept(&presence.session) {
             // Letting go is tidying: a presence left behind is let go when
             // the next link to that machine starts.
             let _ = store.remove_presence(&presence.session, machine);

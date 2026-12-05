@@ -744,6 +744,37 @@ impl Folders {
         self.dir.join("leases")
     }
 
+    /// Lets go of `machine`'s word of `session` where another machine's
+    /// stub stands in its place, and of the leases it holds, leaving the
+    /// stub, whose file keeps its time.
+    fn forget_stood_for(&self, session: &str, machine: &str) -> io::Result<()> {
+        let file = format!("{}.json", safe(session)?);
+        let presence = self.folder("presence")?;
+        let Some(mut body) = read_in::<Value>(&presence, &file) else {
+            return Ok(());
+        };
+        if super::stood_for(&body) != Some(machine) {
+            return Ok(());
+        }
+        if let Some(fields) = body.as_object_mut() {
+            fields.remove(super::STANDS_FOR);
+        }
+        let written = rewrite_mark(&presence, &file, &body);
+        self.wrote(&file);
+        written?;
+        self.put_leases(session, machine, &[])
+    }
+
+    /// Whether `machine`'s presence of `session` here is a stub standing
+    /// in the place of the word of `whose`.
+    fn stands_in_for(&self, session: &str, machine: &str, whose: &str) -> io::Result<bool> {
+        let Some((presence, file)) = self.carried(session, machine)? else {
+            return Ok(false);
+        };
+        Ok(read_in::<Value>(&presence, &file)
+            .is_some_and(|body| super::stood_for(&body) == Some(whose)))
+    }
+
     /// The presence folder and the name of the presence of `session` in
     /// it, if `machine` carries it here.
     fn carried(&self, session: &str, machine: &str) -> io::Result<Option<(Folder, String)>> {
@@ -987,6 +1018,7 @@ impl Store for Folders {
 
     fn put_presence(&self, session: &str, machine: &str, body: &Value) -> io::Result<()> {
         let file = format!("{}.json", safe(session)?);
+        let said = body;
         let mut body = body.clone();
         let Some(fields) = body.as_object_mut() else {
             return Err(io::Error::new(
@@ -1013,8 +1045,44 @@ impl Store for Folders {
         let presence = self.folder("presence")?;
         let boot = boot_id();
         let mine = self.own_presences().get(session).cloned();
-        let whose = match (read_facts(&presence, &file), mine) {
+        let held = read_facts(&presence, &file);
+        // A stub and the word of the machine it names settle between
+        // them, where the node holds no session of its own by the id.
+        let stubbed = match (&held, &mine) {
+            (Some((held, was)), None) => super::Stubbed::of(
+                (
+                    held.machine.as_deref(),
+                    was,
+                    held.unreachable_since.is_none(),
+                ),
+                (machine, said),
+            ),
+            _ => super::Stubbed::Apart,
+        };
+        let ours = (held.as_ref())
+            .and_then(|(held, _)| held.machine.as_deref())
+            .is_some_and(|whose| self.is_worker(whose));
+        let stubbed = stubbed.unless_of(ours);
+        if stubbed == super::Stubbed::Waits {
+            return Err(super::behind(session, machine, said));
+        }
+        // What the record written stands in the place of: the held word,
+        // where a stub takes its place, or what this machine's held
+        // record stood for already, whatever it says now.
+        let stands_for = match &held {
+            Some((_, was)) if stubbed == super::Stubbed::StandsIn => Some(was.clone()),
+            Some((held, was)) if held.machine.as_deref() == Some(machine) => {
+                was.get(super::STANDS_FOR).cloned()
+            }
+            _ => None,
+        };
+        let whose = match (held, mine) {
             (Some((held, _)), _) if held.machine.as_deref() == Some(machine) => None,
+            (Some(_), _)
+                if matches!(stubbed, super::Stubbed::Replaces | super::Stubbed::StandsIn) =>
+            {
+                None
+            }
             (Some((held, was)), mine) => (self.stands(&held, &was, boot.as_deref())
                 || mine
                     .is_some_and(|(mine, _)| self.gives_way(&mine, &held, &was, boot.as_deref())))
@@ -1034,6 +1102,12 @@ impl Store for Folders {
         fields.remove(UNREACHABLE);
         fields.remove(UNREACHABLE_SEEN);
         fields.remove(UNREACHABLE_SEEN_FOR);
+        // Never a machine's to say: a record given its place back would
+        // stand as whatever the machine named.
+        fields.remove(super::STANDS_FOR);
+        if let Some(stood) = stands_for {
+            fields.insert(super::STANDS_FOR.to_owned(), stood);
+        }
         fields.insert(MACHINE.to_owned(), Value::String(machine.to_owned()));
         let written = write_in(&presence, &file, &body);
         self.wrote(&file);
@@ -1116,11 +1190,23 @@ impl Store for Folders {
 
     fn remove_presence(&self, session: &str, machine: &str) -> io::Result<()> {
         let Some((presence, file)) = self.carried(session, machine)? else {
-            return Ok(());
+            return self.forget_stood_for(session, machine);
         };
+        let body = read_in::<Value>(&presence, &file);
+        // A stub that stood in the place of its machine's word gives
+        // that word its place back, out of reach as it was, with the
+        // leases it holds. The file keeps its time, when a link last
+        // said the session stands.
+        if let Some(stood) = body.as_ref().and_then(|body| body.get(super::STANDS_FOR))
+            && stood.get(MACHINE).and_then(Value::as_str).is_some()
+        {
+            let written = rewrite_mark(&presence, &file, stood);
+            self.wrote(&file);
+            return written;
+        }
         // Letting it go matters more than remembering it, so a record
         // that can't be written is told, never in the way.
-        if let Some(body) = read_in::<Value>(&presence, &file)
+        if let Some(body) = body
             && let Err(error) = self.keep_gone(session, machine, body)
         {
             said!("couldn't keep {session} from {machine} as gone: {error}");
@@ -1289,10 +1375,16 @@ impl Store for Folders {
             && held.get(MACHINE).and_then(Value::as_str) != Some(machine)
             && (held.get(MACHINE).is_some() || self.carried(session, machine)?.is_none())
         {
-            let whose = held
-                .get(MACHINE)
-                .and_then(Value::as_str)
-                .unwrap_or("this machine");
+            let whose = held.get(MACHINE).and_then(Value::as_str);
+            // A stub standing in the place of its machine's word holds
+            // no lease and says so: that machine's stand with its word.
+            if let Some(whose) = whose
+                && leases.is_empty()
+                && self.stands_in_for(session, machine, whose)?
+            {
+                return Ok(());
+            }
+            let whose = whose.unwrap_or("this machine");
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 format!("{session:?} holds leases of {whose}'s, not {machine}'s"),

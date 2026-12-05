@@ -64,7 +64,7 @@ pub mod share_pace;
 mod started;
 pub mod starts;
 pub mod steers;
-mod stubs;
+pub(crate) mod stubs;
 mod takeover;
 pub mod tally;
 mod usable;
@@ -622,6 +622,7 @@ async fn run_paced(
         cuts: interest::Cuts::default(),
         carried: HashSet::new(),
         unkept: BTreeMap::new(),
+        stood: BTreeMap::new(),
         waiting: taken_up,
         ending: BTreeMap::new(),
         lived: HashSet::new(),
@@ -1690,6 +1691,13 @@ struct End<S> {
     /// it changes, so each is put again as the sessions the store holds
     /// move, and stands once the record standing for it has gone.
     unkept: BTreeMap<String, (Value, Option<Vec<Value>>)>,
+    /// The stubs the other end sent that the store kept, each with its
+    /// leases, by session. The word of the machine a stub names takes
+    /// the stub's place as it comes, and the other end says the stub
+    /// only as it changes, so each is held again once that word has its
+    /// place ([`Self::stood_aside`]), to stand in for it when its
+    /// machine is next out of reach.
+    stood: BTreeMap<String, (Value, Option<Vec<Value>>)>,
     /// A worker's messages whose senders held no presence through it as
     /// they came, each judged again as its presences come and at each
     /// look, and let go once it has waited long enough ([`waiting`]).
@@ -1840,16 +1848,23 @@ impl HeldBack {
 /// to say, and that the log was told of. The other end says a presence
 /// again at each change of its session, so a refusal that stands would
 /// otherwise be said at every change; each is said once, until its
-/// presence is kept or the other end says it ended.
+/// presence is kept or the other end says it ended. A stub that waits
+/// behind the word of the machine it names ([`store::waits_behind`]) is
+/// never said: a node tells a machine of each session living through
+/// its other links, whether or not that session's machine links this
+/// one itself, so nothing is wrong, and it lands once that word is out
+/// of reach. One that waited and is then refused outright, its session
+/// come to be held under a third machine, is said as any other is.
 #[derive(Default)]
 struct Refusals(HashSet<String>);
 
 impl Refusals {
     /// Whether `put`, of `session`'s presence, is one to tell the log of:
-    /// any refusal but one as not the other end's to say, which is told
-    /// only the first time.
+    /// any refusal but a stub's that waits, which never is, and one as
+    /// not the other end's to say, which is told only the first time.
     fn first(&mut self, session: &str, put: &io::Result<()>) -> bool {
         match put {
+            Err(error) if store::waits_behind(error) => false,
             Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
                 self.0.insert(session.to_owned())
             }
@@ -3264,6 +3279,7 @@ impl<S: Store> End<S> {
         self.lived.remove(session);
         self.routes.remove(session);
         self.unkept.remove(session);
+        self.stood.remove(session);
         self.unproven.remove(session);
         self.stripped.remove(session);
         self.renamed.remove(session);
@@ -3840,9 +3856,12 @@ impl<S: Store> End<S> {
     /// refuses it for a session another record stands for: this
     /// machine's own, carried there while it still lives here, or a third
     /// machine's, carried from there before that machine's word of its
-    /// end came. Either goes once its record does, and the other end
+    /// end came, or said by that machine itself where the other end's is
+    /// a stub of it. Each goes once its record does, the stub once that
+    /// record is out of reach, and the other end
     /// won't say it again unless it changes, so dropping it would leave
-    /// the session unseen here.
+    /// the session unseen here. A stub kept is remembered for the same
+    /// reason ([`Self::stood_aside`]).
     fn keep_presence(
         &mut self,
         session: &str,
@@ -3858,21 +3877,50 @@ impl<S: Store> End<S> {
                 self.moving.remove(session);
                 // Kept, it stands again, so an end held for it is none.
                 self.returned(session);
-                if let Some(leases) = leases {
-                    self.kept(
-                        session,
-                        self.store.put_leases(session, &self.other, &leases),
-                    );
+                if let Some(leases) = &leases {
+                    self.kept(session, self.store.put_leases(session, &self.other, leases));
+                }
+                if body.get(stubs::RELAYED_FROM).is_some() {
+                    self.stood.insert(session.to_owned(), (body, leases));
+                } else {
+                    self.stood.remove(session);
                 }
             }
             Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                self.stood.remove(session);
                 self.unkept.insert(session.to_owned(), (body, leases));
             }
             Err(_) => {
+                self.stood.remove(session);
                 self.unkept.remove(session);
             }
         }
         put
+    }
+
+    /// Holds among the unkept each stub this end put whose session
+    /// another machine's record has since taken the place of, as the
+    /// machine it names came into reach and said its own word, so the
+    /// stub is put again when that record is next out of reach. One
+    /// whose session no record holds any longer ended by its machine's
+    /// own word and is forgotten; the other end says it again if not.
+    async fn stood_aside(&mut self) {
+        if self.stood.is_empty() {
+            return;
+        }
+        let Ok(reading) = self.reading().await else {
+            return;
+        };
+        let held: HashMap<&str, Option<&str>> = (reading.presences.iter())
+            .map(|presence| (presence.session.as_str(), presence.elsewhere.as_deref()))
+            .collect();
+        let other = self.other.as_str();
+        let (stands, aside): (BTreeMap<_, _>, BTreeMap<_, _>) = std::mem::take(&mut self.stood)
+            .into_iter()
+            .filter(|(session, _)| held.contains_key(session.as_str()))
+            .partition(|(session, _)| held[session.as_str()] == Some(other));
+        self.stood = stands;
+        self.unkept.extend(aside);
     }
 
     /// Keeps `kept`, the unkept presence of `session` as judged, with
@@ -3890,14 +3938,31 @@ impl<S: Store> End<S> {
         leases: Option<Vec<Value>>,
         named: Option<(String, Value, Vec<String>)>,
     ) {
+        let stub = (kept.get(stubs::RELAYED_FROM))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         match self.keep_presence(&session, kept, leases.clone()) {
             Ok(()) => {
+                if let Some(whose) = stub {
+                    said!(
+                        "{} is reached through {} now, which tells of it as living on {},                          out of reach here",
+                        crate::declared::controls_escaped(&session),
+                        self.other,
+                        crate::declared::controls_escaped(&whose)
+                    );
+                }
                 if let Some((why, whole, taken)) = named {
                     said!("{}, and it is kept by its id without it", why);
                     self.unkept_renamed(&session, whole, leases, taken);
                 }
             }
             Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                // A stub that waited was never said, so one refused
+                // outright since is, once, as it would have been.
+                let put = Err(error);
+                if stub.is_some() && self.refusals.first(&session, &put) {
+                    self.kept(&session, put);
+                }
                 if let Some((_, whole, _)) = named {
                     self.unkept.insert(session, (whole, leases));
                 }
@@ -3933,6 +3998,7 @@ impl<S: Store> End<S> {
     /// lived here may since have parked here rather than ended, whose name
     /// stays taken.
     async fn put_unkept(&mut self) {
+        self.stood_aside().await;
         if self.unkept.is_empty() {
             if self.unsettled > 0 {
                 said!(
