@@ -806,6 +806,15 @@ pub struct Load {
     pub sessions: u32,
     /// The starts placed on it that its room doesn't yet show.
     pub placed: u32,
+    /// The cores of the runs placed on it that its room doesn't yet show.
+    #[serde(default, skip_serializing_if = "none_placed")]
+    pub cores: u32,
+}
+
+/// Whether `carried` is what a load starts with, which it then leaves
+/// unsaid.
+fn none_placed<T: Default + PartialEq>(carried: &T) -> bool {
+    *carried == T::default()
 }
 
 /// Each machine's load, by name; a machine not in it carries none.
@@ -824,6 +833,12 @@ impl Starts {
     /// Keeps that a start was placed on `machine` at `at`.
     pub fn placed(&mut self, machine: &str, at: jiff::Timestamp) {
         self.placed.push((machine.to_owned(), at));
+    }
+
+    /// Keeps that a run naming `cores` was placed on `machine` at `at`. A
+    /// stub that keeps nothing, until the change after this writes it.
+    pub fn ran(&mut self, machine: &str, cores: u32, at: jiff::Timestamp) {
+        let _ = (&self.placed, machine, cores, at);
     }
 
     /// Forgets the start kept as placed on `machine` at `at`, which it
@@ -2304,6 +2319,7 @@ pub(crate) mod tests {
             Load {
                 sessions: 0,
                 placed: 4,
+                cores: 0,
             },
         )]);
         let work = needing(Vec::new());
@@ -2331,6 +2347,7 @@ pub(crate) mod tests {
         let running = costs(Load {
             sessions: 8,
             placed: 0,
+            cores: 0,
         });
         assert!(
             (running - RUNNING_WEIGHT).abs() < 1e-9,
@@ -2339,6 +2356,7 @@ pub(crate) mod tests {
         let started = costs(Load {
             sessions: 0,
             placed: 8,
+            cores: 0,
         });
         assert!(
             (started - SESSION_WEIGHT).abs() < 1e-9,
@@ -2363,6 +2381,7 @@ pub(crate) mod tests {
                 Load {
                     sessions: 48,
                     placed: 0,
+                    cores: 0,
                 },
             ),
             (
@@ -2370,6 +2389,7 @@ pub(crate) mod tests {
                 Load {
                     sessions: 10,
                     placed: 0,
+                    cores: 0,
                 },
             ),
         ]);
@@ -2464,6 +2484,7 @@ pub(crate) mod tests {
             - weighed(Load {
                 sessions: 8,
                 placed: 0,
+                cores: 0,
             });
         assert!(
             (running - SESSION_WEIGHT).abs() < 1e-9,
@@ -2723,6 +2744,7 @@ pub(crate) mod tests {
             Load {
                 sessions: 0,
                 placed: 1,
+                cores: 0,
             },
         )]);
         assert_eq!(
@@ -3994,6 +4016,7 @@ pub(crate) mod tests {
             Load {
                 sessions: 8,
                 placed: 0,
+                cores: 0,
             },
         )]);
         assert_eq!(
@@ -4768,7 +4791,8 @@ pub(crate) mod tests {
             starts.loads(std::slice::from_ref(&kestrel), sessions, later)["kestrel"],
             Load {
                 sessions: 2,
-                placed: 1
+                placed: 1,
+                cores: 0,
             },
             "a start its room doesn't yet show counts beside its sessions"
         );
@@ -5693,6 +5717,87 @@ pub(crate) mod tests {
             because(&uncounted, 1, now()),
             Some(vec![Because::Unknown(cores(1))]),
             "and a machine that doesn't say how many it has hasn't said"
+        );
+    }
+
+    // KP0L6A 10ff695c: nothing counted a run just placed against its
+    // machine, so every run placed before its room next said its runs
+    // in hand read the same cores free, and a burst went to one room.
+    #[test]
+    fn a_run_placed_takes_its_cores_until_its_room_shows_it() {
+        let kestrel = with_runs(machine("kestrel", "linux", 60, &[]), 2, None, None);
+        let realm = [
+            kestrel.clone(),
+            with_runs(machine("osprey", "linux", 8, &[]), 2, None, None),
+        ];
+        let none = std::iter::empty;
+        let mut starts = Starts::default();
+        starts.ran("kestrel", 4, now());
+        let loads = starts.loads(&realm, none(), now());
+        let carried = Load {
+            sessions: 0,
+            placed: 0,
+            cores: 4,
+        };
+        assert_eq!(loads["kestrel"], carried, "its cores, and no start");
+        assert_eq!(loads["osprey"], Load::default(), "on its machine alone");
+        let alone = std::slice::from_ref(&kestrel);
+        let asking = |asked, loads: &Loads| {
+            place_at(
+                &needing(vec![cores(asked)]),
+                alone,
+                loads,
+                now(),
+                &mut first,
+            )
+        };
+        assert_eq!(
+            (placed(&asking(2, &loads)), placed(&asking(3, &loads))),
+            (Some("kestrel"), None),
+            "two said and four placed of eight leave two"
+        );
+        assert_eq!(
+            placed(&asking(6, &Loads::new())),
+            Some("kestrel"),
+            "with no run placed, two said leave six"
+        );
+        let preferring = Work {
+            prefers: vec![cores(3)],
+            ..needing(Vec::new())
+        };
+        let preferred = |loads: &Loads| place_at(&preferring, &realm, loads, now(), &mut first);
+        assert_eq!(
+            (
+                placed(&preferred(&Loads::new())),
+                placed(&preferred(&loads))
+            ),
+            (Some("kestrel"), Some("osprey")),
+            "preferred, the roomier of two that fit, then the one that still fits"
+        );
+        starts.ran("kestrel", 1, now());
+        let half = jiff::SignedDuration::from_secs(30);
+        let mut shown = kestrel.clone();
+        shown.room.as_mut().expect("a room").said_at = (now() + half).to_string();
+        let later = now() + half + jiff::SignedDuration::from_secs(1);
+        assert_eq!(
+            (
+                starts.loads(alone, none(), later)["kestrel"].cores,
+                starts.loads(&[shown], none(), later)["kestrel"].cores,
+                starts.loads(alone, none(), later)["kestrel"].cores,
+            ),
+            (5, 0, 0),
+            "each run placed adds its own, until its room is said half a minute after"
+        );
+        starts.ran("kestrel", 4, now());
+        let most = jiff::SignedDuration::from_mins(5);
+        let nearly = now() + most - jiff::SignedDuration::from_secs(1);
+        assert_eq!(
+            (
+                starts.loads(alone, none(), nearly)["kestrel"].cores,
+                starts.loads(alone, none(), now() + most)["kestrel"].cores,
+            ),
+            (4, 0),
+            "and for five minutes at most where its room isn't said after"
         );
     }
 

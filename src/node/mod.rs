@@ -40715,6 +40715,50 @@ exec sleep 30 >/dev/null 2>&1
         }
     }
 
+    // KP0L6A 10ff695c: a run placed naming cores is counted against its
+    // machine until its room shows it; an ask of where, which is weighed
+    // as that run is, places nothing and so counts nothing.
+    #[tokio::test]
+    async fn a_run_placed_naming_cores_is_counted_and_an_ask_of_where_isnt() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let shared = made_for(dir.path(), &[("wren", made::PERSON)]);
+        let person = Admits::Asker(made::PERSON.to_owned());
+        let four = Need::Cores(std::num::NonZeroU32::new(4).expect("more than none"));
+        let preferred = Work {
+            prefers: vec![four],
+            ..work(vec![Need::Machine("wren".to_owned())])
+        };
+        let carried = |counts: Counts, work: &Work| {
+            let (decision, now) = shared.decided(work, counts, None, Screen::Ground, &person);
+            assert!(
+                matches!(decision.placement, Placement::Placed { ref machine, .. } if machine == "wren"),
+                "{:?}",
+                decision.placement
+            );
+            let machines = shared.machines();
+            let loads = shared.lock().starts.loads(&machines, [], now);
+            loads["wren"]
+        };
+        assert_eq!(
+            carried(Counts::Never, &preferred),
+            placement::Load::default(),
+            "an ask of where carries nothing"
+        );
+        let ran = placement::Load {
+            sessions: 0,
+            placed: 0,
+            cores: 4,
+        };
+        assert_eq!(carried(Counts::Run, &preferred), ran, "a run, its cores");
+        let twice = placement::Load { cores: 8, ..ran };
+        assert_eq!(carried(Counts::Run, &preferred), twice, "and each its own");
+        assert_eq!(
+            carried(Counts::Run, &work(vec![Need::Machine("wren".to_owned())])),
+            twice,
+            "a run naming no cores adds none"
+        );
+    }
+
     // A machine holding all the sessions it says it holds still runs what
     // is asked of it, as a run through the node finds, so a filled room
     // still builds and tests. Followup 555: where work would go is asked
