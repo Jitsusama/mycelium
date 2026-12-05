@@ -11073,6 +11073,60 @@ mod tests {
         );
     }
 
+    // EBA482F1's 8dd24ec0, ruled by KP0L6A: a quest said anew was one
+    // Holds naming every file, a line that grew with the quest, 64 MiB
+    // at some 160,000 files, so no most could be set on a link's line
+    // that an honest end didn't pass. The names here are long so that
+    // few files make a long Holds. An end that takes an ended quest up
+    // again reads the README out of the Holds it hears, so it is in the
+    // first, where its key sorts.
+    #[test]
+    fn a_quest_is_said_in_holds_of_a_most_length_its_readme_in_the_first() {
+        const MOST: usize = 4 << 20;
+        const MANY: usize = 2400;
+        let skiff = Machine::new("skiff");
+        let kestrel = Machine::new("kestrel");
+        skiff.write("README.md", "# Shared\n");
+        let long = "d".repeat(250);
+        let deep = format!("attachments/{}", [long.as_str(); 7].join("/"));
+        let folder = skiff.places.quests.join(QUEST).join(&deep);
+        fs::create_dir_all(&folder).expect("made");
+        (0..MANY).for_each(|at| {
+            let name = format!("{at:04}-{}", "f".repeat(240));
+            fs::write(folder.join(name), b"x").expect("written");
+        });
+        share(&skiff, QUEST);
+        let mut near = skiff.exchange(&kestrel);
+        let says = near.look().expect("skiff looks");
+        let holds: Vec<&BTreeMap<String, State>> = says
+            .iter()
+            .filter_map(|say| match say {
+                Say::Holds { quest, files } if quest == QUEST => Some(files),
+                _ => None,
+            })
+            .collect();
+        let written: Vec<usize> = holds
+            .iter()
+            .map(|files| serde_json::to_string(files).expect("written").len())
+            .collect();
+        assert!(
+            written.len() > 1 && written.iter().all(|len| *len <= MOST),
+            "some {} MiB of names are said in Holds of at most 4 MiB: {written:?}",
+            (MANY * deep.len()) >> 20
+        );
+        assert!(
+            holds[0].contains_key(README),
+            "the README is in the first, for an end that takes it up by it"
+        );
+        let said: usize = holds.iter().map(|files| files.len()).sum();
+        let keys: BTreeSet<&String> = holds.iter().flat_map(|files| files.keys()).collect();
+        assert_eq!(
+            (said, keys.len()),
+            (MANY + 1, MANY + 1),
+            "and each file is said once"
+        );
+    }
+
     #[test]
     fn a_clone_with_no_origin_or_a_heavy_folder_is_refused_when_named() {
         let skiff = Machine::new("skiff");
