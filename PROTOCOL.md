@@ -1009,7 +1009,34 @@ Three seams shape a link:
   The end that made a worker is told every session, whatever it
   declares.
   One told and left out since ends at the far end, as one that ended
-  does. A session a
+  does. Each of two such ends is a worker to the other too, whatever
+  its way in: where a machine declares itself a worker, or its node
+  has yet to say what it declares, an end that declared itself one
+  and didn't make it is asked and asks nothing back, and what it
+  says is refused, judged and labelled as a worker's is above. So
+  is one that has yet to say its machine, by a machine that declares
+  itself a worker. An end that takes facts says its machine as the
+  link opens, ahead of anything it asks, so the machine a worker
+  works for is refused nothing by this, and a lasting machine weighs
+  a worker by its way in alone. So no room starts, steers, updates,
+  runs or ends anything on another room, follows its talks, holds
+  its sessions, or speaks as a session it holds no presence for
+  there. Nor does one room carry a
+  session to another by asking it: a carry between two rooms direct
+  stays open, as one named ask that home's word proves, and is no
+  part of this rule. What such an end tells the other still goes by
+  the way in. All of it goes by what each end says of itself, so it
+  holds between two machines that keep to it and binds none that
+  says otherwise, as a way in does. An end that says its machine
+  with nothing declared yet, as one whose node is slow to answer
+  does, is heard as a peer until it says what it declares. An end
+  whose own node has yet to answer hears a declared worker as one, a
+  lasting machine's end too, and what it refused or let go by then
+  isn't asked for again on that link. Two of the person's own
+  machines that each declare themselves workers are held to it as
+  two rooms are. And a session left out of the count above is told
+  to no worker, so its word to one waits there and is let go, though
+  through a home linked to both it still crosses. A session a
   link ends, a stub
   or not, has its presence file removed and is kept for a week in the
   node's claims folder as `<machine>.gone`, one JSON object written
@@ -1215,8 +1242,9 @@ its way in: only the quests given to it, and of what it says of one
 only what it was given to write is taken. So a room that dials the
 machine it works for takes no more through that link than it was
 given. Only what is shared is narrowed so: what a worker may not ask
-of this machine, and the gates a worker is given, still go by the way
-in. An end that declares itself no worker, or declares nothing, or
+of this machine goes by the way in, and between two workers by what
+both declare, and the gates a worker is given go by the way in alone.
+An end that declares itself no worker, or declares nothing, or
 takes no facts, is shared with as any machine of the person's is. A
 machine on a build older than this rule serves a room that dials it as
 it serves those; a room's links go only to rooms today.
