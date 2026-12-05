@@ -48,18 +48,24 @@ fn as_read_by(record: Value, (held, wake): (&str, Option<&str>)) -> Value {
 /// The cells of this machine alone, read for the process `asker`
 /// names, which runs in a hold the node keeps here, its ask naming
 /// nothing as `named`; and whether that hold reads the realm whole, on
-/// a connection of its own, or why it doesn't. The log says which hold
+/// a connection of its own, or why it doesn't. The hold says which
+/// record is the asker's own, read whole, so it is found only while
+/// that process is still the one that connected
+/// ([`own::asker_hold`]), as an end's is. Where the node reads no
+/// start of a process, as on a Mac, the number is taken at its word,
+/// so a hold there goes on reading its machine's cells, which a
+/// refusal would take from every one of them; the realm is still
+/// read by none there ([`reads::reader`]). The log says which hold
 /// read them, never what they held.
 pub(super) fn here<S: Store>(
     shared: &Shared<S>,
     asker: Asker,
     named: &serde_json::Map<String, Value>,
 ) -> Reply {
-    let (pid, _) = asker;
     if !named.is_empty() {
         return Err("a read of the cells names nothing".to_owned());
     }
-    let held = own::hold_of(&shared.held, pid, &shared.processes)?;
+    let held = own::asker_hold(&shared.held, asker, &shared.processes)?;
     let wake = crate::hold::wake(&shared.held, &held);
     let wake = wake.to_str();
     let here = |record: &Value, field: &str| record[field].as_str() == Some(&shared.machine);

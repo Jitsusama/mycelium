@@ -7944,7 +7944,14 @@ as `mycelium cells` reads them where the session has no node socket:
 realm and its records of the sessions on this machine and of this
 machine alone, as the daemon interface lists them, with no team, which
 would name sessions elsewhere. It names nothing, and one naming
-anything is refused, as is a process below no hold here. The node's log
+anything is refused, as is a process below no hold here. The hold
+says which session's record is the asker's own, the one it reads
+whole, so the process is judged only while it is the one that
+connected, as `End` judges it: one whose start differs or wasn't
+read is refused.
+Where the node reads no start of a process, as on a Mac, this read
+too takes the number at its word, though the realm is read by none
+there. The node's log
 says which hold read them, never what they held. Asked after a
 presence, it is refused. `mycelium cells` refuses a read whose realm
 isn't the one it asked of, and, where it reads no more than these, says
