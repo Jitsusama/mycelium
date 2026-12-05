@@ -9426,6 +9426,49 @@ mod tests {
         );
     }
 
+    // Round 000055 (F12): a peer sharing the quest still says it holds
+    // it, and a share stopped here was taken up again at its next Holds.
+    // Stopped, it stays stopped until it is shared here again.
+    #[test]
+    fn a_share_stopped_here_is_not_taken_up_again_from_a_peer() {
+        let skiff = Machine::new("skiff");
+        let kestrel = Machine::new("kestrel");
+        skiff.write("README.md", "# Shared\n");
+        share(&skiff, QUEST);
+        let (mut near, mut far) = (skiff.exchange(&kestrel), kestrel.exchange(&skiff));
+        talk(&mut near, &mut far);
+        assert!(kestrel.places.ledgers().shares(QUEST), "kestrel takes it up");
+
+        kestrel
+            .places
+            .ledgers()
+            .stop(QUEST)
+            .expect("its share stopped");
+        skiff.write("README.md", "# Changed on skiff\n");
+        let (mut near, mut far) = (skiff.exchange(&kestrel), kestrel.exchange(&skiff));
+        talk(&mut near, &mut far);
+        assert!(
+            !kestrel.places.ledgers().shares(QUEST),
+            "a peer's Holds shares it here no more"
+        );
+        assert_eq!(
+            kestrel.read("README.md").as_deref(),
+            Some("# Shared\n"),
+            "nor brings what changed there"
+        );
+
+        kestrel
+            .places
+            .offer(QUEST, &[])
+            .expect("shared here again");
+        talk(&mut near, &mut far);
+        assert_ne!(
+            kestrel.read("README.md").as_deref(),
+            Some("# Shared\n"),
+            "shared here again, what changed there comes again"
+        );
+    }
+
     #[test]
     fn a_listed_worker_s_gate_request_and_bundle_are_taken_and_nothing_else() {
         let (skiff, tern) = given_to_tern();
