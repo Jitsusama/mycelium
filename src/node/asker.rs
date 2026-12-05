@@ -414,8 +414,8 @@ const FENCED_THROUGH: &[&str] = &[SPAWNER, "bash", "sh"];
 /// long.
 const LOOKED_THROUGH: usize = 65_536;
 
-/// How many times a process's threads are listed at most for one look
-/// below it ([`listings_agreed`]).
+/// How many times a process's threads are listed, and what they
+/// started read, at most for one look below it ([`started_by`]).
 const THREADS_LISTED: usize = 4;
 
 /// How much a children file is asked for at each read. The kernel finds
@@ -1250,15 +1250,18 @@ impl Tree {
     /// child's status read, is taken from `left`, which a look shares
     /// through all its parents, so a process with a great many threads
     /// or children can't make it read without end; once `left` is spent
-    /// no more is read. Where the kernel is asked, the process's threads
-    /// are listed until two listings running agree
-    /// ([`listings_agreed`]), since one listing can leave a living
-    /// thread out, and with it every child that thread started. Each
-    /// listing is cut at one more thread than `left`, so a process of
-    /// more threads than may be read is told no children, as before.
-    /// So is one whose listings name more between them, since each
-    /// thread any named is read once, gone since or not. No listing
-    /// is made once `left` is spent.
+    /// no more is read. Where the kernel is asked, the process is read
+    /// until two readings running agree ([`started_by`]): a reading
+    /// lists its threads and reads what each one started, and two
+    /// agree where they listed the same threads and were told the same
+    /// children. One listing can leave a living thread out, and a
+    /// thread that ends hands what it started to another thread of its
+    /// process, perhaps one read already; either shows as two readings
+    /// that differ, and each child any reading told is told. Each
+    /// listing is cut at one more thread than `left` is by then, and
+    /// each thread's read in each reading is taken from `left`, so a
+    /// process of more threads than may be read is told no children,
+    /// as before. No reading is begun once `left` is spent.
     ///
     /// Where the kernel is asked, what couldn't be read is said in
     /// `untold`, the first of it a look met: a read that fails
@@ -1266,9 +1269,9 @@ impl Tree {
     /// ([`gone`]), a child's status that names no parent, or threads
     /// that couldn't be listed at the last asking though their process
     /// may stand. The children that were read are told all the same,
-    /// so a bubblewrap among them, or below them, is still found. A
-    /// thread gone since it was listed is passed over as before, though
-    /// what it started is told under another thread from then on.
+    /// so a bubblewrap among them, or below them, is still found. So
+    /// is it said where no two readings running agreed, as of a process
+    /// whose threads or children come and go faster than they are read.
     fn children_of(
         &self,
         parent: i32,
@@ -1287,60 +1290,27 @@ impl Tree {
         untold: &mut Option<String>,
         mut list: impl FnMut(&Path, usize) -> Option<Vec<PathBuf>>,
     ) -> Vec<(i32, String)> {
-        let (none_left, most) = (*left == 0, left.saturating_add(1));
-        let mut spend = || {
-            let had = *left;
-            *left = left.saturating_sub(1);
-            had > 0
-        };
         match self {
             Self::Listed(all) => all
                 .iter()
                 .filter(|(_, _, of)| *of == parent)
-                .take_while(|_| spend())
+                .take_while(|_| spend(left))
                 .map(|(child, named, _)| (*child, named.clone()))
                 .collect(),
             Self::Asked(procs) => {
                 let threads = procs.join(parent.to_string()).join("task");
-                if none_left {
+                if *left == 0 {
                     return Vec::new();
                 }
-                // Whether the last listing asked for couldn't be made.
-                let mut unlisted = false;
-                let listed = listings_agreed(|| {
-                    let listed = list(&threads, most);
-                    unlisted = listed.is_none();
-                    listed
-                });
-                if unlisted {
-                    untold
-                        .get_or_insert_with(|| format!("{} couldn't be listed", threads.display()));
-                }
+                let Some(told) = started_by(&threads, parent, left, untold, &mut list) else {
+                    return Vec::new();
+                };
                 let unread = |path: &Path, error: &std::io::Error| {
                     format!("{} couldn't be read: {error}", path.display())
                 };
-                let mut read = vec![0_u8; CHILDREN_READ];
-                let mut told = Vec::new();
-                for thread in listed {
-                    if !spend() {
-                        return Vec::new();
-                    }
-                    let path = thread.join("children");
-                    match told_children(&path, &mut read) {
-                        Ok(children) => told.extend(
-                            children
-                                .split_whitespace()
-                                .filter_map(|child| child.parse::<i32>().ok()),
-                        ),
-                        Err(error) if gone(&error) => {}
-                        Err(error) => {
-                            untold.get_or_insert_with(|| unread(&path, &error));
-                        }
-                    }
-                }
                 let mut children = Vec::new();
                 for child in told {
-                    if !spend() {
+                    if !spend(left) {
                         break;
                     }
                     let path = procs.join(child.to_string()).join("status");
@@ -1410,6 +1380,92 @@ impl Tree {
     }
 }
 
+/// Takes one read from `left`: whether there was one to take.
+fn spend(left: &mut usize) -> bool {
+    let had = *left;
+    *left = left.saturating_sub(1);
+    had > 0
+}
+
+/// One thing a reading of a process's threads met: a thread its
+/// listing named, or a child a thread said it started.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Met {
+    Thread(PathBuf),
+    Child(i32),
+}
+
+/// The ids the threads of process `parent` say they started, each
+/// once, as [`Tree::children_of`] says: its threads listed in
+/// `threads` by `list` and each one's children file read, until two
+/// such readings running agree ([`listings_agreed`]), with what
+/// couldn't be read, or that none agreed, said in `untold`. None
+/// where `left` is spent before a thread's read, whatever an earlier
+/// reading told, since a look with nothing left can't tell.
+fn started_by(
+    threads: &Path,
+    parent: i32,
+    left: &mut usize,
+    untold: &mut Option<String>,
+    mut list: impl FnMut(&Path, usize) -> Option<Vec<PathBuf>>,
+) -> Option<Vec<i32>> {
+    let mut read = vec![0_u8; CHILDREN_READ];
+    // Whether the last listing asked for couldn't be made, whether the
+    // look's reads ran out, and whether the last two readings agreed.
+    let (mut unlisted, mut spent, mut agreed) = (false, false, false);
+    let mut before = None;
+    let met = listings_agreed(|| {
+        if spent {
+            return None;
+        }
+        let listed = list(threads, left.saturating_add(1));
+        unlisted = listed.is_none();
+        let mut met = Vec::new();
+        for thread in listed? {
+            if !spend(left) {
+                spent = true;
+                return None;
+            }
+            let path = thread.join("children");
+            match told_children(&path, &mut read) {
+                Ok(children) => met.extend(
+                    children
+                        .split_whitespace()
+                        .filter_map(|child| child.parse().ok())
+                        .map(Met::Child),
+                ),
+                Err(error) if gone(&error) => {}
+                Err(error) => {
+                    untold.get_or_insert_with(|| {
+                        format!("{} couldn't be read: {error}", path.display())
+                    });
+                }
+            }
+            met.push(Met::Thread(thread));
+        }
+        met.sort();
+        met.dedup();
+        agreed = before.as_ref() == Some(&met);
+        before = Some(met.clone());
+        Some(met)
+    });
+    if spent {
+        return None;
+    }
+    if unlisted {
+        untold.get_or_insert_with(|| format!("{} couldn't be listed", threads.display()));
+    } else if !agreed {
+        untold.get_or_insert_with(|| {
+            format!("no two readings running of what process {parent}'s threads started agreed")
+        });
+    }
+    let children = met.into_iter().filter_map(|met| match met {
+        Met::Child(child) => Some(child),
+        Met::Thread(_) => None,
+    });
+    Some(children.collect())
+}
+
 /// The threads the kernel lists in `threads`, a process's `task`
 /// folder, `most` of them at most, so a process of a great many is
 /// listed no further than a look may read. A folder the kernel
@@ -1446,7 +1502,9 @@ fn threads_of(threads: &Path, most: usize) -> Option<Vec<PathBuf>> {
 /// one that can't be made is asked for again within those times,
 /// since it may be the node's want of a descriptor, and what was
 /// listed is named; whether the last asked for was made is the
-/// lister's to say, as [`Tree::children_with`] does.
+/// lister's to say, as [`started_by`] does. A reading of what a
+/// process's threads started is asked so too, its threads listed once
+/// in each: what a reading met stands for a listing here.
 fn listings_agreed<T: Ord + Clone>(mut list: impl FnMut() -> Option<Vec<T>>) -> Vec<T> {
     let mut all = std::collections::BTreeSet::new();
     let mut before = None;
@@ -1491,11 +1549,17 @@ fn told_children(path: &Path, read: &mut [u8]) -> std::io::Result<String> {
     read_whole(fs::File::open(path)?, read)
 }
 
-/// All `from` holds, as text, read in reads of `read`'s length.
+/// All `from` holds, as text, read in reads of `read`'s length; a read
+/// that was interrupted is asked again, as std's own reading does,
+/// since it says nothing of what it would have told.
 fn read_whole(mut from: impl std::io::Read, read: &mut [u8]) -> std::io::Result<String> {
     let mut told = Vec::new();
     loop {
-        let got = from.read(read)?;
+        let got = match from.read(read) {
+            Ok(got) => got,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
         if got == 0 {
             break;
         }

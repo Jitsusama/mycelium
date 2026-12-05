@@ -3570,16 +3570,20 @@ session says of itself:
   process that can't be read, one that ends while it is read, or an
   owner that can't be proved, is refused too. Where the kernel tells
   a process's children, what runs below it is read from each of its
-  threads: they are listed until two listings running agree, four
-  times at most, and each thread any listing named is read, within
-  what the look may read in all, since the kernel may leave one out
-  of a listing while an older one ends. A look that couldn't make one
-  of those reads, otherwise than as the kernel answers for a thread
-  or child gone, or that read as much as it may, can't say no `bwrap`
-  runs below, though one it did read still counts. Where it found
-  none and the session shows no fence otherwise, the fence it runs in
-  can't be told, and it is refused as one that can't be read is,
-  naming what couldn't be read first.
+  threads: they are listed and what each started is read, and that
+  reading is made again until two running agree in the threads they
+  listed and the children they were told, four times at most, within
+  what the look may read in all. The kernel may leave a thread out of
+  a listing while an older one ends, and a thread that ends hands what
+  it started to another thread of its process, perhaps one read
+  already; either shows as two readings that differ, and each child
+  any reading told counts. A look that couldn't make one of those
+  reads, otherwise than as the kernel answers for a thread or child
+  gone, of which no two readings running agreed, or that read as much
+  as it may, can't say no `bwrap` runs below, though one it did read
+  still counts. Where it found none and the session shows no fence
+  otherwise, the fence it runs in can't be told, and it is refused as
+  one that can't be read is, naming what couldn't be read first.
 - A session a pi host runs shows the fence its host's record names for
   it, since the host's environment and commands are every session's:
   the `fence` (`none`, `fence` or `strict`) of its entry in the record's
