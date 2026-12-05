@@ -25412,8 +25412,14 @@ esac
         let dir = tempfile::tempdir().expect("a temporary folder");
         let socket = dir.path().join("skiff").join("work.sock");
         let mut quests = orchestrations();
-        quests["quests"][2]["sessions"] = json!([]);
-        let (_stop, _node, _client) = orchestrated(&socket, &quests, &[]).await;
+        // Its record holds a session of HARBOR's that ended here and
+        // isn't parked, which a carry is told to no more, so no line is
+        // kept for that one either.
+        quests["quests"][2]["sessions"] = json!(["s-ended"]);
+        let store = Memory::default();
+        store.start_here("s-ended", listening("s-ended", &["HARBOR"]), false);
+        let (_stop, _node, _client) = orchestrated_in(&store, &socket, &quests, &[]).await;
+        listed_as(socket.clone(), "s-ended", |_| true).await;
         asks_as_the_person(&socket);
         assert_eq!(
             ask(
@@ -25435,7 +25441,8 @@ esac
         assert!(
             !socket.with_file_name("carries.jsonl").exists(),
             "with nothing kept, since HARBOR's presence claims a quest whose record doesn't \
-             hold it, and a presence's word names no quest to settle"
+             hold it, and a presence's word names no quest to settle; nor for the one it \
+             holds, which ended here and is told nothing"
         );
         // A carry told by an asker whose process the node can't read,
         // as none is written here, keeps no line either and is
