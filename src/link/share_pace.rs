@@ -61,9 +61,9 @@
 //! A file crosses a piece to a frame because the other end asks for it
 //! by place. Which way is the asker's choice: an end that asks for a
 //! file with no place, as one from before pieces does, is sent it whole
-//! in one frame, whatever its size. The frame is counted, so what
-//! follows waits out its bytes, but it isn't split, so it goes as fast
-//! as the link takes it. So the pace holds against an end that asks as
+//! in one frame where it is no more than 32 MiB, and not at all where
+//! it is more. The frame is counted, so what follows waits out its
+//! bytes, but it isn't split, so it goes as fast as the link takes it. So the pace holds against an end that asks as
 //! every end since pieces does, and the ends a node links are trusted
 //! to: they are the person's own machines, which could as well ask for
 //! every file at once.
