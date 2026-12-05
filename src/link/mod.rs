@@ -18243,7 +18243,7 @@ mod tests {
         );
         assert!(
             skiff.message(&unheld).is_none(),
-            "nor one past a bound whose sender has no presence"
+            "nor one whose sender has no presence: let go, not waiting, as its line below tells"
         );
         let kept = skiff
             .message(&sound)
@@ -18339,6 +18339,243 @@ mod tests {
             0,
             "and said again it is the one held, so nothing is refused"
         );
+    }
+
+    /// A name of a message and what it is set to, or taken away where
+    /// it is none.
+    type Field = (&'static str, Option<Value>);
+
+    /// What a home end holds of a worker's message and what the worker
+    /// then says of it again, each as what differs from the message
+    /// plainly held and plainly said, with how many times the saying
+    /// is refused as a write-over.
+    fn said_again() -> Vec<(&'static str, Vec<Field>, Vec<Field>, usize)> {
+        let set = |name: &'static str, value: Value| (name, Some(value));
+        let null = || set("omni", Value::Null);
+        let one = || set("omni", json!({"a": 1}));
+        let labelled = "[said on tern, a worker machine] dine";
+        let heard = || set("heardFrom", json!("gull"));
+        let seen = || set("seen", json!(1));
+        let words = |text: Value| vec![set("text", text)];
+        let afar = vec![heard(), set("worker", json!("gull"))];
+        let gulls = vec![set("worker", json!("gull"))];
+        vec![
+            ("a null held, said as null", vec![null()], vec![null()], 0),
+            ("a null held, said with none", vec![null()], vec![], 0),
+            ("none held, said as null", vec![], vec![null()], 0),
+            ("an omni held, said alike", vec![one()], vec![one()], 0),
+            ("an omni held, said as null", vec![one()], vec![null()], 1),
+            ("a null held, an omni said", vec![null()], vec![one()], 1),
+            ("none held, said with an omni", vec![], vec![one()], 1),
+            ("other words held", words(json!(labelled)), vec![], 1),
+            ("words held as said", words(json!("done")), vec![], 1),
+            ("a name held and unsaid", vec![seen()], vec![], 1),
+            ("a name said and unheld", vec![], vec![seen()], 1),
+            ("a name held and said", vec![seen()], vec![seen()], 0),
+            ("another worker's", gulls, vec![], 1),
+            ("no worker's", vec![("worker", None)], vec![], 1),
+            ("held as heard afar", vec![heard()], vec![], 1),
+            (
+                "held and said as heard afar",
+                vec![heard()],
+                vec![heard()],
+                1,
+            ),
+            ("said as heard afar, and another's", vec![], afar, 0),
+            ("no words, alike", words(json!(7)), words(json!(7)), 0),
+            // Round 000004 on this change (W2, W8): only a null under
+            // `omni` is passed over, and an `omni` said is compared.
+            (
+                "another null held",
+                vec![set("seen", Value::Null)],
+                vec![],
+                1,
+            ),
+            (
+                "another null said",
+                vec![],
+                vec![set("seen", Value::Null)],
+                1,
+            ),
+            (
+                "an omni held, another said",
+                vec![one()],
+                vec![set("omni", json!({"a": 2}))],
+                1,
+            ),
+        ]
+    }
+
+    // Round 000031 on #1096 (V1, V6, V14, V16; V3, V7; V13, V17): a
+    // home end built before a null `omni` was struck kept it, so the
+    // worker's own words again read as a write-over of it; the leg
+    // that said one twice was green before that fix, with no refusal
+    // beside it to tell it from; and what was said again was copied
+    // whole to be found held, which no count here sees. What is held
+    // is read back too, since a write-over taken would say no line
+    // either (round 000004 on this change: W17).
+    #[tokio::test]
+    async fn a_workers_message_said_again_is_the_one_held_whichever_holds_a_null_omni() {
+        let skiff = Memory::default();
+        let (_skiff_end, _far_reading, mut far_writing) = skiff_over(
+            skiff.clone(),
+            |connection| Connection {
+                worker: true,
+                ..connection
+            },
+            None,
+        );
+        let with = |mut body: Value, fields: &[Field]| {
+            let named = body.as_object_mut().expect("a message is an object");
+            for (name, value) in fields {
+                match value {
+                    Some(value) => named.insert((*name).to_owned(), value.clone()),
+                    None => named.remove(*name),
+                };
+            }
+            body
+        };
+        let plain = |id: &str, text: &str| json!({"id": id, "from": "SAK9FZ", "to": ["#repo/mycelium"], "text": text});
+        let mut frames = vec![
+            Frame::Hello(realm("tern").hello()),
+            Frame::Have {
+                messages: Vec::new(),
+                living: Some(Vec::new()),
+            },
+            present("sak9fz"),
+        ];
+        let mut each = Vec::new();
+        for (count, (which, held, said, refused)) in said_again().into_iter().enumerate() {
+            let id = recent(0, "SAK9FZ", count);
+            let mut kept = plain(&id, "[said on tern, a worker machine] done");
+            kept["worker"] = json!("tern");
+            let kept = with(kept, &held);
+            skiff.send_here(&id, kept.clone());
+            frames.push(Frame::Message {
+                id: id.clone(),
+                body: with(plain(&id, "done"), &said),
+            });
+            each.push((which, id, refused, kept));
+        }
+        // One held and said again as no object at all (W13).
+        let wordless = recent(0, "SAK9FZ", each.len());
+        let mut kept = plain(&wordless, "[said on tern, a worker machine] done");
+        kept["worker"] = json!("tern");
+        skiff.send_here(&wordless, kept.clone());
+        frames.push(Frame::Message {
+            id: wordless.clone(),
+            body: json!("done"),
+        });
+        each.push(("said as no object", wordless, 1, kept));
+        let after = recent(0, "SAK9FZ", each.len());
+        frames.push(Frame::Message {
+            id: after.clone(),
+            body: plain(&after, "done"),
+        });
+        says(&mut far_writing, &frames).await;
+        until(&skiff, |store| store.message(&after).is_some()).await;
+        let said = crate::lines::said();
+        for (which, id, refused, kept) in each {
+            let again = format!("tern said {id} again, which a worker can't write over");
+            assert_eq!(
+                said.iter().filter(|line| line.contains(&again)).count(),
+                refused,
+                "{which}: {refused} refused as a write-over"
+            );
+            assert_eq!(
+                skiff.message(&id),
+                Some(kept),
+                "{which}: what was held is held as it was"
+            );
+        }
+    }
+
+    // The same round (V12): only a worker's `omni` was held to a
+    // depth, so a worker's node that isn't what it says it is said as
+    // deep a thing under another name, this end kept it, and a line
+    // that lists messages wrapped it deeper than a line is read.
+    #[tokio::test]
+    async fn a_workers_message_nesting_past_its_omnis_depth_under_any_name_is_let_go() {
+        let skiff = Memory::default();
+        let (_skiff_end, _far_reading, mut far_writing) = skiff_over(
+            skiff.clone(),
+            |connection| Connection {
+                worker: true,
+                ..connection
+            },
+            None,
+        );
+        let [deep, within, omni, after] = [1, 2, 3, 4].map(|count| recent(0, "SAK9FZ", count));
+        // One from a name no presence answers to, which would wait
+        // for its sender's were it not let go as it comes (round
+        // 000004 on this change: W11).
+        let unheld = recent(0, "QQ7NNN", 5);
+        // As many objects deep as it says, itself counted, a word
+        // beside what each nests.
+        let nests = |deep: usize| {
+            (1..deep).fold(
+                json!({"a": "leaf"}),
+                |within, _| json!({"a": "leaf", "nested": within}),
+            )
+        };
+        let message = |id: &str, name: Option<&str>, value: Value| {
+            let mut body =
+                json!({"id": id, "from": "SAK9FZ", "to": ["#repo/mycelium"], "text": "done"});
+            if let Some(name) = name {
+                body[name] = value;
+            }
+            Frame::Message {
+                id: id.to_owned(),
+                body,
+            }
+        };
+        says(
+            &mut far_writing,
+            &[
+                Frame::Hello(realm("tern").hello()),
+                Frame::Have {
+                    messages: Vec::new(),
+                    living: Some(Vec::new()),
+                },
+                present("sak9fz"),
+                message(&deep, Some("carried"), nests(9)),
+                Frame::Message {
+                    id: unheld.clone(),
+                    body: json!({"id": unheld, "from": "QQ7NNN", "to": ["#repo/mycelium"],
+                        "text": "done", "carried": nests(9)}),
+                },
+                message(&within, Some("carried"), nests(8)),
+                message(&omni, Some("omni"), nests(8)),
+                message(&after, None, Value::Null),
+            ],
+        )
+        .await;
+        until(&skiff, |store| store.message(&after).is_some()).await;
+        assert!(
+            skiff.message(&deep).is_none(),
+            "one that nests ten deep, the message counted, isn't taken"
+        );
+        let kept = |id: &String, name: &str| {
+            let kept = skiff.message(id);
+            kept.and_then(|kept| kept.get(name).cloned())
+        };
+        assert_eq!(
+            (kept(&within, "carried"), kept(&omni, "omni")),
+            (Some(nests(8)), Some(nests(8))),
+            "one as deep as an omni may make it is kept whole, under either name"
+        );
+        let why = "it nests 10 deep, and a worker says a message at most 9 deep";
+        let said = crate::lines::said();
+        for (id, which) in [(&deep, "a session held"), (&unheld, "a name unheld")] {
+            let told = said.iter().filter(|line| line.contains(id.as_str()));
+            let told: Vec<_> = told.filter(|line| line.contains(why)).collect();
+            assert_eq!(told.len(), 1, "from {which}, the log says why, once");
+            assert!(
+                !told[0].contains("leaf") && !told[0].contains("wait"),
+                "from {which}, it says nothing of what it held, and that it is let go \
+                 as it comes, not left to wait: {told:?}"
+            );
+        }
     }
 
     // The owner's fix-after on #789: what waits was bounded by count

@@ -105,6 +105,14 @@ fn a_workers_message_keeps_its_omni_as_said_and_nothing_is_read_in_it() {
     let deepest = of_depth(8);
     let (_, body) = rebuilt(&carrying(deepest.clone()), &holding(), PID, NOW).expect("as deep");
     assert_eq!(body["omni"], deepest, "and one as deep as any may be");
+    // Round 000031 on #1096 (V10): the deepest of what a level holds
+    // is counted, not each beside it added up.
+    let beside = json!({"x": of_depth(3), "y": of_depth(7)});
+    let (_, body) = rebuilt(&carrying(beside.clone()), &holding(), PID, NOW).expect("as deep");
+    assert_eq!(
+        body["omni"], beside,
+        "nor is one deeper for what nests beside"
+    );
     let (_, body) = rebuilt(&carrying(json!({})), &holding(), PID, NOW).expect("an empty one");
     assert_eq!(body["omni"], json!({}), "and an empty one as said");
     for none in [carrying(Value::Null), message(NOW, &["@P9R1KI"], "fyi")] {
@@ -131,6 +139,21 @@ fn an_omni_that_is_no_object_or_past_a_bound_refuses_the_message() {
         refused(&carrying(of_bytes(8 * 1024 + 1))),
         "its omni is 8193 bytes as the node writes it, and a worker says one of at most 8192",
         "it says what it took and its bound, and nothing of what it held"
+    );
+    // Round 000031 on #1096 (V4, V9): counted to its end, far past the
+    // bound, as the node writes each kind of thing in it.
+    let mixed = json!({
+        "numbers": [1.5, -3, 1e300, 12_345_678_901_234_567_890_u64, null, true],
+        "pad": "x".repeat(3 * 8 * 1024),
+        "words": "é\"\n\u{1}\u{7f}",
+    });
+    assert_eq!(
+        refused(&carrying(mixed.clone())),
+        format!(
+            "its omni is {} bytes as the node writes it, and a worker says one of at most 8192",
+            mixed.to_string().len()
+        ),
+        "one of any length is counted whole, as each thing in it is written"
     );
     // Whichever of what a level holds nests deepest, the first here
     // and the last there, is the one counted.
