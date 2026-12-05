@@ -294,7 +294,11 @@ impl Places {
     /// [`Self::give`] gives it to read: what the worker writes of the
     /// quest's record comes home, each file only where built on this
     /// machine's copy and otherwise put beside it, never its harness log
-    /// and never a deletion. Giving it again with
+    /// and never a deletion. It is given whole: the worker is sent the
+    /// quest's scratch and each attachment as well, which a carry's
+    /// session starts from, and a worker given a seat
+    /// ([`Self::give_a_seat`]) is given the rest so, which the log
+    /// says. Giving it again with
     /// [`Self::give`] takes the writing back; sharing it again with
     /// [`Self::offer_to`] doesn't.
     ///
@@ -308,14 +312,62 @@ impl Places {
         if may_be_machine(worker) && self.given_to_write(worker, id) {
             return Ok(());
         }
+        // A seat's mark is written over where it stands, for the same
+        // reason, and never without a word of it.
+        if self.given_a_seat(worker, id) {
+            fs::write(self.given_to(worker).join(id), WRITES)?;
+            said!(
+                "{id} is given to {worker} whole from now, where it was given a seat on \
+                 it: it is sent the quest's scratch, its handover among it, and each \
+                 attachment, as a worker given a quest to write is"
+            );
+            return Ok(());
+        }
         self.give(worker, id)?;
         fs::write(self.given_to(worker).join(id), WRITES)
     }
 
-    /// Whether quest `id` was given to worker `worker` to write.
+    /// Whether quest `id` was given to worker `worker` to write, whole
+    /// ([`Self::give_to_write`]): never of one given a seat on it
+    /// ([`Self::given_a_seat`]), which writes its record all the same.
     #[must_use]
     pub fn given_to_write(&self, worker: &str, id: &str) -> bool {
         is_quest(id) && fs::read(self.given_to(worker).join(id)).is_ok_and(|mark| mark == WRITES)
+    }
+
+    /// Gives worker `worker` a seat on quest `id`: what it writes of the
+    /// quest's record comes home as from one given it to write
+    /// ([`Self::give_to_write`]), and it is sent what a worker given the
+    /// quest only to read is, so nothing of its scratch unasked, its
+    /// handover among it, and no attachment past [`READER_LARGEST`]
+    /// ([`home_from_a_reader`]). A session seated on a room to work a
+    /// quest writes its record and needs no carry's handover, which
+    /// held 133 MB on 5 December. One given the quest to write whole
+    /// stays given so, since a seat is less: only [`Self::give`]
+    /// takes that writing back. Giving it again with [`Self::give`]
+    /// takes the seat's writing back too; sharing it again with
+    /// [`Self::offer_to`] doesn't.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::give`], or when the mark can't be written.
+    pub fn give_a_seat(&self, worker: &str, id: &str) -> io::Result<()> {
+        // Either mark is left as it stands, as a writer's is.
+        let stands = self.given_a_seat(worker, id) || self.given_to_write(worker, id);
+        if may_be_machine(worker) && stands {
+            return Ok(());
+        }
+        self.give(worker, id)?;
+        fs::write(self.given_to(worker).join(id), SEATED)
+    }
+
+    /// Whether worker `worker` was given a seat on quest `id`
+    /// ([`Self::give_a_seat`]): never where `worker` can't be a
+    /// machine's name, so no mark is read outside the gifts' folder.
+    #[must_use]
+    pub fn given_a_seat(&self, worker: &str, id: &str) -> bool {
+        let mark = || fs::read(self.given_to(worker).join(id));
+        may_be_machine(worker) && is_quest(id) && mark().is_ok_and(|mark| mark == SEATED)
     }
 
     /// Gives quest `id` to worker `worker` to read, as [`Self::give`]
@@ -421,16 +473,69 @@ impl Places {
             && self.state.join("begun").join(worker).join(id).exists()
     }
 
-    /// Whether any worker began quest `id` ([`Self::began`]).
+    /// Whether any worker began quest `id` ([`Self::began`]). A mark
+    /// that can't be looked at reads as none here, as it always has:
+    /// [`Self::begun_read`] says so instead.
     #[must_use]
     pub fn begun(&self, id: &str) -> bool {
-        let workers = fs::read_dir(self.state.join("begun"));
-        is_quest(id)
-            && workers
-                .into_iter()
-                .flatten()
-                .flatten()
-                .any(|worker| worker.path().join(id).exists())
+        self.begun_read(id).unwrap_or(false)
+    }
+
+    /// Whether any worker began quest `id`, for a reader that must
+    /// not take a mark it couldn't look at as no mark: one found is
+    /// the answer whatever else failed, and a name that isn't there,
+    /// or that hangs from what is no folder, is no mark.
+    ///
+    /// # Errors
+    ///
+    /// When no mark was found and the workers' marks couldn't be
+    /// listed, or one of them couldn't be looked at: the first such
+    /// fault, saying what couldn't be looked at as it lies under this
+    /// machine's state. That is the marks' folder or one worker's
+    /// where the fault is its own, so it reads the same whichever
+    /// quest was asked of, and a mark's own path only where its
+    /// worker's folder can be looked into.
+    pub fn begun_read(&self, id: &str) -> io::Result<bool> {
+        let at = |path: &Path, error: &io::Error| {
+            let path = path.strip_prefix(&self.state).unwrap_or(path);
+            io::Error::new(error.kind(), format!("{}: {error}", path.display()))
+        };
+        let absent = |error: &io::Error| {
+            matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            )
+        };
+        if !is_quest(id) {
+            return Ok(false);
+        }
+        let begun = self.state.join("begun");
+        let workers = match fs::read_dir(&begun) {
+            Ok(workers) => workers,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(at(&begun, &error)),
+        };
+        let mut unread = None;
+        for worker in workers {
+            let folder = match worker {
+                Ok(worker) => worker.path(),
+                Err(error) => {
+                    unread = unread.or_else(|| Some(at(&begun, &error)));
+                    continue;
+                }
+            };
+            let mark = folder.join(id);
+            match fs::metadata(&mark) {
+                Ok(_) => return Ok(true),
+                Err(error) if absent(&error) => {}
+                Err(error) => {
+                    let looked_into = fs::metadata(folder.join(".")).is_ok();
+                    let unlooked = if looked_into { &mark } else { &folder };
+                    unread = unread.or_else(|| Some(at(unlooked, &error)));
+                }
+            }
+        }
+        unread.map_or(Ok(false), Err)
     }
 
     /// Whether quest `id` is one this machine knows, so none `worker`
@@ -775,14 +880,15 @@ impl Places {
     /// it, to a room where a seat may write one. So does one given its
     /// attachments whole ([`Self::give_attachments`]), which a share
     /// that says nothing of them takes back no more than it does
-    /// writing.
+    /// writing, and one given a seat on it ([`Self::give_a_seat`]).
     ///
     /// # Errors
     ///
     /// As [`Self::offer`], or when the gift can't be marked.
     pub fn offer_to(&self, to: &str, quest: &str, scratch: &[String]) -> io::Result<String> {
         let said = self.offer(quest, scratch)?;
-        let stands = |to: &str| self.given_to_write(to, quest) || self.given_attachments(to, quest);
+        let writes = |to: &str| self.given_to_write(to, quest) || self.given_a_seat(to, quest);
+        let stands = |to: &str| writes(to) || self.given_attachments(to, quest);
         if may_be_machine(to) && stands(to) {
             return Ok(said);
         }
@@ -810,25 +916,35 @@ impl Places {
     /// not here or named twice.
     #[must_use]
     pub fn above(&self, id: &str) -> Vec<String> {
+        self.above_read(id).0
+    }
+
+    /// The quests above `id` as [`Self::above`] gives them, and, where
+    /// the walk ended at a README that is there and couldn't be read
+    /// for the quest it names, that README's quest and why: the
+    /// walk's own read, so a reader that says why says what ended it.
+    #[must_use]
+    pub fn above_read(&self, id: &str) -> (Vec<String>, Option<(String, io::Error)>) {
         let mut above: Vec<String> = Vec::new();
         let mut at = id.to_owned();
         while above.len() < MOST_NESTED {
-            let Some(parent) = fs::read_to_string(self.record(&at).join("README.md"))
-                .ok()
-                .and_then(|readme| parent(&readme))
-                .filter(|parent| {
-                    is_quest(parent)
-                        && parent != id
-                        && !above.contains(parent)
-                        && self.record(parent).is_dir()
-                })
-            else {
+            let readme = match fs::read_to_string(self.record(&at).join("README.md")) {
+                Ok(readme) => readme,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => break,
+                Err(error) => return (above, Some((at, error))),
+            };
+            let Some(parent) = parent(&readme).filter(|parent| {
+                is_quest(parent)
+                    && parent != id
+                    && !above.contains(parent)
+                    && self.record(parent).is_dir()
+            }) else {
                 break;
             };
             above.push(parent.clone());
             at = parent;
         }
-        above
+        (above, None)
     }
 
     /// Whether `id` may be above `quest`, as their READMEs' `parent`s say:
@@ -908,6 +1024,10 @@ const WRITES: &[u8] = b"write\n";
 /// worker to read with its attachments whole
 /// ([`Places::give_attachments`]).
 const ATTACHED: &[u8] = b"attachments\n";
+
+/// What a quest's mark under `given` holds when its worker was given
+/// a seat on it ([`Places::give_a_seat`]).
+const SEATED: &[u8] = b"seat\n";
 
 /// How many files of a worker's may be staged here in pieces before
 /// each no ask awaits now is dropped ([`Exchange::room_for`]): two
@@ -1504,6 +1624,15 @@ pub struct Exchange {
     /// ([`Self::refuses_long`]). A quest stays named once any was, so
     /// its sessions are told once a link.
     long: BTreeMap<String, BTreeSet<String>>,
+    /// The quests among [`Self::full`] and [`Self::long`] whose worker
+    /// this link found able to write them, so waited on for what of
+    /// them is refused still: named as a file is refused, and kept
+    /// ([`Self::keep_waited`]) at each look, as the wait is read and as
+    /// this link stops the quest; left as it was where the ledger can't
+    /// be told to be there or not. One named here and shared no longer
+    /// is a worker let go, said then, once, where something refused
+    /// still stands ([`Self::says_let_go`]).
+    waited: BTreeSet<String>,
     /// The version the other end, a worker, last said of each file whose
     /// copy this end then held alike or settled against its own, by
     /// quest and file: whatever this end says of the file to that worker
@@ -1937,6 +2066,7 @@ impl Exchange {
             stands_over: BTreeMap::new(),
             full: BTreeMap::new(),
             long: BTreeMap::new(),
+            waited: BTreeSet::new(),
             settled: BTreeMap::new(),
             held_journeys: BTreeMap::new(),
             rehashed: BTreeMap::new(),
@@ -2251,10 +2381,21 @@ impl Exchange {
     }
 
     /// Whether quest `id` was given to the other end, a worker, to write
-    /// ([`Places::give_to_write`]), so what it writes of the quest's
+    /// ([`Places::give_to_write`]) or as a seat
+    /// ([`Places::give_a_seat`]), so what it writes of the quest's
     /// record is asked for ([`Self::written_by_worker`]) and taken
     /// ([`Self::take_whole`]).
     fn writes(&self, id: &str) -> bool {
+        let to = &self.other;
+        self.worker && (self.places.given_to_write(to, id) || self.places.given_a_seat(to, id))
+    }
+
+    /// Whether quest `id` was given to the other end, a worker, whole
+    /// ([`Places::give_to_write`]), so nothing of it stays home from
+    /// that worker as from one given it only to read
+    /// ([`Self::stays_home`]): a worker given a seat on it
+    /// ([`Places::give_a_seat`]) writes it and is sent what a reader is.
+    fn sent_whole(&self, id: &str) -> bool {
         self.worker && self.places.given_to_write(&self.other, id)
     }
 
@@ -2271,6 +2412,7 @@ impl Exchange {
             return false;
         }
         let first = !self.long.contains_key(id);
+        self.waited.insert(id.to_owned());
         let kept = self.long.entry(id.to_owned()).or_default();
         if kept.len() < usize::try_from(MOST_FILES).unwrap_or(usize::MAX) {
             kept.insert(key.to_owned());
@@ -3217,8 +3359,13 @@ impl Exchange {
     /// here, for a handover held back to say what holds it: a refused one
     /// waits on this machine's fault and its retry, not on the link. One
     /// pass over the ledgers serves both, so the two agree.
+    ///
+    /// A worker this lets go, its quest shared here no longer, is said
+    /// of first ([`Self::says_let_go`]): a hand-over is judged by this
+    /// with no look before it, and ends the link.
     #[must_use]
-    pub fn waiting_on(&self) -> (usize, Vec<String>) {
+    pub fn waiting_on(&mut self) -> (usize, Vec<String>) {
+        self.says_let_go();
         let files = self.waited_on();
         // Each quest's count, and how many of those came twice off their
         // hash, so a handover held by an old sender says so.
@@ -3676,6 +3823,7 @@ impl Exchange {
         // the turns, so a look that fails loses none of it.
         let mut turns = self.hear_ungiven_holds();
         turns.extend(self.hear_stopped_holds());
+        self.says_let_go();
         // Turns are taken after the look, so a quest it stops sharing has
         // none of its files asked.
         let looked = self.look_quests();
@@ -3692,6 +3840,78 @@ impl Exchange {
                 Ok(self.over_theirs(turns))
             }
         }
+    }
+
+    /// Tells the log of each quest whose worker, the other end, is let
+    /// go holding files refused of it ([`Self::waited_on`]: the one
+    /// refused as the quest filled, and those at paths too long to
+    /// write) because the quest is shared here no longer, as another
+    /// link's look stops it, of which this link hears nothing: the
+    /// worker may then leave holding files no other machine has. Said
+    /// of a quest this link found its worker waited on for
+    /// ([`Self::waited`]), which this keeps of each still shared. So
+    /// one whose writing the stop itself took back, as an ended
+    /// quest's is, is said of; one this found with its writing taken
+    /// back while it was shared, the worker let go then, is not; and
+    /// it is said once, until the wait stands again. A ledger that
+    /// can't be told to be there or not changes nothing and says
+    /// nothing, the wait holding it as there. A quest this link stops
+    /// is said of as it stops ([`Self::stopped`]). Run at each look
+    /// and before the wait is read ([`Self::waiting_on`]). No ledger
+    /// is opened where nothing was refused.
+    fn says_let_go(&mut self) {
+        if !self.worker || (self.full.is_empty() && self.long.is_empty()) {
+            return;
+        }
+        let ledgers = self.places.ledgers();
+        let kept: BTreeSet<String> = self.full.keys().chain(self.long.keys()).cloned().collect();
+        for quest in kept {
+            if ledgers.shares(&quest) {
+                self.keep_waited(&quest);
+            } else if ledgers.look(&quest).is_ok() {
+                self.say_let_go(&quest);
+            }
+        }
+    }
+
+    /// Keeps whether the other end, a worker, may write quest `id`,
+    /// shared here, and so is waited on for what was refused of it
+    /// ([`Self::waited`]): as it stands now, since a stop may take the
+    /// writing back, after which nothing tells whether it was waited
+    /// on until then.
+    fn keep_waited(&mut self, id: &str) {
+        if self.writes(id) {
+            self.waited.insert(id.to_owned());
+        } else {
+            self.waited.remove(id);
+        }
+    }
+
+    /// Tells the log that the other end, a worker, is waited on no
+    /// longer for the files refused of quest `id`, shared here no
+    /// longer, where this link found it waited on for them
+    /// ([`Self::waited`]), which it then is no longer. The count is
+    /// this link's own, one for a quest that filled however many files
+    /// the worker wrote past it, so the line says it as that; where it
+    /// is none, nothing is said.
+    fn say_let_go(&mut self, id: &str) {
+        if !self.waited.remove(id) {
+            return;
+        }
+        let long = self.long.get(id).map_or(0, BTreeSet::len);
+        let files = usize::from(self.full.contains_key(id)) + long;
+        // A worker that removed or renamed every file refused of the
+        // quest, as its sessions are told to, holds nothing refused.
+        if files == 0 {
+            return;
+        }
+        said!(
+            "{id} is shared here no longer, so {}, a worker, is waited on no longer for \
+             the files this machine refused of it, {files} as this link counts them: \
+             what it holds of the quest that this machine didn't take stays on that \
+             worker alone",
+            self.other
+        );
     }
 
     /// Holds quest `id`'s ledger to enter what a look found: each file of
@@ -4069,7 +4289,7 @@ impl Exchange {
             if !files.is_empty() || anew {
                 holds.extend(holds_of(&id, files));
             }
-            let reads = self.worker && !self.writes(&id);
+            let reads = self.worker && !self.sent_whole(&id);
             shares.insert(id, told_of(&ledger, (carried.readme_alone, reads), ended));
         }
         self.name_given(&mut shares);
@@ -4166,7 +4386,8 @@ impl Exchange {
         // attachments once it is given those whole.
         // They are let go only once the look that says them stands
         // ([`Self::look_quests`]), so a look that fails says them again.
-        let reads = self.worker && !self.writes(id);
+        // A worker given a seat is left what a reader is.
+        let reads = self.worker && !self.sent_whole(id);
         let attached = reads && self.places.given_attachments(&self.other, id);
         let given = self.home.get_mut(id).map(|home| {
             if reads {
@@ -4277,7 +4498,7 @@ impl Exchange {
     /// ([`Self::stays_home`]).
     fn unsent(&self, id: &str, quest: &Quest, ledger: &Ledger, key: &str) -> bool {
         self.withheld_for_size(id, quest, ledger, key)
-            || self.worker && !self.writes(id) && self.stays_home(id, quest, ledger, key)
+            || self.worker && !self.sent_whole(id) && self.stays_home(id, quest, ledger, key)
     }
 
     /// Keeps file `key` of quest `id`, asked for and sent nothing, with
@@ -4295,17 +4516,22 @@ impl Exchange {
     fn asked_at_home(&mut self, id: &str, quest: &Quest, ledger: &Ledger, key: &str) {
         let stands = |entry: &Entry| entry.hash.is_some();
         if self.worker
-            && !self.writes(id)
+            && !self.sent_whole(id)
             && ledger.files.get(key).is_some_and(stands)
             && self.stays_home(id, quest, ledger, key)
         {
+            let (how, whole) = if self.writes(id) {
+                ("a seat on the quest", "to write whole")
+            } else {
+                ("the quest only to read", "to write")
+            };
             let kept = self.home.entry(id.to_owned()).or_default();
             kept.keys.insert(key.to_owned());
             if !std::mem::replace(&mut kept.asked, true) {
                 said!(
-                    "{} of {}, asked for by {}, a worker given the quest only to read, \
+                    "{} of {}, asked for by {}, a worker given {how}, \
                      is not sent it, nor is any other it asks for that stays home from \
-                     a reader, of which no more is said: given the quest to write, it \
+                     a reader, of which no more is said: given the quest {whole}, it \
                      is said each",
                     crate::declared::controls_escaped(key),
                     crate::declared::controls_escaped(id),
@@ -4345,6 +4571,11 @@ impl Exchange {
         if home.is_empty() {
             return said;
         }
+        let (how, whole) = if self.writes(id) {
+            ("a seat on it", "to write whole")
+        } else {
+            ("it only to read", "to write")
+        };
         let kept = self.home.entry(id.to_owned()).or_default();
         kept.keys.extend(home.keys().cloned());
         if kept.logged.replace(attached) != Some(attached) {
@@ -4362,8 +4593,8 @@ impl Exchange {
             };
             said!(
                 "{} of the files of {}, {} bytes in all, stay home from {}, a worker given \
-                 it only to read, as does each that joins them, unsaid: {kinds}; given it \
-                 to write, it is said them as any worker is",
+                 {how}, as does each that joins them, unsaid: {kinds}; given it \
+                 {whole}, it is said them as any worker is",
                 home.len(),
                 crate::declared::controls_escaped(id),
                 home.keys().filter_map(length).sum::<u64>(),
@@ -4620,13 +4851,19 @@ impl Exchange {
         self.told_untrue.retain(|(quest, _)| quest != id);
         self.beside_as.retain(|(quest, _), _| quest != id);
         self.stands_over.retain(|(quest, _), _| quest != id);
-        self.full.remove(id);
-        self.long.remove(id);
         self.settled.remove(id);
         self.held_journeys.remove(id);
         self.watch.forget(id);
         self.above_again = true;
         said!("{id} {why}, so it is shared no longer");
+        // After the stop's own line, and before what was refused of
+        // the quest is forgotten, which the line counts. Judged as the
+        // quest stops, not as the last look found it: an ended
+        // quest's writing is taken back only after this.
+        self.keep_waited(id);
+        self.say_let_go(id);
+        self.full.remove(id);
+        self.long.remove(id);
     }
 
     /// What a worker says of a gate's files, answered here, or `None`
@@ -6772,6 +7009,7 @@ impl Exchange {
         self.wanted.retain(|(quest, _), _| quest != id);
         self.unanswered.retain(|(quest, _)| quest != id);
         self.full.insert(id.to_owned(), key.to_owned());
+        self.waited.insert(id.to_owned());
         let other = self.other.clone();
         said!(
             "{other}, a worker, would have written more than {WORKER_IN_ALL} bytes of \
@@ -13123,6 +13361,79 @@ mod tests {
         assert!(said.is_empty(), "and said them at no look after: {said:?}");
     }
 
+    // On 5 December a held start seated QEST-20261115-FZ9MFJ on a room
+    // given it only to read, so nothing its seat wrote of the record
+    // came home; the one gift that takes a worker's writing home was
+    // the carry's, which sends the handover with it, 133 MB of one
+    // that day up the home line. A seat's gift takes home what the
+    // worker writes of the record and sends it what a reader is sent:
+    // neither the handover nor an attachment past 256 KiB. A share
+    // that says nothing of writing leaves it, and given the quest to
+    // write whole, the worker is sent the rest.
+    #[test]
+    fn a_share_that_seats_gives_writing_and_sends_no_handover() {
+        let (skiff, _) = read_by_tern(&[("note.md", 6)]);
+        let large = gallery(&skiff, 1, false);
+        let mark = skiff.places.given_to("tern").join(QUEST);
+        fs::write(&mark, "seat\n").expect("marked");
+        let tern = Machine::new("tern");
+        let mut near = skiff.exchange(&tern).for_worker();
+        let mut far = tern.exchange(&skiff);
+        let note = handed("note.md");
+
+        let before = crate::lines::said().len();
+        talk(&mut near, &mut far);
+        assert_eq!(readme(&tern, QUEST).as_deref(), Some("# Given\n"));
+        let handover = tern.places.scratch.join(QUEST).join(HANDOVER);
+        assert!(
+            !handover.join("skiff/note.md").exists()
+                && !tern.places.record(QUEST).join("attachments").exists(),
+            "a seat is sent neither the handover nor a large attachment"
+        );
+        assert!(
+            sent(&mut near, &large).is_empty() && sent(&mut near, &note).is_empty(),
+            "nor is either sent when asked"
+        );
+        let told = stay_home_said(before);
+        assert!(
+            matches!(told.as_slice(), [line] if line.contains("a worker given a seat on it")),
+            "the log says once what stays home from a seat, as a seat: {told:?}"
+        );
+
+        tern.write("README.md", "# Given, then written on tern\n");
+        talk(&mut near, &mut far);
+        assert_eq!(
+            readme(&skiff, QUEST).as_deref(),
+            Some("# Given, then written on tern\n"),
+            "what the seat wrote of the record comes home"
+        );
+
+        skiff
+            .places
+            .offer_to("tern", QUEST, &[])
+            .expect("shared again");
+        assert_eq!(
+            fs::read(&mark).expect("a mark"),
+            b"seat\n",
+            "a share that says nothing of writing leaves the seat"
+        );
+
+        skiff
+            .places
+            .give_to_write("tern", QUEST)
+            .expect("given to write whole");
+        assert_eq!(
+            fs::read(&mark).expect("a mark"),
+            b"write\n",
+            "given to write as a carry gives it, the seat is given the quest whole"
+        );
+        let said = holds_said(&mut near);
+        assert!(
+            said.contains(&large) && said.contains(&note),
+            "and is said what stayed home: {said:?}"
+        );
+    }
+
     // On 5 December each of five rooms that only read
     // QEST-20261120-M6HZ8T was sent its two named scratch folders whole,
     // 52 MB over the home line (K205V7's finding 93b5a03a): only the
@@ -18877,7 +19188,7 @@ mod tests {
             let found = far.findings();
             assert_eq!(found.len(), told, "told of once, by the second: {found:?}");
         }
-        let twice = |far: &Exchange| {
+        let twice = |far: &mut Exchange| {
             far.waiting_on()
                 .1
                 .iter()
@@ -21031,6 +21342,245 @@ mod tests {
             unsure, waited,
             "a ledger that can't be told is not read as a quest shared no longer"
         );
+    }
+
+    /// The lines said since `before` of [`QUEST`]'s worker waited on no
+    /// longer.
+    fn let_go(before: usize) -> Vec<String> {
+        let said = crate::lines::said();
+        let let_go = said[before..]
+            .iter()
+            .filter(|line| line.contains(QUEST) && line.contains("waited on no longer"));
+        let_go.cloned().collect()
+    }
+
+    /// Has tern fill [`QUEST`] with all a worker may write and send one
+    /// file past that, which `near` refuses and waits on.
+    fn tern_fills(skiff: &Machine, near: &mut Exchange) {
+        let most = 1_u64 << 30;
+        let wrote = serde_json::json!({"attachments/big.bin": most});
+        tern_wrote(skiff, most, &wrote);
+        tern_sends(near, "past.txt", "p");
+    }
+
+    /// Has tern say `count` files of [`QUEST`] at paths longer than a
+    /// worker may write, which `near` refuses and waits on.
+    fn tern_names_long(near: &mut Exchange, count: usize) {
+        let long = |at: usize| format!("record/attachments/{}{at}.txt", "x".repeat(250));
+        let named: BTreeMap<String, State> =
+            (0..count).map(|at| (long(at), terns("x", 1))).collect();
+        near.written_by_worker(QUEST, &named);
+    }
+
+    // Stated as that change's limit, and the one its reader asked for
+    // first: a worker let go of a full quest because it is shared here
+    // no longer left with what was refused of it and no line in the
+    // log, so nothing said those files stayed on it alone. Council
+    // 000116: the count is this link's own, so two long names hold it
+    // to each; and writing given again to a quest shared no longer
+    // lets nothing go.
+    #[test]
+    fn a_worker_let_go_of_a_full_quest_shared_no_longer_is_said_once() {
+        let (skiff, _tern, mut near, _far) = lent("tern", "# A Quest\n", &journey_of(&[]));
+        tern_fills(&skiff, &mut near);
+        tern_names_long(&mut near, 2);
+        assert_eq!(near.waiting_on().0, 3, "waited on for what was refused");
+
+        let before = crate::lines::said().len();
+        near.look().expect("skiff looks");
+        assert_eq!(let_go(before), [""; 0], "shared still, nothing is said");
+
+        // As another link's look stops it.
+        let ledgers = skiff.places.ledgers();
+        ledgers.end(QUEST).expect("stopped by another link");
+        for _ in 0..2 {
+            near.look().expect("skiff looks");
+        }
+
+        let said = let_go(before);
+        assert_eq!(said.len(), 1, "said once, however many looks: {said:?}");
+        let whose = said[0].contains("tern") && said[0].contains("3 as this link counts them");
+        assert!(
+            whose,
+            "with the worker and how many it was held for: {said:?}"
+        );
+
+        // Shared here again, the worker is waited on again, so its
+        // being let go a second time is said a second time.
+        share(&skiff, QUEST);
+        near.look().expect("skiff looks");
+        assert_eq!(near.waiting_on().0, 3, "waited on again");
+        assert_eq!(let_go(before).len(), 1, "with nothing more said");
+        ledgers.end(QUEST).expect("stopped again");
+        near.look().expect("skiff looks");
+        assert_eq!(let_go(before).len(), 2, "let go again, said again");
+
+        // A worker whose writing was taken back while the quest was
+        // shared was let go then, so the quest's stop lets nothing go.
+        share(&skiff, QUEST);
+        near.look().expect("skiff looks");
+        skiff.places.give("tern", QUEST).expect("taken back");
+        near.look().expect("skiff looks");
+        assert_eq!(near.waiting_on().0, 0, "waited on no longer");
+        ledgers.end(QUEST).expect("stopped a third time");
+        near.look().expect("skiff looks");
+        assert_eq!(let_go(before).len(), 2, "with nothing said of it");
+
+        // Nor does its writing given again while it is shared no longer.
+        let given = skiff.places.give_to_write("tern", QUEST);
+        given.expect("given again");
+        near.look().expect("skiff looks");
+        assert_eq!(let_go(before).len(), 2, "nothing was let go");
+    }
+
+    // The same of a quest this link's own look stops, which forgets
+    // what it refused of it: its line said the quest shared no longer
+    // and nothing of the files its worker was left holding. Council
+    // 000116: the line came before the stop's own; and nothing held
+    // that a ledger which can't be told to be there or not lets
+    // nothing go, as the wait holds it as there.
+    #[test]
+    fn a_worker_let_go_of_a_quest_this_link_stops_is_said_as_it_stops() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (skiff, _tern, mut near, _far) = lent("tern", "# A Quest\n", &journey_of(&[]));
+        tern_names_long(&mut near, 1);
+        assert_eq!(near.waiting_on().0, 1, "waited on for what was refused");
+        let before = crate::lines::said().len();
+
+        let ledgers = skiff.places.ledgers();
+        let stopped = near.stop(&ledgers, QUEST, "its share stops");
+        stopped.expect("stopped");
+        near.look().expect("skiff looks");
+
+        let said = let_go(before);
+        assert_eq!(said.len(), 1, "said once, as it stops: {said:?}");
+        let whose = said[0].contains("tern") && said[0].contains("1 as this link counts them");
+        assert!(
+            whose,
+            "with the worker and how many it was held for: {said:?}"
+        );
+        let lines = crate::lines::said();
+        let at = |text: &str| lines.iter().rposition(|line| line.contains(text));
+        let (stop, told) = (at("its share stops"), at("waited on no longer"));
+        assert!(stop.is_some() && stop < told, "after the stop's own line");
+
+        // Shared and refused again, its ledger then in a folder locked
+        // so that nothing in it can be told to be there or not.
+        share(&skiff, QUEST);
+        tern_names_long(&mut near, 1);
+        assert_eq!(near.waiting_on().0, 1, "waited on again");
+        let shared = skiff.places.state.join("shared");
+        let lock = |mode: u32| {
+            fs::set_permissions(&shared, fs::Permissions::from_mode(mode)).expect("set");
+        };
+        lock(0o000);
+        if fs::read_dir(&shared).is_ok() {
+            lock(0o755);
+            eprintln!("skipped: a folder locked 0o000 is read here, as it is by root");
+            return;
+        }
+        drop(near.look());
+        lock(0o755);
+        assert_eq!(
+            let_go(before).len(),
+            1,
+            "one that can't be told lets nothing go"
+        );
+        ledgers.end(QUEST).expect("stopped by another link");
+        near.look().expect("skiff looks");
+        assert_eq!(let_go(before).len(), 2, "and one gone for sure does");
+    }
+
+    // Council 000116: a look that stops an ended quest takes it back
+    // from every worker in the same act, so where another link's look
+    // stopped it this link found its worker writing it no longer and
+    // said nothing: the commonest stop, said or not by which link
+    // looked first.
+    #[test]
+    fn a_worker_let_go_as_an_ended_quest_is_taken_back_from_it_is_said() {
+        let readme = shared_readme("active");
+        let (skiff, _tern, mut near, _far) = lent("tern", &readme, &journey_of(&[]));
+        tern_fills(&skiff, &mut near);
+        // A second file past a full quest is counted with the first.
+        // The wait isn't read before the stop, so what is said of it
+        // is by what was found as the files were refused.
+        tern_sends(&mut near, "more.txt", "m");
+        let before = crate::lines::said().len();
+
+        // It ends here, and another machine's link stops it as its look
+        // does one ended at both ends, taking it back from tern.
+        skiff.write("README.md", &shared_readme("concluded"));
+        let kestrel = Machine::new("kestrel");
+        let mut peer = skiff.exchange(&kestrel);
+        let done = peer.stops_ended(&skiff.places.ledgers(), QUEST);
+        assert!(done.expect("stopped"), "the other link is done with it");
+        let places = &skiff.places;
+        let stopped = !places.ledgers().shares(QUEST) && !places.given_to_write("tern", QUEST);
+        assert!(
+            stopped,
+            "stopped by the other link, and taken back from tern"
+        );
+
+        for _ in 0..2 {
+            near.look().expect("skiff looks");
+        }
+        let said = let_go(before);
+        assert_eq!(said.len(), 1, "said once, at this link's look: {said:?}");
+        let whose = said[0].contains("tern") && said[0].contains("1 as this link counts them");
+        assert!(
+            whose,
+            "with the worker and how many it was held for: {said:?}"
+        );
+    }
+
+    // Council 000118: a worker's hand-over is judged by the wait with
+    // no look before it, and ends the link, so a quest another link
+    // stopped since this link's last look let its worker leave with
+    // nothing said. And two the line was said of falsely: a worker
+    // that had removed every file refused of the quest, told that 0
+    // stay on it; and one whose writing was taken back since the last
+    // look, let go then, told as the quest stopped.
+    #[test]
+    fn a_worker_let_go_is_said_as_its_hand_over_is_judged() {
+        let (skiff, _tern, mut near, _far) = lent("tern", "# A Quest\n", &journey_of(&[]));
+        tern_names_long(&mut near, 1);
+        let before = crate::lines::said().len();
+
+        // As another link's look stops it, with no look of this link's
+        // before the wait is read.
+        let ledgers = skiff.places.ledgers();
+        ledgers.end(QUEST).expect("stopped by another link");
+        let waits = near.waiting_on().0;
+
+        let said = let_go(before);
+        assert_eq!(said.len(), 1, "said as the wait is read: {said:?}");
+        let one = said[0].contains("1 as this link counts them");
+        assert!(one && waits == 0, "of the one, held no longer: {said:?}");
+
+        // Shared again, the worker says it holds that file no longer,
+        // so this link's stop lets it go holding nothing refused.
+        share(&skiff, QUEST);
+        assert_eq!(near.waiting_on().0, 1, "waited on again");
+        let long = format!("record/attachments/{}0.txt", "x".repeat(250));
+        let gone = State {
+            hash: None,
+            ..terns("x", 2)
+        };
+        near.written_by_worker(QUEST, &BTreeMap::from([(long, gone)]));
+        let stopped = near.stop(&ledgers, QUEST, "its share stops");
+        stopped.expect("stopped");
+        assert_eq!(let_go(before).len(), 1, "nothing is said of no file");
+
+        // Shared and refused again, its writing is taken back with no
+        // look since: the worker was let go then, not by the stop.
+        share(&skiff, QUEST);
+        tern_names_long(&mut near, 1);
+        assert_eq!(near.waiting_on().0, 1, "waited on again");
+        skiff.places.give("tern", QUEST).expect("taken back");
+        let stopped = near.stop(&ledgers, QUEST, "its share stops");
+        stopped.expect("stopped");
+        assert_eq!(let_go(before).len(), 1, "the stop lets nothing go");
     }
 
     // The same council: a Mac takes 1,024 bytes of a whole path, the
