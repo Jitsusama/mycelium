@@ -1861,7 +1861,8 @@ nothing of its size. The node's log says how many of a quest's files
 stay home and their bytes in all at the first look that leaves one
 home, and nothing of those that join them later, until the link
 ends, says the quest to that worker no longer, or has said them to
-it, given the quest to write. Given the quest to write, as a carry
+it, given the quest to write, or given its attachments where those
+were all that stayed. Given the quest to write, as a carry
 and a lane's start give a seat its own quest, the worker is said
 each of them at the next look that stands, as any worker given it
 to write is, so one of over 16 MiB that no carry names is withheld
@@ -1874,9 +1875,20 @@ longer, so an attachment that grows past the bound once it has
 crossed is a stale copy there, unsaid and sent for no ask as the
 rest are, and it is taken away only by a deletion here, which is
 said to a reader as any other, sending nothing. An attachment that
-shrinks to the bound is sent again. Of a quest given to write, the
-files of its record the worker holds other than this machine's copy
-are asked for whole, eight at a time and the
+shrinks to the bound is sent again. A reader whose mark in `given`
+holds the one line `attachments`, ended as a line is, is given the
+quest's attachments whole: each past the bound that stayed home is
+said it at the next look that stands and sent when asked, as one
+that changes is from then, and the scratch stays home all the same,
+which is then all the log's line counts and names. No command
+writes that mark yet, and a share to that machine leaves it as it
+leaves writing, one with `--read` too, which takes back only
+writing: until a command gives the attachments, they are taken back
+with the quest by `unshare --from`, or by the mark written empty,
+after which they stay home as before. A build from before the mark
+reads it as a reader's, and writes it empty at its next share to
+that machine. Of a quest given to write, the files of its record the worker holds other than
+this machine's copy are asked for whole, eight at a time and the
 rest each in its turn as one comes, and nothing it sends unasked or
 past 16 MiB is staged. No more than 10,000 of a quest's files wait
 their turn, and one past that is asked once the worker says it again.
@@ -2619,7 +2631,9 @@ the quest was offered:
   and names none of them as `withheld`: the scratch holds the carries
   of the seats that write the quest and what they work in, and what a
   reader reads of its attachments, a brief, a rows file or a map, is
-  smaller.
+  smaller. One marked `attachments` in `given` is counted its
+  attachments whole, as the link sends them, and still nothing of its
+  scratch.
   Every other file is counted for it as for any worker. The link
   sends such a worker neither kind, but a gate's or a lend's result,
   one it named and one it holds already, and the wait leaves those
