@@ -13,8 +13,9 @@
 //! A stub says only who the session is, built field by field, so nothing
 //! added to a presence later crosses unasked: its id, the addresses this
 //! node judged and kept that no other session standing goes by, the machine
-//! it lives on as `relayedFrom`, its state, when it was last heard, its
-//! title shown as a log line shows it, and its fence where it is one of
+//! it lives on as `relayedFrom`, its state, when it was last heard where
+//! that reads as a time, its title shown as a log line shows it, and its
+//! fence where it is one of
 //! [`FENCES`]. It is in no group, which it says as a list of none, since
 //! the mesh reads a presence only where it lists its groups, and one that
 //! lists none at all reads as nobody: a send to its address is then
@@ -186,8 +187,8 @@ fn stub_of(presence: &Presence, machine: &str, held: &HashMap<String, usize>) ->
     if let Some(state) = body.get("state").and_then(Value::as_str) {
         stub.insert("state".to_owned(), json!(shown(state)));
     }
-    if let Some(at) = body.get("at").filter(|at| at.is_number()) {
-        stub.insert("at".to_owned(), at.clone());
+    if let Some(at) = heard_at(body) {
+        stub.insert("at".to_owned(), at);
     }
     if let Some(title) = body.get("title").and_then(Value::as_str) {
         stub.insert("title".to_owned(), json!(shown(title)));
@@ -200,6 +201,21 @@ fn stub_of(presence: &Presence, machine: &str, held: &HashMap<String, usize>) ->
         stub.insert("fence".to_owned(), json!(fence));
     }
     Value::Object(stub)
+}
+
+/// When `body` says its session was last heard, as a stub carries it: a
+/// number as it is, or a time written as RFC 3339, as every harness
+/// writes it, said again as the moment it reads as, so no text a session
+/// chose crosses in its place. Anything else is left out.
+fn heard_at(body: &Value) -> Option<Value> {
+    match body.get("at")? {
+        at @ Value::Number(_) => Some(at.clone()),
+        Value::String(at) => {
+            let at: jiff::Timestamp = at.parse().ok()?;
+            Some(json!(at.to_string()))
+        }
+        _ => None,
+    }
 }
 
 /// `text` as a log line shows it, its controls escaped, cut to

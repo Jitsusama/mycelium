@@ -967,9 +967,11 @@ Three seams shape a link:
   which link each other themselves. A stub is built field by field:
   `session`, the `addresses` no other session living, parked or woken
   goes by, which may be none, `relayedFrom` naming the machine it lives
-  on, and `state`, `at` and `title` shown as a log line shows them, cut
-  to 120 characters, with `fence` where it is `none`, `fence` or
-  `strict`, so a room can read what ground a laptop's lane runs on. It
+  on, and `state` and `title` shown as a log line shows them, cut
+  to 120 characters, with `at` where it is a number or reads as a time
+  in RFC 3339, said again as that moment in UTC, and with `fence` where
+  it is `none`, `fence` or `strict`, so a room can read what ground a
+  laptop's lane runs on. It
   is in no group, and says so as `groups`, a list of none: the mesh
   reads a presence only where it lists its `addresses` and its
   `groups`, so a stub that listed none at all read as nobody where it
