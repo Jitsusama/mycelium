@@ -1053,6 +1053,11 @@ struct Node {
     /// `{host}` for the builder's host, such as `/run/{host}/health.json`.
     #[arg(long)]
     lent_health: Option<String>,
+    /// The queue's record another account than the node's keeps, as a
+    /// room's worker does, read for what this machine's queue would
+    /// start now; without it the node reads its own account's.
+    #[arg(skip)]
+    queue_record: Option<PathBuf>,
     /// The socket this machine's own health daemon answers on in the
     /// daemon interface, whose words its machine record carries as
     /// `health`; PROTOCOL.md says what is asked.
@@ -1221,6 +1226,11 @@ fn lent_builders(said: &str) -> Result<builders::File, String> {
 }
 
 impl Node {
+    /// The queue's record it is told of, if any.
+    fn queue_record(&self) -> Option<PathBuf> {
+        self.queue_record.clone()
+    }
+
     /// The machines to keep linked with: those it dials, and those its
     /// `--vias-file` and `--ssh-file` name as they are read again.
     fn discovery(&self) -> Filed {
@@ -3367,6 +3377,7 @@ fn run_node(node: Node, realm: String, named: Option<&Path>) -> io::Result<()> {
         starter: Some(starter_here()?),
         fences_held: mycelium::facts::FENCES_HELD,
         counts_busy: true,
+        queue_record: None,
         awake: Awake::here(),
         updater: place::updater(),
         serves,
@@ -6560,6 +6571,44 @@ mod tests {
         assert!(
             holder("/nix/store/kit").is_ok(),
             "the holder takes a whole path"
+        );
+    }
+
+    #[test]
+    fn a_node_is_told_of_the_queue_s_record_another_account_keeps() {
+        let told = |words: &[&str]| match Command::try_parse_from(
+            [["mycelium", "node"].as_slice(), words].concat(),
+        )
+        .map(|asked| asked.action)
+        {
+            Ok(Some(Action::Node(node))) => Ok(node.queue_record()),
+            Ok(_) => panic!("{words:?} is no node"),
+            Err(error) => Err(error.kind()),
+        };
+        assert_eq!(
+            told(&["--queue-record", "/run/queue/queue.json"]),
+            Ok(Some(std::path::PathBuf::from("/run/queue/queue.json"))),
+            "a node is told of the record by its file"
+        );
+        assert_eq!(
+            told(&["--queue-record", ""]),
+            Ok(None),
+            "a unit naming no file, as a variable left empty does, tells it of none"
+        );
+        assert_eq!(told(&[]), Ok(None), "and untold, it is told of none");
+        let mut command = Command::command();
+        command.build();
+        let twin = command
+            .find_subcommand("node")
+            .and_then(|node| {
+                node.get_arguments()
+                    .find(|arg| arg.get_id() == "queue_record")
+            })
+            .and_then(|arg| arg.get_env().map(std::ffi::OsStr::to_os_string));
+        assert_eq!(
+            twin,
+            Some("MYCELIUM_QUEUE_RECORD".into()),
+            "a unit names the file in its environment"
         );
     }
 

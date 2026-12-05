@@ -1766,6 +1766,11 @@ pub struct Given {
     /// whatever else runs there, so a node standing in for another
     /// machine, as a test's does on its builder, leaves it unsaid.
     pub counts_busy: bool,
+    /// The queue's record another account than its own keeps, as a
+    /// room's worker does, read for what its machine's queue would start
+    /// now ([`facts::Sources::told_queue`]); none where its own account
+    /// keeps the queue.
+    pub queue_record: Option<PathBuf>,
     /// How it keeps the refusals of links whose way in turned it away.
     pub refusals: Refusals,
     /// This machine's sessions' steer inboxes.
@@ -5786,6 +5791,7 @@ impl<S: Store> Shared<S> {
             starter,
             fences_held,
             counts_busy,
+            queue_record: _,
             refusals,
             steers,
             waiting,
@@ -16242,6 +16248,7 @@ mod tests {
             fences_held: false,
             // So is how busy its processors are.
             counts_busy: false,
+            queue_record: None,
             refusals: Refusals::default(),
             steers,
             waiting: "/nowhere/waiting".into(),
@@ -16672,6 +16679,7 @@ mod tests {
             starter,
             fences_held: false,
             counts_busy: false,
+            queue_record: None,
             refusals: Refusals::default(),
             steers,
             waiting: "/nowhere/waiting".into(),
@@ -35675,6 +35683,45 @@ exec sleep 30 >/dev/null 2>&1
             to_dial,
         );
         assert!(tern.sources().busy, "the running node counts its load");
+    }
+
+    // On 5 December every room said it took no build while its queue
+    // would start 84: its worker keeps the queue where its node can't
+    // read, and nothing told the node where else to look.
+    #[test]
+    fn a_node_told_of_a_queue_s_record_measures_by_it() {
+        let measured_by = |queue_record: Option<PathBuf>| {
+            let given = Given {
+                queue_record,
+                ..bare("/nowhere/steer".into(), None)
+            };
+            let (to_dial, _) = mpsc::unbounded_channel();
+            let (tern, _) = Shared::of(
+                Memory::default(),
+                (
+                    Realm {
+                        name: "work".to_owned(),
+                        machine: "tern".to_owned(),
+                    }
+                    .hello(),
+                    "/nowhere/node".into(),
+                ),
+                given,
+                to_dial,
+            );
+            tern.sources().told_queue
+        };
+        let told = PathBuf::from("/nowhere/queue.json");
+        assert_eq!(
+            measured_by(Some(told.clone())),
+            Some(told),
+            "the record it is told of is the one its facts read"
+        );
+        assert_eq!(
+            measured_by(None),
+            None,
+            "and told of none, it reads its own account's, as before"
+        );
     }
 
     #[tokio::test]
