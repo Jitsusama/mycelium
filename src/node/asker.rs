@@ -1488,10 +1488,14 @@ fn named_in(status: &[u8]) -> Option<(String, i32)> {
 /// with a few bytes; `read` is lent so each thread's file needn't make
 /// one afresh.
 fn told_children(path: &Path, read: &mut [u8]) -> std::io::Result<String> {
-    let mut file = fs::File::open(path)?;
+    read_whole(fs::File::open(path)?, read)
+}
+
+/// All `from` holds, as text, read in reads of `read`'s length.
+fn read_whole(mut from: impl std::io::Read, read: &mut [u8]) -> std::io::Result<String> {
     let mut told = Vec::new();
     loop {
-        let got = std::io::Read::read(&mut file, read)?;
+        let got = from.read(read)?;
         if got == 0 {
             break;
         }
@@ -4859,13 +4863,13 @@ mod tests {
             fenced_pi("HOME=/home/jsama\0", &[(70, "bash", 58), (71, "bwrap", 70)]);
         tells_children(procs.path());
         let asked = Tree::of(procs.path());
-        let mut left = 2;
+        let mut left = 3;
         assert_eq!(
             asked.children_of(58, &mut left, &mut None),
             vec![(70, "bash".to_owned())],
-            "one thread's file and one status"
+            "one thread's file, read twice, and one status"
         );
-        assert_eq!(left, 0, "both taken");
+        assert_eq!(left, 0, "each taken");
         assert!(
             asked.children_of(70, &mut left, &mut None).is_empty(),
             "a bound spent below one parent is spent below the next"
@@ -5002,9 +5006,9 @@ mod tests {
         assert_eq!(asked.get(), 3, "listed until two listings running agree");
         assert_eq!(
             left,
-            LOOKED_THROUGH - 4,
-            "each thread read once however many listings named it, the one gone too, and \
-             the child"
+            LOOKED_THROUGH - 7,
+            "each reading reads the threads its listing named, the one gone too, and the \
+             child is read once"
         );
         // The look for a fence, through a listing that leaves the
         // thread out so.
@@ -5021,6 +5025,187 @@ mod tests {
             asked.get(),
             5,
             "through that listing: three of the pi's threads and two of the shell's"
+        );
+    }
+
+    /// What a look tells of the children of process `pid` in `procs`,
+    /// what it couldn't tell, how often it listed the process's
+    /// threads and how many reads it made, where `then` plays what
+    /// happens once those threads are listed for the nth time, counted
+    /// from one, before what they started is read.
+    fn looks_as(
+        procs: &Path,
+        pid: i32,
+        then: &dyn Fn(usize),
+    ) -> (Vec<(i32, String)>, Option<String>, usize, usize) {
+        let asked = Cell::new(0_usize);
+        let (mut left, mut untold) = (LOOKED_THROUGH, None);
+        let children = Tree::of(procs).children_with(
+            pid,
+            &mut left,
+            &mut untold,
+            |threads: &Path, most: usize| {
+                let listed = threads_of(threads, most);
+                if threads.ends_with(format!("{pid}/task")) {
+                    asked.set(asked.get() + 1);
+                    then(asked.get());
+                }
+                listed
+            },
+        );
+        (children, untold, asked.get(), LOOKED_THROUGH - left)
+    }
+
+    // Council 20261205T175843354-000001 (F17): a thread that ends hands
+    // what it started to another thread of its process, as a run on
+    // this kernel showed, perhaps one a look read before. 2,714 looks
+    // at a process whose threads each started a child and ended missed
+    // a child seen before 296 times.
+    #[test]
+    fn a_look_reads_a_process_until_two_readings_running_agree() {
+        let shell = vec![(70, "bash".to_owned())];
+        // Thread 59 ends once the threads were read: at the second
+        // reading it answers with none, still listed, and what it
+        // started isn't yet told under 58; at the third it is.
+        let handing_on = a_pi_of_two_threads();
+        let task = handing_on.path().join("58/task");
+        let hands_on = |nth: usize| match nth {
+            2 => fs::write(task.join("59/children"), "").expect("none told as it ends"),
+            3 => fs::write(task.join("58/children"), "70 ").expect("told under another"),
+            _ => {}
+        };
+        assert_eq!(
+            looks_as(handing_on.path(), 58, &hands_on),
+            (shell.clone(), None, 4, 9),
+            "a reading that tells otherwise than the one before has the process read again, \
+             and what any reading told is told"
+        );
+        // The look for a fence finds the bubblewrap below the shell so.
+        let handing_on = a_pi_of_two_threads();
+        let task = handing_on.path().join("58/task");
+        let asked = Cell::new(0_usize);
+        let mut listing = |threads: &Path, most: usize| {
+            let listed = threads_of(threads, most);
+            if threads.ends_with("58/task") {
+                asked.set(asked.get() + 1);
+                if asked.get() == 2 {
+                    fs::write(task.join("59/children"), "").expect("none told as it ends");
+                }
+            }
+            listed
+        };
+        assert_eq!(
+            Tree::of(handing_on.path()).fences_with(58, |tree, parent, left, untold| {
+                tree.children_with(parent, left, untold, &mut listing)
+            }),
+            Ok(true),
+            "the fence below what a thread started before it ended is seen"
+        );
+        // Thread 59 has gone by the second reading, and what it started
+        // is told under 58 from the third.
+        let gone = a_pi_of_two_threads();
+        let task = gone.path().join("58/task");
+        let goes = |nth: usize| match nth {
+            2 => fs::remove_dir_all(task.join("59")).expect("it ends"),
+            3 => fs::write(task.join("58/children"), "70 ").expect("told under another"),
+            _ => {}
+        };
+        assert_eq!(
+            looks_as(gone.path(), 58, &goes),
+            (shell, None, 4, 7),
+            "a thread gone at its read has the process read again"
+        );
+        // A shell that ends whole as it is read, as each command's
+        // does, is read to its end and leaves no doubt.
+        let ended = a_pi_of_two_threads();
+        let shells = ended.path().join("70");
+        let ends = |nth: usize| {
+            if nth == 1 {
+                fs::remove_dir_all(&shells).expect("it ends");
+            }
+        };
+        assert_eq!(
+            looks_as(ended.path(), 70, &ends),
+            (Vec::new(), None, 3, 1),
+            "a process gone since it was listed has nothing below it, and no doubt"
+        );
+    }
+
+    #[test]
+    fn a_process_whose_threads_stand_is_read_twice_and_no_more() {
+        let quiet = a_pi_of_two_threads();
+        assert_eq!(
+            looks_as(quiet.path(), 58, &|_| ()),
+            (vec![(70, "bash".to_owned())], None, 2, 5),
+            "two readings that agree, each of both threads, and the child's status"
+        );
+    }
+
+    #[test]
+    fn a_process_no_two_readings_of_agree_on_leaves_a_look_untold() {
+        // What thread 58 says it started comes and goes at each reading.
+        let churning = a_pi_of_two_threads();
+        let task = churning.path().join("58/task");
+        fs::write(task.join("59/children"), "").expect("its second thread started none");
+        let churns = |nth: usize| {
+            let told = if nth.is_multiple_of(2) { "" } else { "70 " };
+            fs::write(task.join("58/children"), told).expect("told, or not");
+        };
+        let (children, untold, asked, read) = looks_as(churning.path(), 58, &churns);
+        assert_eq!(
+            untold.as_deref(),
+            Some("no two readings running of what process 58's threads started agreed"),
+            "readings that never agree leave the look in doubt"
+        );
+        assert_eq!(
+            children,
+            vec![(70, "bash".to_owned())],
+            "what any of them told is told all the same"
+        );
+        assert_eq!((asked, read), (4, 9), "read four times, and no more");
+        // A look that runs out of reads in a later reading tells
+        // nothing, and has nothing left: it can't say none runs below.
+        let handing_on = a_pi_of_two_threads();
+        let task = handing_on.path().join("58/task");
+        let mut listing = |threads: &Path, most: usize| {
+            let listed = threads_of(threads, most);
+            if threads.ends_with("58/task") {
+                fs::write(task.join("59/children"), "").expect("none told as it ends");
+            }
+            listed
+        };
+        let spent = Tree::of(handing_on.path()).fences_with(58, |tree, parent, left, untold| {
+            *left = (*left).min(3);
+            tree.children_with(parent, left, untold, &mut listing)
+        });
+        assert!(
+            spent
+                .as_ref()
+                .is_err_and(|why| why.starts_with("more would have to be read than a look may")),
+            "one whose second reading spent its reads: {spent:?}"
+        );
+    }
+
+    // KP0L6A (64b2d0bc): a read the kernel answers as interrupted says
+    // nothing of what it would have told, and was taken for a doubt.
+    #[test]
+    fn a_read_of_a_children_file_that_is_interrupted_is_asked_again() {
+        /// Answers its first read as interrupted, then what it holds.
+        struct Interrupted(bool, &'static [u8]);
+        impl std::io::Read for Interrupted {
+            fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+                if !std::mem::replace(&mut self.0, true) {
+                    return Err(std::io::ErrorKind::Interrupted.into());
+                }
+                self.1.read(into)
+            }
+        }
+        let mut read = vec![0_u8; 4];
+        let told = read_whole(Interrupted(false, b"70 71 "), &mut read);
+        assert_eq!(
+            told.as_deref().ok(),
+            Some("70 71 "),
+            "read whole, in reads of four bytes, past the one interrupted"
         );
     }
 
@@ -5411,8 +5596,8 @@ mod tests {
         );
         assert_eq!(
             *asked.borrow(),
-            vec![6, 6],
-            "each listing is cut at one more thread than the look may read"
+            vec![6, 4],
+            "each listing is cut at one more thread than the look may read by then"
         );
     }
 
