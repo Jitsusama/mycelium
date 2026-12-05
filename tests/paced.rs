@@ -1,9 +1,12 @@
 //! A node given `--pace-shares`: it says the rates its links send quests'
 //! files at as it starts, and one whose file isn't there ends at once,
-//! naming the file, rather than running unpaced.
+//! naming the file, rather than running unpaced. It reads the file
+//! again as it runs, so a pace changed takes hold on the links it
+//! already keeps, and one it can't take as it then stands leaves the
+//! pace last read.
 
 use std::fs;
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
@@ -170,31 +173,68 @@ fn a_node_given_a_pace_asks_after_the_person_as_a_file_goes_over_its_link() {
         tempfile::tempdir().expect("tern's home"),
     );
     let (home, far) = (home.path(), far.path());
-    runtime_in(home);
-    runtime_in(far);
+    record_in(home, QUEST);
+    // The pace asks whether a call is on only as a file is about to go.
+    let asked = home.join("asked");
+    let pace = home.join("pace.json");
+    paced_with(&pace, 6_000_000, &call_saying(home, "call", &asked));
+    let (_tern, way) = tern_beside(home, far);
+    let said = home.join("said");
+    let _node = kestrel_paced(home, &pace, &way, &said);
+    assert!(
+        !asked.exists(),
+        "the person was asked after before any file went"
+    );
+
+    shared_with_tern(home, QUEST, &said);
+    assert!(
+        asked.exists(),
+        "the quest's files went to tern with the pace never asked how long they wait"
+    );
+}
+
+/// A quest kestrel shares with tern once its pace has changed.
+const LATER: &str = "QEST-20261205-PACED2";
+
+/// Makes `quest`'s record under `home`, with a README, where the
+/// harness keeps one.
+fn record_in(home: &Path, quest: &str) {
     let record = home
         .join("d/pi/agentic-harness.pi/quest-workflow/quests")
-        .join(QUEST);
+        .join(quest);
     fs::create_dir_all(&record).expect("its record made");
     fs::write(record.join("README.md"), "# Paced\n").expect("its README written");
-    // The pace asks whether a call is on only as a file is about to go,
-    // and this program says it was asked, and that none is.
-    let asked = home.join("asked");
-    let call = program(
+}
+
+/// A program `name` in `home` a pace asks whether a call is on, which
+/// says in `asked` that it was asked, and that none is.
+fn call_saying(home: &Path, name: &str, asked: &Path) -> PathBuf {
+    program(
         home,
-        "call",
+        name,
         &format!("touch '{}'\nexit 1\n", asked.display()),
-    );
-    let pace = home.join("pace.json");
+    )
+}
+
+/// Writes `pace` as `here` bytes a minute while the person is there,
+/// unpaced while away, asking `call` whether a call is on.
+fn paced_with(pace: &Path, here: u64, call: &Path) {
     fs::write(
-        &pace,
+        pace,
         format!(
-            r#"{{"bytesPerMinute": 6000000, "call": ["{}"]}}"#,
+            r#"{{"bytesPerMinute": {here}, "call": ["{}"]}}"#,
             call.display()
         ),
     )
     .expect("the pace is written");
-    // A way to tern that is its `mycelium link`, run under its folders.
+}
+
+/// tern's node, run under `far`, and a way to it for a node under
+/// `home`: tern's `mycelium link`, run under tern's folders. Both
+/// homes' runtime folders are made.
+fn tern_beside(home: &Path, far: &Path) -> (Running, PathBuf) {
+    runtime_in(home);
+    runtime_in(far);
     let at = |name: &str| far.join(name).display().to_string();
     let way = program(
         home,
@@ -214,7 +254,7 @@ fn a_node_given_a_pace_asks_after_the_person_as_a_file_goes_over_its_link() {
         ),
     );
 
-    let _tern = Running(
+    let tern = Running(
         mycelium(far, &["node", "--machine", "tern"])
             .stderr(Stdio::null())
             .spawn()
@@ -225,8 +265,13 @@ fn a_node_given_a_pace_asks_after_the_person_as_a_file_goes_over_its_link() {
         &far.join("r").join("mycelium").join("work.sock"),
         PATIENCE,
     );
-    let said = home.join("said");
-    let _node = Running(
+    (tern, way)
+}
+
+/// kestrel's node under `home`, its links paced as the file `pace`
+/// says and one kept to tern by `way`, saying what it says in `said`.
+fn kestrel_paced(home: &Path, pace: &Path, way: &Path, said: &Path) -> Running {
+    let node = Running(
         mycelium(
             home,
             &[
@@ -239,7 +284,7 @@ fn a_node_given_a_pace_asks_after_the_person_as_a_file_goes_over_its_link() {
                 &format!("{}:tern", way.display()),
             ],
         )
-        .stderr(fs::File::create(&said).expect("somewhere to say"))
+        .stderr(fs::File::create(said).expect("somewhere to say"))
         .spawn()
         .expect("the node starts"),
     );
@@ -248,14 +293,15 @@ fn a_node_given_a_pace_asks_after_the_person_as_a_file_goes_over_its_link() {
         &home.join("r").join("mycelium").join("work.sock"),
         PATIENCE,
     );
-    assert!(
-        !asked.exists(),
-        "the person was asked after before any file went"
-    );
+    node
+}
 
+/// Shares `quest` from the node under `home` with tern, and waits for
+/// tern to hold it; `said` is where that node says what it says.
+fn shared_with_tern(home: &Path, quest: &str, said: &Path) {
     let shared = mycelium(
         home,
-        &["share", QUEST, "--to", "tern", "--wait", "--within", "30"],
+        &["share", quest, "--to", "tern", "--wait", "--within", "30"],
     )
     .output()
     .expect("mycelium runs");
@@ -263,10 +309,181 @@ fn a_node_given_a_pace_asks_after_the_person_as_a_file_goes_over_its_link() {
         shared.status.success(),
         "tern never held the quest: {}, the node saying {}",
         String::from_utf8_lossy(&shared.stdout),
-        fs::read_to_string(&said).unwrap_or_default()
+        fs::read_to_string(said).unwrap_or_default()
+    );
+}
+
+/// What the node has said in `said` once that holds `words`, looked at
+/// again until then for no longer than [`PATIENCE`], which is a guard
+/// against a hang: without them, what it has said is given as it
+/// stands, for the test to fail on.
+fn said_with(said: &Path, words: &str) -> String {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let text = fs::read_to_string(said).unwrap_or_default();
+        if text.contains(words) || Instant::now() >= deadline {
+            return text;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// A node under `home` given the pace file `pace`, linked to nothing,
+/// saying what it says in `said`.
+fn node_paced(home: &Path, pace: &Path, said: &Path) -> Running {
+    runtime_in(home);
+    let node = Running(
+        mycelium(
+            home,
+            &["node", "--pace-shares", &pace.display().to_string()],
+        )
+        .stderr(fs::File::create(said).expect("somewhere to say"))
+        .spawn()
+        .expect("the node starts"),
+    );
+    let socket = home.join("r").join("mycelium").join("work.sock");
+    made(&home.join("r"), &socket, PATIENCE);
+    node
+}
+
+/// The rates a node says once it reads the pace these tests change
+/// theirs to.
+const CHANGED: &str = "go at most 3000000 bytes a minute while the person is at the machine \
+                       and unpaced while away";
+
+// core.nix#8073's council (F1) and #8108's (F8): a node read its pace
+// once, so a pace changed reached it only as it was restarted, and a
+// restart ends every lend and run its links carry.
+#[test]
+fn a_node_whose_pace_file_changes_as_it_runs_says_the_new_rates() {
+    let home = tempfile::tempdir().expect("a home");
+    let home = home.path();
+    let (pace, said) = (home.join("pace.json"), home.join("said"));
+    fs::write(
+        &pace,
+        r#"{"bytesPerMinute": 6000000, "awayBytesPerMinute": 40000000}"#,
+    )
+    .expect("the pace written");
+    let mut node = node_paced(home, &pace, &said);
+
+    fs::write(&pace, r#"{"bytesPerMinute": 3000000}"#).expect("the pace changed");
+    let told = said_with(&said, CHANGED);
+    assert!(
+        told.contains(CHANGED),
+        "the node never said the pace its file changed to: {told}"
     );
     assert!(
-        asked.exists(),
-        "the quest's files went to tern with the pace never asked how long they wait"
+        node.0
+            .try_wait()
+            .expect("the node is asked after")
+            .is_none(),
+        "the node ended as its pace changed: {told}"
+    );
+}
+
+// A file written in place may be read half written, and one that names
+// no rate would send nothing at all: either leaves the pace as it was,
+// said once, and the next the node can take is taken.
+#[test]
+fn a_pace_file_that_names_no_rate_as_the_node_runs_leaves_the_pace_last_read() {
+    let home = tempfile::tempdir().expect("a home");
+    let home = home.path();
+    let (pace, said) = (home.join("pace.json"), home.join("said"));
+    fs::write(&pace, r#"{"bytesPerMinute": 6000000}"#).expect("the pace written");
+    let mut node = node_paced(home, &pace, &said);
+
+    fs::write(&pace, r#"{"bytesPerMinute": 0}"#).expect("the pace changed");
+    let kept = "shares keep the pace last read";
+    let told = said_with(&said, kept);
+    assert!(
+        told.contains("bytesPerMinute is 0") && told.contains(kept),
+        "the node never said why it kept its pace: {told}"
+    );
+    assert!(
+        node.0
+            .try_wait()
+            .expect("the node is asked after")
+            .is_none(),
+        "the node ended over a pace it couldn't take: {told}"
+    );
+
+    fs::write(&pace, r#"{"bytesPerMinute": 3000000}"#).expect("the pace changed");
+    let told = said_with(&said, CHANGED);
+    assert!(
+        told.contains(CHANGED),
+        "the node never took the pace written after the one it refused: {told}"
+    );
+    assert_eq!(
+        told.matches(kept).count(),
+        1,
+        "a pace refused is said once, however often it is read: {told}"
+    );
+}
+
+// The file names a program the node runs to learn whether a call is on,
+// so one others may write is taken no more than a links file is.
+#[test]
+fn a_pace_file_others_may_write_is_not_read_again_as_the_node_runs() {
+    let home = tempfile::tempdir().expect("a home");
+    let home = home.path();
+    let (pace, said) = (home.join("pace.json"), home.join("said"));
+    fs::write(&pace, r#"{"bytesPerMinute": 6000000}"#).expect("the pace written");
+    let _node = node_paced(home, &pace, &said);
+
+    fs::set_permissions(&pace, fs::Permissions::from_mode(0o666)).expect("its mode set");
+    fs::write(&pace, r#"{"bytesPerMinute": 3000000}"#).expect("the pace changed");
+    let kept = "shares keep the pace last read";
+    let told = said_with(&said, kept);
+    assert!(
+        told.contains("its group or anyone may write it") && told.contains(kept),
+        "the node never refused a pace others may write: {told}"
+    );
+    assert!(
+        !told.contains(CHANGED),
+        "the node took a pace others may write: {told}"
+    );
+}
+
+// The pace is one for every link of the node, given to each as it is
+// made: a link made before the file changed must send by what the file
+// says now, asking after the person the way it now names.
+#[test]
+fn a_link_kept_since_before_its_nodes_pace_changed_sends_files_by_the_new_one() {
+    let (home, far) = (
+        tempfile::tempdir().expect("a home"),
+        tempfile::tempdir().expect("tern's home"),
+    );
+    let (home, far) = (home.path(), far.path());
+    record_in(home, QUEST);
+    record_in(home, LATER);
+    let (first, second) = (home.join("asked-first"), home.join("asked-second"));
+    let pace = home.join("pace.json");
+    paced_with(&pace, 6_000_000, &call_saying(home, "first", &first));
+    let (_tern, way) = tern_beside(home, far);
+    let said = home.join("said");
+    let _node = kestrel_paced(home, &pace, &way, &said);
+    shared_with_tern(home, QUEST, &said);
+    assert!(
+        first.exists(),
+        "the link to tern sent a file with the pace never asked how long it waits"
+    );
+
+    paced_with(&pace, 3_000_000, &call_saying(home, "second", &second));
+    let told = said_with(&said, CHANGED);
+    assert!(
+        told.contains(CHANGED),
+        "the node never said the pace its file changed to: {told}"
+    );
+    // The program named before is asked no more from here on, so what
+    // it left is taken away to show it.
+    fs::remove_file(&first).expect("what the first program left is taken away");
+    shared_with_tern(home, LATER, &said);
+    assert!(
+        second.exists(),
+        "the link kept asking after the person as the file said before it changed"
+    );
+    assert!(
+        !first.exists(),
+        "the program the file named before it changed was asked again"
     );
 }
