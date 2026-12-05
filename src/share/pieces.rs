@@ -9,10 +9,13 @@
 //! different content never mix, and a crossing a link left unfinished is
 //! cleared when that machine links again, or sooner where the machine is
 //! a worker and its staged files reach their bound ([`Pieces::keep_only`]).
+//! What is staged is this account's alone, whatever mode the file is to
+//! land at.
 
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Write};
+use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
 /// The most of a file one frame carries, in bytes.
@@ -129,13 +132,27 @@ impl Pieces {
         if !is_hash(hash) {
             return Ok(Staged::Astray);
         }
-        fs::create_dir_all(&self.folder)?;
+        // What is staged is its owner's alone, whatever mode the file
+        // is to land at: made so, and set so where an earlier build
+        // made it wider, before a byte of this piece is written.
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&self.folder)?;
+        fs::set_permissions(&self.folder, fs::Permissions::from_mode(0o700))?;
         let path = self.staged_at(id, key, hash);
         let mut file = if at == 0 {
-            fs::File::create(&path)?
+            // One standing keeps its mode when opened, so it goes first.
+            remove(&path)?;
+            let mut made = fs::OpenOptions::new();
+            made.write(true).create(true).truncate(true).mode(0o600);
+            made.open(&path)?
         } else {
             match fs::OpenOptions::new().append(true).open(&path) {
-                Ok(file) if file.metadata()?.len() == at => file,
+                Ok(file) if file.metadata()?.len() == at => {
+                    file.set_permissions(fs::Permissions::from_mode(0o600))?;
+                    file
+                }
                 Ok(_) => return Ok(Staged::Astray),
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {
                     return Ok(Staged::Astray);
