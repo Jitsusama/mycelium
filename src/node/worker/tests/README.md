@@ -39,6 +39,10 @@ area, each a module of `tests.rs` that shares its helpers:
   Whole for its own, known by its hold's wake; another lane's cut to
   who and where it is, its folder under its presence, as the cell
   reader reads it.
+- `placing.rs`: a sprout's asker placed while a read of what is held
+  stands. The node's thread turns meanwhile; a sprout asked past the
+  four being placed is told to ask again, and so is one whose own read
+  is slow, which keeps its turn until that read ends.
 - `reads.rs`: the realm a room's session reads. A hold the node started
   looser than strict reads every session and machine, where work would
   go and what a read of the cells lists, each as the node's own socket

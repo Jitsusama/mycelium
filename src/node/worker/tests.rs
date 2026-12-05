@@ -17,6 +17,7 @@ mod leases;
 mod lend;
 mod omni;
 mod own;
+mod placing;
 mod reads;
 mod said;
 mod sensed;
