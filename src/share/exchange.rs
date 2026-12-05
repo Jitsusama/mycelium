@@ -10992,6 +10992,80 @@ mod tests {
         );
     }
 
+    // 259FDF08 4775517a, on council 000013's F14 and F16: a worker asked
+    // for one file could send first pieces of it under any number of
+    // hashes, each staged as a file of its own until the link was made
+    // again, so a room could fill this machine's disk. A first piece
+    // under another hash takes the place of what was staged of its file,
+    // and no more than sixteen crossings from one worker are staged at
+    // once: the next isn't staged, and is said.
+    #[test]
+    fn a_workers_pieces_fill_no_more_of_this_disk_than_their_bound() {
+        let skiff = Machine::new("skiff");
+        let tern = Machine::new("tern");
+        let quests = [QUEST, "QEST-20261204-PIECE1", "QEST-20261204-PIECE2"];
+        for quest in quests {
+            shared(&skiff, quest, "# Given\n");
+            skiff
+                .places
+                .give_to_write("tern", quest)
+                .expect("the quest given to write");
+        }
+        let mut near = skiff.exchange(&tern).for_worker();
+        let staged = || {
+            fs::read_dir(skiff.places.state.join("pieces").join("tern")).map_or(0, Iterator::count)
+        };
+        let piece = usize::try_from(PIECE).expect("a piece fits");
+        let first = |near: &mut Exchange, quest: &str, key: &str, fill: u8| {
+            let body = vec![fill; 2 * piece];
+            near.hear(Say::Piece {
+                quest: quest.to_owned(),
+                file: key.to_owned(),
+                state: holding(&body),
+                at: 0,
+                len: 2 * PIECE,
+                body: STANDARD.encode(&body[..piece]),
+                mode: None,
+            })
+            .expect("skiff hears a first piece");
+        };
+        let name = |nth: usize| format!("record/attachments/large-{nth}.bin");
+        for quest in quests {
+            let files = (0..ASKED_AT_ONCE)
+                .map(|nth| (name(nth), holding(&vec![b'0'; 2 * piece])))
+                .collect();
+            let quest = quest.to_owned();
+            near.hear(Say::Holds { quest, files })
+                .expect("skiff hears what tern holds");
+        }
+
+        for fill in b'0'..b'5' {
+            first(&mut near, QUEST, &name(0), fill);
+        }
+        assert_eq!(
+            staged(),
+            1,
+            "one asked file is staged under one hash at a time"
+        );
+
+        let before = crate::lines::said().len();
+        for quest in quests {
+            for nth in 0..ASKED_AT_ONCE {
+                first(&mut near, quest, &name(nth), b'0');
+            }
+        }
+        assert_eq!(
+            staged(),
+            16,
+            "and no more than sixteen crossings from one worker at once"
+        );
+        let said = crate::lines::said()[before..].join("\n");
+        assert!(
+            said.contains("tern, a worker, has sixteen crossings staged here"),
+            "the next is said: {said}"
+        );
+    }
+
     // #729 round 9 F: a worker's file said again while its ask was out was
     // passed over, so one that changed as it crossed in pieces, whose later
     // pieces then come under another hash and go astray, was never asked
