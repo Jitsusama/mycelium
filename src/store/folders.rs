@@ -4685,6 +4685,119 @@ mod tests {
         );
     }
 
+    /// Has `store` keep a session of `machine`'s and let it go, as its
+    /// link does when the machine says the session ended.
+    fn let_go(store: &Folders, session: &str, machine: &str) {
+        let body = json!({"session": session, "quest": "QEST-20261007-WCJQSG"});
+        store
+            .put_presence(session, machine, &body)
+            .expect("the session elsewhere is kept");
+        store
+            .remove_presence(session, machine)
+            .expect("the machine's session is let go");
+    }
+
+    /// A folder made beside `store`'s as `mode` says, and named by its
+    /// claims as where sessions gone are written too.
+    fn gone_told(dir: &Path, store: &Folders, mode: u32) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt as _;
+        let told = dir.join("told");
+        fs::create_dir(&told).expect("the folder told is there");
+        fs::set_permissions(&told, fs::Permissions::from_mode(mode)).expect("made so");
+        std::os::unix::fs::symlink(&told, store.claims.join(".gone-told"))
+            .expect("the claims name it");
+        told
+    }
+
+    // A room's claims are its node's account's alone, so a session
+    // there could read of no session elsewhere that it had ended, and
+    // took one never told for one gone (the link cell's first row:
+    // the harness's reading of sessions gone, on rooms).
+    #[test]
+    fn a_session_let_go_is_written_as_gone_to_the_folder_the_claims_name_too() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let (dir, store) = store();
+        let told = gone_told(dir.path(), &store, 0o750);
+        let_go(&store, "there", "tern");
+        let kept = |file: &str| read::<Value>(&store.claims.join(file));
+        assert!(kept("tern.gone").is_some(), "kept in the claims");
+        assert_eq!(
+            read::<Value>(&told.join("tern.gone")),
+            kept("tern.gone"),
+            "and written whole to the folder the claims name as well"
+        );
+        let mode = fs::metadata(told.join("tern.gone")).map(|file| file.permissions().mode());
+        assert_eq!(
+            mode.expect("it is there") & 0o777,
+            0o640,
+            "for its group to read, and no other"
+        );
+
+        // A link that runs apart from its node opens a store of its
+        // own over the same folders, and lets sessions go itself: it
+        // writes there as much (the round on this change, 000002 F1,
+        // F12 and F17).
+        let apart = Folders::open(&dir.path().join("mesh"), &dir.path().join("claims"));
+        let_go(&apart.expect("the folders open"), "other", "tern");
+        let both = read::<BTreeMap<String, Value>>(&told.join("tern.gone")).unwrap_or_default();
+        assert_eq!(
+            both.keys().collect::<Vec<_>>(),
+            ["other", "there"],
+            "each session of tern's gone, written whole"
+        );
+        assert_eq!(read::<Value>(&told.join("tern.gone")), kept("tern.gone"));
+
+        // A folder emptied since, as one a restart makes anew is,
+        // gets each machine's again as the next session is let go
+        // (F2, F16 and F19).
+        fs::remove_file(told.join("tern.gone")).expect("emptied");
+        let_go(&store, "kite01", "kestrel");
+        for file in ["tern.gone", "kestrel.gone"] {
+            assert!(kept(file).is_some(), "{file} is kept in the claims");
+            assert_eq!(read::<Value>(&told.join(file)), kept(file), "{file}");
+        }
+        let left = fs::read_dir(&told).expect("the folder lists");
+        let mut left: Vec<_> = left.flatten().map(|file| file.file_name()).collect();
+        left.sort();
+        assert_eq!(
+            left,
+            ["kestrel.gone", "tern.gone"],
+            "nothing staged is left beside them"
+        );
+    }
+
+    // Such a folder is written in only while it is this account's
+    // and no other may write in it: where another may, what stands
+    // at a name there may be a link out of it (000002 F3, F10, F13,
+    // F14 and F20). Neither that nor a folder that isn't there is in
+    // the way of letting a session go.
+    #[test]
+    fn a_folder_the_claims_name_is_written_in_only_while_no_other_account_may() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let (dir, store) = store();
+        let told = gone_told(dir.path(), &store, 0o770);
+        let_go(&store, "there", "tern");
+        assert_eq!(store.gone().len(), 1, "kept as gone in the claims");
+        let listed = || fs::read_dir(&told).map(Iterator::count).ok();
+        assert_eq!(listed(), Some(0), "and not where its group may write");
+
+        fs::set_permissions(&told, fs::Permissions::from_mode(0o2750)).expect("made right");
+        let_go(&store, "other", "tern");
+        assert_eq!(
+            read::<Value>(&told.join("tern.gone")),
+            read::<Value>(&store.claims.join("tern.gone")),
+            "written there once only its own account may write in it"
+        );
+
+        fs::remove_dir_all(&told).expect("the folder is taken away");
+        let_go(&store, "third", "tern");
+        assert_eq!(
+            store.gone().len(),
+            3,
+            "a name that leads nowhere is in the way of no letting go"
+        );
+    }
+
     #[test]
     fn a_session_out_of_reach_keeps_when_it_was_last_vouched_for() {
         let (_dir, store) = store();
