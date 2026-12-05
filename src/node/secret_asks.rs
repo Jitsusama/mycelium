@@ -1808,6 +1808,39 @@ mod tests {
         );
     }
 
+    // 259FDF08's note on #914 (d60e3f48): a want left unsaid waited for
+    // the next look, and a look came only as a session's word moved.
+    #[tokio::test(start_paused = true)]
+    async fn wants_left_unsaid_are_judged_as_their_machines_minute_ends() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let shared = asking_node(dir.path(), r#"{"state":"ran"}"#);
+        let mut many = wanting("AAAAAA", "tern", KIND, Some("{}"));
+        for minute in 1..=6 {
+            many = wanting_more(&many, &format!("2026-12-02T19:0{minute}:00Z"));
+        }
+        shared.lock().state.set_sessions(vec![many]);
+        shared.ask_secrets();
+        let unput = || {
+            let said = crate::lines::said();
+            let unput = said.iter().filter(|line| line.contains(") wasn't put: "));
+            unput.count()
+        };
+        assert_eq!(unput(), 4, "four are said at once");
+        // Nothing moves from here on: no session says a word, and the
+        // one ask put waits on its pipe. Nothing more is said until
+        // the minute is up; as it ends the rest are, unasked.
+        let nearly = REFUSALS_WITHIN.saturating_sub(Duration::from_millis(1));
+        tokio::time::advance(nearly).await;
+        tokio::task::yield_now().await;
+        assert_eq!(unput(), 4, "none more within the minute");
+        tokio::time::advance(Duration::from_millis(1)).await;
+        line_saying("19:06:00Z) wasn't put: ").await;
+        let said = crate::lines::said();
+        assert_eq!(unput(), 6, "the rest, as the minute ends: {said:?}");
+        let rest = said.iter().filter(|line| line.contains("so the rest wait"));
+        assert_eq!(rest.count(), 1, "with none left to wait: {said:?}");
+    }
+
     #[tokio::test]
     async fn an_ask_refused_is_said_once_and_its_session_told() {
         let dir = tempfile::tempdir().expect("a temporary folder");
