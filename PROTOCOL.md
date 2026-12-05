@@ -1631,11 +1631,38 @@ Three seams shape a link:
   another way in keeps that name, since a machine new to its way in
   would else be let in as that one, to speak for its sessions and,
   as a worker, to take the place of stubs of them; so is a known
-  name said over a way that keeps another. Only a way in that
-  reached that machine before says its name again, by its program's
-  file name and its place, which a way named ahead keeps as well:
-  two of a node's ways by one program and place so reach one
-  machine, and the second gives way as above. A known name no way
+  name said over a way that keeps others and not it. Only a way in
+  that reached that machine before says its name again, by its
+  program's file name and its place, which a way named ahead keeps
+  as well: two of a node's ways by one program and place so reach
+  one machine, and the second gives way as above. A way keeps each
+  name first said over it, the eight said last: two programs of one
+  file name at one place, or a place given out again, so say each
+  of their machines' names again once the node has started again.
+  The names are kept by the way's words, so any of a node's ways by
+  that file name and place may say any of them, and of two such
+  programs each far end may say the other's machine's name.
+  Nothing takes a kept name away but its being the ninth said
+  longest ago, though its link may have stood since, so what a
+  place reaches later may say a name kept under it. A build that
+  kept one name reads a way's two or more as none. A way's names
+  are a file of the node's `claims` folder, named by a hash of the
+  way's words and ending `.way`, that holds one name or a list of
+  them, the one said last coming last. Where that file can't be
+  opened or read, a known name is refused over its way, the node's
+  log naming the file, and it is left for a hand to mend rather
+  than written over. While any way's file stands unread, a known
+  name no way is read to keep is refused over every way that
+  doesn't keep it, the log naming the file, since the unread one
+  may keep it. Where the `claims` folder itself can't be listed, a
+  name known by a session or a stub is refused so too, but a
+  machine known only by its own word there reads as new, and is
+  let in as it was before any name was kept. Taken away, a way's
+  file leaves the way keeping none, so the first
+  known name said over it is taken and each other it reached is
+  refused until the list is written back. One that reads and holds
+  neither a name nor a list is a way that keeps none, and is
+  written over. A known name no way
   keeps is pinned over a way that keeps none, and kept, which the
   node's log says the once: its machine may have linked last with a
   build that kept no names, so the first way to say it is taken for
@@ -1876,7 +1903,19 @@ a gate's or a lend's result, since its ask waits on it; a scratch
 file it asked for by `Name`; and one it has said it holds as this
 end does, as it does the request and the bundle of a gate it
 asked. So what stays home is what it is sent unasked, and no bound
-on what a worker given the quest may read. A file of over 16 MiB
+on what a worker given the quest may read. A share with `--to`
+whose answer lists a scratch folder as shared, named by it or by
+an earlier share, or the handover, and whose machine only reads
+the quest as it answers, says on stderr once the answer is printed
+what that machine is left without: of one this machine's node
+reached as a worker, that it is sent nothing of the scratch
+unasked and the folders listed stay here; of one a link reaches
+that is no worker, nothing, since it is sent the scratch whatever
+its mark; and where the node says neither or doesn't answer, what
+a worker would be left without. It says too that `--write` sends
+a worker the scratch and takes home what it writes of the record.
+A share refused, or of a quest stopped or ended, says none of it.
+A file of over 16 MiB
 that stays home so is judged by this rule alone, and the log says
 nothing of its size. The node's log says how many of a quest's files
 stay home and their bytes in all at the first look that leaves one
@@ -3478,7 +3517,16 @@ clock stepped back by less than a week brings no carry back without
 its line. A node keeps one line at a time under a lock on
 `settles.jsonl.lock`, which holds too between two nodes given one
 state folder, writes the file aside and moves it into place: a reader
-sees the old lines or the new. One with
+sees the old lines or the new. Where it keeps a session seen back,
+which it does on its loop, it asks for that lock for two seconds at
+most, and once it gave up each such keeping after asks once, until
+one has the lock or fails another way: a line not kept so is tried at
+the next look, as
+one whose file can't be written is. A settling keeps what it came to
+off the loop, and waits on the lock for as long as another holds it,
+saying so in the log each minute. The file aside is made anew,
+through no link left where it goes, and with the mode the file has.
+One with
 `again` whose session this node sees back here gets a line without
 it, `why` saying so, at each look until that is kept, as does an
 answer kept once it was seen back, since only a node that saw it come
@@ -3525,10 +3573,15 @@ more at once. A node keeps one carry's lines at a time under a lock
 on `carries-asked.jsonl.lock`, which holds too between two nodes
 given one state folder; where any line is to go it writes the file
 aside, syncs it and moves it into place, so a reader sees the old
-lines or the new and a stop part way leaves those it held. Where the
+lines or the new and a stop part way leaves those it held, the file
+aside made as the settles' is. Where the
 file can't be written again the lines added stand; where the lock
-can't be had they are added without it and none is let go. The log
-says either. A carry that failed or was refused
+can't be had, or another held it each time it was asked for through
+a minute, which the carry's answer waits out, they are added without
+it and none is let go. The log
+says either. A keeping that holds the lock still, stopped part way
+through writing the file again, writes over lines added so as it goes
+on, which no log says. A carry that failed or was refused
 keeps no line, nor does one whose answer never came, as where the
 link dropped while it waited, though its session may have gone all
 the same. These lines are told with the node's own carries, each by
@@ -5802,7 +5855,12 @@ the node's own machine only. A note that can't be read counts its
 session as waiting on a job, whatever pi wrote it and for as long as
 it stays: one that can't be opened, isn't JSON, is a link or no plain
 file, or holds over a mebibyte; and while the notes' folder is there
-but can't be opened, no lane is told. Its cells are
+but can't be opened, no lane is told. The node's log names each such
+note, and such a folder, as a read first finds it so and not again
+while it stays so: eight notes a read, the rest counted and named at
+the reads after; a note gone since the folder listed it is not named.
+Where two reads overlap as a note changes, it may be named once more.
+A lane's cells are
 its `started_by` and its `owner`, each where it reads as an address.
 The node tells only a cell running as a session on its own machine,
 so a start relayed and booked on two machines is told once, and an
@@ -8137,7 +8195,18 @@ answer on its way once its session is
 seen on another machine is refused, as any for a session no longer
 where it asked from, never sent to the address it landed under, and
 so is one where another session, by its id, has come to go by the
-address on that machine: an answer is for the session that asked. Its
+address on that machine: an answer is for the session that asked. An
+inbox is kept by address, though, so a session that takes the asker's
+address on its machine reads what lies there unread, whatever a node
+checked as it was written, and an answer sent in the 20 seconds a
+worker's word of an end is held, its session living that long to
+this node, is written there too. The asker's id isn't sent with an
+answer for the far end to refuse by: a node older than that word
+couldn't refuse by it, and it would keep no line already lying there
+from the session that takes the address. What an answer says is thus
+open to whichever session next goes by its asker's address on that
+machine; keeping it to its asker takes an inbox kept by session, which
+is the harness's to make. Its
 error output goes
 nowhere, and the node's log names who asked, escaped, and how it went,
 never what was answered. A session on the node's own machine asks the
