@@ -5,6 +5,11 @@ across one: what it reads from its environment, what it leaves on disk,
 and how much memory it holds.
 The rest of the tests sit beside the code they prove, in `src/`.
 
+Many entries because cargo builds a test of its own only from an entry
+right in this folder, and each is one thing the command does across a
+process, named for it, so two sharing a file would hide one from a
+reader.
+
 - `asked.rs`: the command line ending by core.nix's terminal kit's
   table, with a realm set and without: a wrong ask 64, said as the kit
   says a failure with what to try, each line marked where stderr is
@@ -27,6 +32,12 @@ The rest of the tests sit beside the code they prove, in `src/`.
   the file can't be trusted
 - `ended.rs`: `holds <id>` and its `attach` asked of a hold that ended,
   saying how and the last its program showed
+- `followed.rs`: `mycelium follow` asking a node's socket to take the
+  builds its records name, by the name the node says the machine has,
+  keeping a refusal in mycelium's own folder and ending badly for it;
+  following what the machine's `taken` fact says it took without
+  asking; and asking no node where no record names a build, while a
+  record it can't read ends it badly
 - `forages.rs`: the node's forage records made for ten thousand cells
   within 64 MB, what was read for them included, in time that grows
   with the cells; short of the 30 MB target while each record carries
@@ -101,6 +112,9 @@ The rest of the tests sit beside the code they prove, in `src/`.
 - `rejoined.rs`: a window's join of a session on another machine, run
   again each time SSH drops after saying it reconnects, ending as the
   join there ends, once the node says the session has, or on Ctrl+C
+- `room/`: the `mycelium` command run as a room's process, with no
+  node's socket of its own and told a worker socket and its realm,
+  that `tray_roomed.rs` and `tray_roomed_ends.rs` share
 - `roomed.rs`: a session with no node socket, as on a room, reading
   the realm's sessions, machines, balance and placement through the
   worker socket its node named to it; its cells of this machine alone
@@ -158,6 +172,18 @@ The rest of the tests sit beside the code they prove, in `src/`.
   is from before it could failing `wants` and `found` (1) and ending
   `sensed` 69, and one that hangs up or says nothing failing `wants`
   saying which
+- `tray_roomed_ends.rs`: the same three run as a room's process whose
+  node goes, says nothing or says too much: a refusal left behind a
+  saying that broke off told as the node's, a saying never read whole
+  as not taken, an answer cut off or a taking that failed part way as
+  one that may be taken, `found` and `sensed` given up on after a
+  stated wait with `sensed` ending 69, a node that reads no saying
+  or never ends its answer given up on as one that says nothing is,
+  a cover or an answer past what either runs to read no further, a
+  worker socket left unasked for the realm its process is held in
+  said to be where that is why it failed, a line sixteen deep said
+  and one deeper refused here, and a real node's worker socket taking
+  a reading but for such a line
 - `unanswered.rs`: what waits on the mesh into a pipe, text for a person
   with nothing cut and each time stamped with its date and zone, and as
   JSON lines with `-o json` or `--json`

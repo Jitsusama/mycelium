@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use tokio::io::BufReader;
@@ -18,6 +18,107 @@ use crate::mesh;
 use crate::record::Message;
 use crate::store::Store;
 use crate::wire::Event;
+
+/// How often the node's log says a watch left as its first state was
+/// read. A worker opens as many watches as it likes, so what it can
+/// have written there is bounded by time, not by how many it leaves.
+const LEFT_SAID_EVERY: Duration = Duration::from_secs(60);
+
+/// When a node's log last said a watch left as its first state was
+/// read, how many have left so since, unsaid, and the session of the
+/// last of them.
+#[derive(Debug, Default)]
+pub(super) struct Left {
+    said: Option<tokio::time::Instant>,
+    unsaid: u64,
+    last: String,
+}
+
+/// What the log says of one watch that left as its first state was
+/// read.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Leaving {
+    /// It is said, with how many left unsaid since the last one said.
+    Said(u64),
+    /// It isn't, and is the first to go unsaid since the last one
+    /// said: those unsaid are said together once this long is over
+    /// ([`Left::over`]), so a burst that ends is counted in the log
+    /// without another watch leaving.
+    Later(Duration),
+    /// It isn't, and is counted with those said together.
+    Counted,
+}
+
+impl Left {
+    /// What is said of one for `session` that left at `now`. It is
+    /// said where none was within [`LEFT_SAID_EVERY`], and then counts
+    /// as said; one that isn't said is counted, and is the last of
+    /// those unsaid.
+    pub(super) fn says(&mut self, now: tokio::time::Instant, session: &str) -> Leaving {
+        let since = self.said.map(|said| now.saturating_duration_since(said));
+        let Some(since) = since.filter(|since| *since < LEFT_SAID_EVERY) else {
+            self.said = Some(now);
+            self.last.clear();
+            return Leaving::Said(std::mem::take(&mut self.unsaid));
+        };
+        self.unsaid += 1;
+        session.clone_into(&mut self.last);
+        match self.unsaid {
+            1 => Leaving::Later(LEFT_SAID_EVERY.saturating_sub(since)),
+            _ => Leaving::Counted,
+        }
+    }
+
+    /// How many left unsaid and the session of the last of them,
+    /// where [`LEFT_SAID_EVERY`] is over at `now` since the last line
+    /// said and any did. They then count as said at `now`, so the next
+    /// line is paced from theirs.
+    pub(super) fn over(&mut self, now: tokio::time::Instant) -> Option<(u64, String)> {
+        let lately = |said| now.saturating_duration_since(said) < LEFT_SAID_EVERY;
+        if self.unsaid == 0 || self.said.is_some_and(lately) {
+            return None;
+        }
+        self.said = Some(now);
+        let last = std::mem::take(&mut self.last);
+        Some((std::mem::take(&mut self.unsaid), last))
+    }
+}
+
+/// Says in the log that the watch for `session` left as its first
+/// state was read, `seconds` in: once [`LEFT_SAID_EVERY`] a node,
+/// whatever the sessions, and those that went unsaid by their count
+/// and the last of their sessions, once that long is over, so a
+/// worker that keeps leaving them is still named each minute.
+fn say_left(holdings: &Holdings, session: &str, seconds: u64) {
+    match holdings.watch_left(session) {
+        Leaving::Said(unsaid) => {
+            let more = match unsaid {
+                0 => String::new(),
+                unsaid => format!(
+                    "; {unsaid} more of this node's workers' watches left so since that was \
+                     last said"
+                ),
+            };
+            said!(
+                "a worker's watch for {session} left as its first state was read, {seconds} \
+                 seconds in{more}"
+            );
+        }
+        Leaving::Later(over) => {
+            let holdings = holdings.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(over).await;
+                if let Some((unsaid, last)) = holdings.watches_left_unsaid() {
+                    said!(
+                        "{unsaid} more of this node's workers' watches left as their first \
+                         state was read in the minute now over, the last for {last}"
+                    );
+                }
+            });
+        }
+        Leaving::Counted => {}
+    }
+}
 
 /// A watch of the messages within a worker's session's reach.
 #[derive(Clone)]
@@ -58,7 +159,8 @@ impl Watch {
         // node says of new messages waits in the watch's backlog. A
         // client that says anything more or hangs up meanwhile ends
         // the watch as it does later, and the walk it left reads no
-        // file after the one it is in.
+        // file after the one it is in. The log says so once a minute,
+        // however many leave ([`Left`]).
         let mut held = Vec::new();
         let (id, mut events) = shared.watch_from(Some(&Pattern::everything()), |state| {
             if recent > 0 {
@@ -83,11 +185,7 @@ impl Watch {
                 }
                 _ = lines.next_line() => {
                     left.store(true, Ordering::Relaxed);
-                    said!(
-                        "a worker's watch for {} left as its first state was read, {} seconds in",
-                        self.holding.session,
-                        began.elapsed().as_secs()
-                    );
+                    say_left(holdings, &self.holding.session, began.elapsed().as_secs());
                     None
                 }
             };

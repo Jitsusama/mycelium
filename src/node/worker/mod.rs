@@ -41,13 +41,6 @@ const SENT_WITHIN: i64 = 60_000;
 /// marker is first sent, when it names no count of its own.
 const SINCE_AT_MOST: usize = 1000;
 
-/// The kinds of file in the mesh's folder that this node's own tidy
-/// clears each hour ([`crate::store::tidy_hourly`]), as a harness's
-/// sweep does where no node tidies: the messages, the read markers
-/// and the staged writes. Said to a session that asks, so its harness
-/// leaves each to the node.
-const TIDIES: [&str; 3] = ["messages", "markers", "staged"];
-
 /// What a worker's session asks, a line each.
 #[derive(Debug, Deserialize)]
 enum Asked {
@@ -73,9 +66,11 @@ enum Asked {
         #[serde(default)]
         leases: Value,
     },
-    /// What of the mesh's folder this node tidies ([`TIDIES`]), on
-    /// the connection that holds its presence. It names nothing.
-    Tidies {},
+    /// What of the mesh's folder this node tidies, as its store says
+    /// ([`Store::tidies`]), on the connection that holds its presence.
+    /// It names nothing, and one that names anything is refused: the
+    /// answer is of the node's own folder, whatever an ask names.
+    Tidies(serde_json::Map<String, Value>),
     /// An end of the hold `held`, on the connection that holds its
     /// presence, when the session asking runs in it.
     End {
@@ -160,8 +155,9 @@ enum Said {
     Sent(Value),
     /// Its leases are kept, as the node wrote its holding.
     Leased,
-    /// The kinds of file this node tidies, so its harness needn't.
-    Tidies { kinds: [&'static str; 3] },
+    /// The kinds of file this node's store tidies, so its harness
+    /// needn't; none where it tidies nothing.
+    Tidies { kinds: &'static [&'static str] },
     /// Its watch has begun.
     Watching,
     /// The hold it runs in is ending, as it asked: its program is told
@@ -229,6 +225,9 @@ struct Held {
     /// The sessions whose presence the log last said lists groups
     /// that don't count ([`Holdings::uncounted_rose`]).
     uncounted_said: crate::listed::Said,
+    /// When the log last said a watch left as its first state was
+    /// read ([`Holdings::watch_left`]).
+    watches_left: watch::Left,
 }
 
 /// A connection holding a presence, from the process the kernel names.
@@ -237,6 +236,10 @@ struct Connection {
     holding: Option<Holding>,
     /// What it has said of the leases its session holds ([`leases`]).
     leased: leases::Leased,
+    /// The wake of the hold its process ran in as it last presented,
+    /// and whether it has closed and what it held stands ([`stands`]).
+    wake: Option<String>,
+    stands: bool,
 }
 
 impl Holdings {
@@ -254,6 +257,8 @@ impl Holdings {
             pid,
             holding: None,
             leased: leases::Leased::default(),
+            wake: None,
+            stands: false,
         };
         held.connections.insert(id, connection);
         id
@@ -269,6 +274,21 @@ impl Holdings {
     /// ([`crate::listed::Said::rose`]).
     fn uncounted_rose(&self, session: &str, uncounted: usize) -> bool {
         self.lock().uncounted_said.rose(session, [uncounted, 0])
+    }
+
+    /// What is said of a watch for `session` that left just now, as
+    /// its first state was read ([`watch::Left::says`]): once a minute
+    /// a node, whatever the sessions, so a worker that opens watches
+    /// and leaves them fills no log.
+    fn watch_left(&self, session: &str) -> watch::Leaving {
+        (self.lock().watches_left).says(tokio::time::Instant::now(), session)
+    }
+
+    /// How many watches left unsaid in the minute now over since a
+    /// line was last said, and the session of the last of them, if
+    /// any did ([`watch::Left::over`]).
+    fn watches_left_unsaid(&self) -> Option<(u64, String)> {
+        (self.lock().watches_left).over(tokio::time::Instant::now())
     }
 
     /// What connection `id` holds.
@@ -313,14 +333,15 @@ impl Holdings {
         self.lock().connections.remove(&id)?.holding
     }
 
-    /// What `session` holds through a connection of process `pid`'s.
+    /// What `session` holds through a living connection of process
+    /// `pid`'s.
     fn held_by(&self, pid: i32, session: &str) -> Option<Holding> {
         // Found before it is copied: a watch asks at each event, with
         // every connection waiting on this lock.
         self.lock()
             .connections
             .values()
-            .filter(|connection| connection.pid == pid)
+            .filter(|connection| connection.pid == pid && !connection.stands)
             .filter_map(|connection| connection.holding.as_ref())
             .find(|holding| holding.session == session)
             .cloned()
@@ -429,7 +450,7 @@ pub(super) async fn serve<S: Store>(
             let reply = lend::lend(&shared, pid, &asked).await.map(Said::Started);
             let _ = write(&mut writing, &reply).await;
         }
-        Ok(Asked::Send { .. } | Asked::End { .. } | Asked::Leases { .. } | Asked::Tidies {}) => {
+        Ok(Asked::Send { .. } | Asked::End { .. } | Asked::Leases { .. } | Asked::Tidies(_)) => {
             let refused: Reply = Err("a connection opens with a presence or a watch".to_owned());
             let _ = write(&mut writing, &refused).await;
         }
@@ -453,8 +474,9 @@ struct Present<'a, S: Store> {
 
 impl<S: Store> Present<'_, S> {
     /// Holds `presence`, then answers each ask after it in turn, until the
-    /// client hangs up, when its presence is let go. One whose first
-    /// presence is refused is closed, holding nothing.
+    /// client hangs up, when its presence is let go or stands for its
+    /// hold ([`Self::leave`]). One whose first presence is refused is
+    /// closed, holding nothing but what it took over.
     async fn keep(
         &self,
         presence: Value,
@@ -470,7 +492,12 @@ impl<S: Store> Present<'_, S> {
                     Ok(Asked::Presence { presence }) => self.be(presence),
                     Ok(Asked::Send { message }) => self.send(&message),
                     Ok(Asked::Leases { leases }) => self.lease(&leases),
-                    Ok(Asked::Tidies {}) => Ok(Said::Tidies { kinds: TIDIES }),
+                    Ok(Asked::Tidies(named)) if !named.is_empty() => {
+                        Err("an ask of what the node tidies names nothing".to_owned())
+                    }
+                    Ok(Asked::Tidies(_)) => Ok(Said::Tidies {
+                        kinds: self.shared.store.tidies(),
+                    }),
                     Ok(Asked::End { held }) => {
                         let owned = self.own_hold(&held);
                         if owned.is_ok() {
@@ -511,17 +538,7 @@ impl<S: Store> Present<'_, S> {
                 }
             }
         }
-        if let Some(holding) = self.holdings.of(self.id) {
-            self.unlease(&holding.session);
-        }
-        if let Some(holding) = self.holdings.close(self.id)
-            && let Err(error) = self.shared.store.remove_own_presence(&holding.session)
-        {
-            said!(
-                "a worker's presence of {} couldn't be let go: {error}",
-                holding.session
-            );
-        }
+        self.leave();
     }
 
     /// Holds `presence` as this connection's, in place of any it held,
@@ -530,6 +547,10 @@ impl<S: Store> Present<'_, S> {
         // Before anything refuses it: what it says of its fence holds.
         reads::latch(self.shared, (self.pid, self.started), &presence);
         let (holding, uncounted) = holding::judged(&presence)?;
+        // What stands for its hold is settled before it is judged, so
+        // the session it takes over reads as its own.
+        let wake = own::wake_of(&self.shared.held, self.pid, &self.shared.processes);
+        self.take_over(wake.as_deref(), &holding.session);
         let before = self.holdings.of(self.id);
         let ours = |session: &str| before.as_ref().is_some_and(|its| its.session == session);
         let taken = self
@@ -582,7 +603,7 @@ impl<S: Store> Present<'_, S> {
             ] {
                 fields.remove(kept);
             }
-            if let Some(wake) = own::wake_of(&self.shared.held, self.pid, &self.shared.processes) {
+            if let Some(wake) = wake {
                 fields.insert("wake".to_owned(), Value::String(wake));
             }
         }
@@ -741,6 +762,7 @@ mod reads;
 mod sensed;
 mod socket;
 mod sprout;
+mod stands;
 mod wanted;
 
 pub(super) use sprout::end_orphans;

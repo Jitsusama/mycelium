@@ -62,6 +62,8 @@ mod patch;
 pub mod refused;
 mod runs;
 pub mod share_pace;
+#[cfg(test)]
+mod stand_in;
 mod started;
 pub mod starts;
 pub mod steers;
@@ -1693,7 +1695,7 @@ const fn heard_ahead(frame: &Frame) -> bool {
 /// heard ahead of that run and of the shares and facts before it: a
 /// steer, what the other end says of its sessions and its answers
 /// ([`jumps_shares`]), and what its link says by itself, the talks it
-/// follows and the carries its machine tells of.
+/// follows, the carries its machine tells of and the lend it hands.
 ///
 /// A run an agent asked on a machine taking a quest's scratch waits
 /// for every share said before it, and until this was weighed a steer
@@ -1711,21 +1713,34 @@ const fn heard_ahead(frame: &Frame) -> bool {
 /// itself, in no order an asker gave: the carries as they change,
 /// which stood behind a kept run often enough to hold every steer
 /// behind it (our council on #963), and the talks as the link opens,
-/// before any run is said over it.
+/// before any run is said over it. A lend is handed as the link comes
+/// up, every ten minutes after and within a minute of a cut
+/// ([`hands`]), so where shares take minutes one stands behind a kept
+/// run as a matter of course, and it held every steer behind it as
+/// the carries had. Hearing it gives this machine's node the lend
+/// and the feeds handed with it, or takes both back, and hearing a
+/// run only hands the run on: a lend handed behind a run was ever
+/// taken as the run ran, so a run said before one has no claim on
+/// what it leaves or takes away. Each is heard in the order it was
+/// handed. Only the run is passed: a lend handed behind anything else
+/// that waits, a start, a carry or a take among them, waits the
+/// shares out with it, one taken back as much as one given.
 ///
 /// Every other ask follows the run, and nothing passes a run that
 /// doesn't pass the shares before it. What stops it must find it
 /// begun, and an update restarts the link the run would answer over.
-/// A take, an end, a lend and what a machine hands another wait out
-/// the shares said before them whether a run is kept there or not, a
-/// person's end and the hand a link says by itself every ten minutes
-/// among them, so a run kept before one costs it nothing more; which
-/// of them may pass shares is not this rule's to say.
+/// A take, an end and a lend pass the shares said before them where
+/// no run is kept there ([`heard_ahead`]). Behind one kept they wait
+/// those shares out with it, and so does what is said after them, a
+/// person's end among them: a take and an end are asked as a run is,
+/// and whether their asker meant them to follow the run can't be told
+/// here. A lend reads nothing a run leaves and waits all the same:
+/// it is left as it was, its case not weighed.
 const fn passes_a_run(frame: &Frame) -> bool {
     jumps_shares(frame)
         || matches!(
             frame,
-            Frame::Steer { .. } | Frame::Follow { .. } | Frame::Carries { .. }
+            Frame::Steer { .. } | Frame::Follow { .. } | Frame::Carries { .. } | Frame::Hands(_)
         )
 }
 
@@ -6935,10 +6950,23 @@ impl<S: Store> End<S> {
                 Passing::NoneOn => {
                     // Never this end's to send, so it is held back no
                     // more and judged no more. It is the far end's by
-                    // another way, its home's link or its maker's, so
-                    // it is noted as one held there: the node, which
-                    // can't see that link, tells its sender nothing.
-                    self.store.note_far_has(&self.other, &id, false);
+                    // another way, its home's link, its maker's or
+                    // the sibling's that said it, so it is noted as
+                    // one held there: the node, which can't see that
+                    // link, tells its sender nothing. Not so one kept
+                    // as the word of a machine this node reached as a
+                    // worker, and heard from no other: it is taken to
+                    // stop here, so it is noted at none and its sender
+                    // is told. That the far end has no other way to
+                    // it isn't seen: a machine reached as a worker
+                    // that links the far end itself sends it there,
+                    // and its sender is told all the same.
+                    let said_on = body.get("worker").and_then(Value::as_str);
+                    let stops = body.get(HEARD_FROM).is_none()
+                        && said_on.is_some_and(|machine| self.store.is_worker(machine));
+                    if !stops {
+                        self.store.note_far_has(&self.other, &id, false);
+                    }
                     self.held_back.let_go(&id);
                     self.has.insert(id);
                     continue;
@@ -7354,9 +7382,18 @@ impl<S: Store> End<S> {
             self.worker,
             |machine| self.store.is_worker(machine),
             |session| self.sent.contains_key(session),
+            |machine| self.store.admitted_at(machine),
             now(),
         );
         self.stubs_lapse = told.lapses;
+        if told.lapsed > 0 {
+            said!(
+                "{} is told {} sessions ended that live on machines out of reach \
+                 longer than a stub stands: each begins there again with its presence",
+                self.other,
+                told.lapsed
+            );
+        }
         for (session, why) in told.unsaid {
             if self
                 .unstubbed
@@ -9312,8 +9349,8 @@ mod tests {
     // something of this end in their turn. Of what is asked a steer
     // passes a run, whoever asks it and whatever it does, since it is
     // written to a session's inbox and reads nothing of the run, and
-    // so do the talks a link says to follow and the carries it tells
-    // of, which it says by itself.
+    // so do the talks a link says to follow, the carries it tells of
+    // and the lend it hands, which it says by itself.
     #[test]
     fn no_ask_passes_a_run_said_before_it_but_a_steer_and_what_a_link_says_itself() {
         let share = want_of("QEST-20261126-SKIFF1", "one");
@@ -9333,11 +9370,15 @@ mod tests {
             assert_eq!(next, steer, "a steer goes ahead of the run before it");
         }
         for ask in reading_no_share() {
-            // A link says the talks it follows and the carries it tells
-            // of by itself, which no asker put in an order.
+            // A link says the talks it follows, the carries it tells of
+            // and the lend it hands by itself, which no asker put in an
+            // order.
             if matches!(
                 ask,
-                Frame::Steer { .. } | Frame::Follow { .. } | Frame::Carries { .. }
+                Frame::Steer { .. }
+                    | Frame::Follow { .. }
+                    | Frame::Carries { .. }
+                    | Frame::Hands(_)
             ) {
                 continue;
             }
@@ -9377,8 +9418,16 @@ mod tests {
             ask: 9,
             reply: Err("refused".to_owned()),
         };
+        // Our council on the lend handed (F16): a lend is handed by the
+        // link itself, and passes what stops a run or a lend as it does
+        // the run.
+        let handed = Frame::Hands(Hands {
+            lend: json!({}),
+            key: crate::lend::Key("a key".to_owned()),
+            feeds: Vec::new(),
+        });
         for stops in [Frame::Unrun { ask: 4 }, Frame::Unlend { ask: 2 }] {
-            for ahead in [steer_to(3), started.clone()] {
+            for ahead in [steer_to(3), started.clone(), handed.clone()] {
                 let mut queued: VecDeque<io::Result<Frame>> = [
                     share.clone(),
                     run_for(4, None),
@@ -9437,6 +9486,73 @@ mod tests {
                 "{said:?} and the steer behind it go ahead of the run and its share"
             );
         }
+    }
+
+    // Our council on #963 (F41): a lending end hands its lend by
+    // itself, as its link comes up, every ten minutes after and within
+    // a minute of a cut, so on a link whose shares take minutes one
+    // lands behind a kept run as a matter of course, and from then
+    // every steer typed waited for the shares again. No asker gave it
+    // an order, and hearing a run only hands the run on, so a lend
+    // handed behind one was ever taken as the run ran: heard early,
+    // this machine's node has the newer lend and its feeds sooner, or
+    // has them taken back sooner.
+    #[test]
+    fn the_lend_a_link_hands_by_itself_passes_a_run_kept_before_it() {
+        let share = want_of("QEST-20261126-SKIFF1", "one");
+        let hands = |key: &str| {
+            Frame::Hands(Hands {
+                // Told apart by more than the key, which no failure
+                // prints.
+                lend: json!({ "handed": key }),
+                key: crate::lend::Key(key.to_owned()),
+                feeds: Vec::new(),
+            })
+        };
+        let started = Frame::Started {
+            ask: 9,
+            reply: Err("refused".to_owned()),
+        };
+        for behind in [steer_to(3), started] {
+            let mut queued: VecDeque<io::Result<Frame>> = [
+                share.clone(),
+                run_for(4, None),
+                hands("the first"),
+                hands("the second"),
+                behind.clone(),
+            ]
+            .into_iter()
+            .map(Ok)
+            .collect();
+            let mut heard = Vec::new();
+            while let Some(next) = next_waiting(&mut queued) {
+                heard.push(next.expect("read"));
+            }
+            assert_eq!(
+                heard,
+                [
+                    hands("the first"),
+                    hands("the second"),
+                    behind.clone(),
+                    share.clone(),
+                    run_for(4, None),
+                ],
+                "each lend handed, in the order it was, and {behind:?} behind them go ahead \
+                 of the run and its share"
+            );
+        }
+        // An end yet to say its machine weighs a run by the same rule.
+        let mut queued: VecDeque<io::Result<Frame>> =
+            [share, run_for(4, None), hands("the first"), steer_to(3)]
+                .into_iter()
+                .map(Ok)
+                .collect();
+        let next = next_unheard(&mut queued).expect("a frame").expect("read");
+        assert_eq!(
+            next,
+            hands("the first"),
+            "a lend handed by an end yet to say its machine goes ahead of the run"
+        );
     }
 
     // A steer may be to the session a start said before it begins, a
@@ -11260,6 +11376,116 @@ mod tests {
         until(&kestrel, |store| held_of(store, "ospr01").is_none()).await;
         assert!(
             held_of(&kestrel, "wren01").is_some(),
+            "the stub of a session in reach went with it"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_stub_stands_on_where_a_link_with_its_machine_came_back_inside_the_hold() {
+        // Proves the stub a home node told a worker of another worker's
+        // session stands on past the hold from its link's drop where a
+        // link with that machine was let in since: the home holds each
+        // session such a link leaves unnamed from its Have, so one that
+        // says its presence inside that hold neither ends nor begins
+        // again at the machines told of it. A node back 15 seconds
+        // after its link dropped kept its sessions at home and still
+        // had each end and begin again at every other room (our round
+        // on #975, F8 and F21). And that the link back bounds it: with
+        // no presence said, the stub ends once the hold from that link
+        // is spent, and two looks more.
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let (skiff, kestrel) = (Memory::default(), Memory::default());
+        let lane = |session: &str| json!({"session": session, "groups": []});
+        kestrel.start_here("kest01", lane("kest01"), true);
+        let _to_kestrel = home_linked(&skiff, &kestrel, "kestrel", true, dir.path());
+        let lanes = [
+            ("ospr01", "osprey"),
+            ("hern01", "heron"),
+            ("gull01", "gull"),
+        ];
+        for (session, machine) in lanes {
+            skiff
+                .put_presence(session, machine, &lane(session))
+                .expect("a memory store puts");
+            skiff.mark_worker(machine, true);
+        }
+        until(&kestrel, |store| {
+            let told = |(session, _): &(&str, &str)| held_of(store, session).is_some();
+            lanes.iter().all(told)
+        })
+        .await;
+        let told = held_of(&kestrel, "ospr01").expect("the stub, told");
+        let hold = i64::try_from(ENDS_AFTER.as_millis()).expect("a few seconds");
+        let looks = i64::try_from((LOOK_EVERY * 2).as_millis()).expect("a few seconds");
+
+        // Osprey's link dropped a second more than the hold ago and
+        // one was let in two seconds ago, a second inside that hold,
+        // whose sessions have yet to say their presence: the stub has
+        // the hold from that link left to stand, however slowly this
+        // test runs, where a link counted only once the drop's hold
+        // is spent would have it end at the first telling.
+        skiff
+            .mark_admitted("osprey", now() - 2_000)
+            .expect("a memory store marks");
+        store::out_of_reach(&skiff, "osprey", now() - hold - 1_000, None);
+        told_past(&skiff, &kestrel, "home01").await;
+        assert_eq!(
+            held_of(&kestrel, "ospr01").as_ref(),
+            Some(&told),
+            "the stub didn't stand on as a link with its machine came back"
+        );
+        skiff
+            .put_presence("ospr01", "osprey", &lane("ospr01"))
+            .expect("a memory store puts");
+        told_past(&skiff, &kestrel, "home02").await;
+        assert_eq!(
+            held_of(&kestrel, "ospr01"),
+            Some(told),
+            "the stub moved as its session said its presence again"
+        );
+        assert!(
+            kestrel.gone().iter().all(|gone| gone.session != "ospr01"),
+            "the stub ended in between: {:?}",
+            kestrel.gone()
+        );
+
+        // Heron's link dropped a second short of twice the hold ago
+        // and one was let in inside the drop's hold, the hold and two
+        // looks and half a second ago, and none of its sessions has
+        // said its presence: the hold from that link is spent, so the
+        // stub is gone by the first telling past the marks, where a
+        // hold counted to its bound for any link since the drop would
+        // have it stand three seconds more.
+        skiff
+            .mark_admitted("heron", now() - hold - looks - 500)
+            .expect("a memory store marks");
+        store::out_of_reach(&skiff, "heron", now() - hold * 2 + 1_000, None);
+        told_past(&skiff, &kestrel, "home03").await;
+        assert!(
+            held_of(&kestrel, "hern01").is_none(),
+            "the stub stood past the hold from the link let in inside the drop's"
+        );
+
+        // Gull's link dropped twice the hold and ten seconds ago, and
+        // one was let in five seconds ago, as a node that links again
+        // and again without saying its sessions has: a link let in
+        // once the drop's own hold is spent holds no stub on, so none
+        // stands for as long as its machine keeps coming back (our
+        // round on this change, F1 and F15).
+        skiff
+            .mark_admitted("gull", now() - 5_000)
+            .expect("a memory store marks");
+        store::out_of_reach(&skiff, "gull", now() - hold * 2 - 10_000, None);
+        // An end is said ahead of a presence, so the stub is gone by
+        // the first telling past the marks, where a hold counted from
+        // the link let in would have it stand 17 seconds more.
+        told_past(&skiff, &kestrel, "home04").await;
+        assert!(
+            held_of(&kestrel, "gull01").is_none(),
+            "a link let in once the drop's hold was spent held the stub on"
+        );
+        assert!(
+            held_of(&kestrel, "ospr01").is_some(),
             "the stub of a session in reach went with it"
         );
     }
@@ -26539,10 +26765,11 @@ mod tests {
                 "what it heard from its home is kept so, whatever its home said: {kept}"
             );
         }
-        // Each is its sibling's by another way, which this machine's
-        // node can't see, so none is noted as kept from it: a node
-        // tells a sender whose line no link of its own sent on (#946).
-        for heard in held.overheard() {
+        // Each it heard from its home is its sibling's by another way,
+        // which this machine's node can't see, so none is noted as kept
+        // from it: a node tells a sender whose line no link of its own
+        // sent on (#946).
+        for heard in [&held.shared, &held.homes] {
             let far = skiff.far_has(heard).unwrap_or_default();
             assert!(
                 far.contains(&("wren".to_owned(), false)),
@@ -26671,6 +26898,73 @@ mod tests {
             went(&heard, &[&old]),
             "one set aside past its hour never went once both had said: {heard:?}"
         );
+    }
+
+    // Our round on row 23's rebuilt head (-000055 F1, F4, F7, F10): a
+    // word withheld was noted as held at the far end whoever said it,
+    // and a node tells no sender of a line a far end holds (#946). A
+    // word of a machine this one reached as a worker stops here, so
+    // that note kept back the one telling that would be true.
+    #[tokio::test(start_paused = true)]
+    async fn a_word_a_worker_labelled_is_noted_at_no_end_it_is_withheld_from() {
+        // Proves a word this machine keeps as the word of a machine it
+        // reached as a worker isn't noted as held at a sibling it is
+        // withheld from, which has no other way to it, so the node
+        // tells its sender it reached nobody. A sibling's own word,
+        // kept as a worker's too, is noted there still, since that
+        // sibling sends it where it leads; so is one heard from the
+        // home, whoever it was said on, since the home sends it. And a
+        // word that waits on what an end declares is noted at none, so
+        // its sender is told of it while it waits.
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let noted = |store: &Memory, id: &String, machine: &str| {
+            let far = store.far_has(id).unwrap_or_default();
+            far.iter().any(|(has, _)| has == machine)
+        };
+        let silent = Far {
+            machine: "osprey",
+            costs: None,
+            ..SIBLING
+        };
+
+        // Osprey is one skiff reached as a worker; gull is a sibling,
+        // let in as a peer is, whose word skiff's link kept as a
+        // worker's all the same.
+        let room = dir.path().join("room");
+        let skiff = skiff_among_rooms();
+        skiff.mark_worker("osprey", true);
+        let held = SkiffsLines::held((&skiff, &room.join("home"), true)).await;
+        let (siblings, said) = SkiffsLines::line(5, "GU11ED");
+        skiff.send_here(&siblings, said_on_worker(said, "gull"));
+        let (relayed, said) = SkiffsLines::line(6, "0SPREY");
+        let mut said = said_on_worker(said, "osprey");
+        said["heardFrom"] = json!("tern");
+        skiff.send_here(&relayed, said);
+        let (_end, mut lines, _writing) = skiff_linking(&skiff, (&room, true), SIBLING).await;
+        through_keeps(&mut lines, 2).await;
+        let waiting = (&*dir.path().join("waiting"), true);
+        let (waits, waited, _) = passed_on(waiting, silent).await;
+
+        assert!(
+            !noted(&skiff, &held.labelled, "wren"),
+            "a word that stops here is noted as its sibling's another way"
+        );
+        assert!(
+            noted(&skiff, &siblings, "wren"),
+            "a sibling's own word, which it sends itself, isn't noted as held there"
+        );
+        for heard in [&held.shared, &held.homes, &relayed] {
+            assert!(
+                noted(&skiff, heard, "wren"),
+                "a word its home sends its sibling isn't noted as held there"
+            );
+        }
+        for heard in waited.overheard() {
+            assert!(
+                !noted(&waits, heard, "osprey"),
+                "a word that waits is noted at an end yet to say what it declares"
+            );
+        }
     }
 
     /// The sessions `store` keeps through tern, in order.
