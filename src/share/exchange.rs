@@ -10871,18 +10871,25 @@ mod tests {
     #[test]
     fn the_log_says_again_what_stays_home_from_a_reader_given_a_quest_again() {
         let (skiff, mut near) = read_by_tern(&[("note.md", 6)]);
+        let note = handed("note.md");
         let before = crate::lines::said().len();
         holds_said(&mut near);
+        assert!(sent(&mut near, &note).is_empty(), "asked for, it is unsent");
         skiff.places.take_back("tern", QUEST).expect("taken back");
         holds_said(&mut near);
         skiff.places.give("tern", QUEST).expect("given again");
         let said = holds_said(&mut near);
         assert!(
-            said.contains("record/README.md") && !said.contains(&handed("note.md")),
+            said.contains("record/README.md") && !said.contains(&note),
             "given again to read, it is said the quest without its handover: {said:?}"
         );
         let told = stay_home_said(before);
         assert_eq!(told.len(), 2, "and the log says so each time: {told:?}");
+        // Council 000095: as it says each time the first ask refused.
+        assert!(sent(&mut near, &note).is_empty(), "asked for again");
+        let unsent = |line: &&String| line.contains(", is not sent it, nor is any other");
+        let refused = crate::lines::said()[before..].iter().filter(unsent).count();
+        assert_eq!(refused, 2, "the log says its ask unsent each time too");
     }
 
     // What stayed home was let go as the Holds that names it was made,
@@ -10992,8 +10999,9 @@ mod tests {
     // look that leaves a file there where such an ask was kept before.
     #[test]
     fn an_ask_refused_a_reader_is_said_once_and_spends_no_line_of_what_stays_home() {
-        let (skiff, mut near) = read_by_tern(&[("note.md", 6), ("more.md", 4)]);
+        let (skiff, mut near) = read_by_tern(&[("note.md", 6), ("more.md", 4), ("gone.md", 5)]);
         let [note, more, later] = ["note.md", "more.md", "later.md"].map(handed);
+        let handover = skiff.places.scratch.join(QUEST).join(HANDOVER);
         skiff
             .places
             .give_to_write("tern", QUEST)
@@ -11003,17 +11011,29 @@ mod tests {
             said.contains(&note) && said.contains(&more),
             "a writer is said them: {said:?}"
         );
+        fs::remove_file(handover.join("skiff/gone.md")).expect("taken away");
+        holds_said(&mut near);
         skiff.places.give("tern", QUEST).expect("taken back");
         let before = crate::lines::said().len();
-        assert!(
-            sent(&mut near, &note).is_empty() && sent(&mut near, &more).is_empty(),
-            "asked for once the worker only reads, neither is sent"
-        );
         let refused_since = |before: usize| -> Vec<String> {
             let unsent = |line: &&String| line.contains(", is not sent it, nor is any other");
             let said = crate::lines::said();
             said[before..].iter().filter(unsent).cloned().collect()
         };
+        // Council 000095: an ask for no file that stands here spends no
+        // line and is kept nowhere, whatever name the worker chose.
+        let [gone, never] = ["gone.md", "never.md"].map(handed);
+        assert!(
+            sent(&mut near, &gone).is_empty() && sent(&mut near, &never).is_empty(),
+            "one taken away and one that never was are sent nothing"
+        );
+        let refused = refused_since(before);
+        assert!(refused.is_empty(), "and the log says neither: {refused:?}");
+        assert!(near.home.is_empty(), "nor is either kept");
+        assert!(
+            sent(&mut near, &note).is_empty() && sent(&mut near, &more).is_empty(),
+            "asked for once the worker only reads, neither is sent"
+        );
         let refused = refused_since(before);
         assert_eq!(refused.len(), 1, "the log says so once: {refused:?}");
         assert!(
@@ -11024,7 +11044,6 @@ mod tests {
         assert!(told.is_empty(), "no look left one home yet: {told:?}");
 
         // One joins the handover: the first a look leaves home.
-        let handover = skiff.places.scratch.join(QUEST).join(HANDOVER);
         fs::write(handover.join("skiff/later.md"), "later\n").expect("written");
         let said = holds_said(&mut near);
         assert!(!said.contains(&later), "it stays home: {said:?}");
@@ -11098,11 +11117,18 @@ mod tests {
             })
             .expect("skiff hears it asked")
         };
+        let began = crate::lines::said().len();
         assert!(
             !holds_said(&mut near).contains(CORPUS),
             "one no carry names is withheld for its size"
         );
         assert!(asked(&mut near).is_empty(), "and not sent when asked");
+        // Council 000095: withheld for its size, not from a reader.
+        let unsent = |line: &String| line.contains(", is not sent it, nor is any other");
+        assert!(
+            !crate::lines::said()[began..].iter().any(unsent),
+            "which the log doesn't say stays home from a reader"
+        );
 
         let before = crate::lines::said().len();
         let back = near.hear(asks_by_name(CORPUS)).expect("heard");
@@ -15082,6 +15108,13 @@ mod tests {
         let at = lend_path(&skiff, QUEST, "request.json");
         fs::remove_file(&at).expect("taken away");
         holds_said(&mut near);
+        let kept = skiff.places.ledgers().hold(QUEST).expect("held").ledger;
+        assert!(
+            kept.files
+                .get(&lent)
+                .is_some_and(|here| here.hash.is_none()),
+            "which the ledger keeps as taken away"
+        );
         fs::write(&at, request).expect("written again");
         assert_eq!(
             says(&mut near, &[(&lent, holding(request.as_bytes()))]),
