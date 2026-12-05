@@ -113,28 +113,43 @@ week is over. An id says when only where it is of the mesh's whole
 shape, `<millis>-<from>-<pid>-<tail>`, its stamp of thirteen digits
 or more and no zero before them: a name that merely opens with a
 number, as one for a date, a count or a time in seconds does, is no
-message's and is left. A hold a week old goes with the rest, ended
-or not.
+message's and is left. The shape is read one way wherever the node
+reads it, as it keeps a worker's message and as it tidies: digits
+alone for the stamp, with no zero before them, and for the process,
+whose number is one a machine gives, a sender that is all between
+the two and isn't empty, so may hold `-`, `@` or `_`, and letters or
+digits after. No harness or node mints a signed stamp or process,
+or a zero before a stamp, so a worker's message whose id holds one
+is refused. A file at the top whose name opens with such a
+stamp yet is of another shape is never moved or let go, and the log
+says how many there are and the first by name, once and again where
+either changes. A hold a week old goes with the rest, ended or not.
 
 The node's week is counted by its own clock. Where the newest message
 the folder holds was itself sent over a week before that clock, the
-node moves nothing and lets nothing go, and its log says so once:
-either no message was sent for a week or the clock is ahead, and it
-can't tell which. The newest is of those at the top, or where that
-one is as old or none is there, of the latest day's folder that holds
-any. A day's folder the node can't list on the way leaves the newest
-unknown, so nothing goes and the log says that refusal in its place.
+node moves nothing and lets nothing go, and its log says so, with
+the newest's stamp and how many messages the top holds, as it first
+finds it and again each day it stays so: either no message was sent
+for a week or the clock is ahead, and it can't tell which, though a
+count that grows from day to day is the clock's. The newest is of
+those at the top, or where that one is as old or none is there, of
+the latest day's folder that holds any. A day's folder the node
+can't list on the way leaves the newest unknown, so nothing goes
+and the log says that refusal in its place, as often, and that
+nothing is tidied.
 The bound holds only until a message stamped by that clock is kept:
 a clock that stays ahead while sessions go on sending reads as a
 week gone by, and what was kept before it goes. What a tidy is
 refused the reading, moving or letting go of it leaves, and the log
-says how many and the first with its reason; a file gone since the
-tidy listed it is no refusal.
+says how many and the first with its reason, once while the same
+stands and again where it changes; a file gone since the tidy listed
+it is no refusal.
 
 With the messages go what was left beside them. A read marker,
 `.read-<ADDRESS>`, holds the id of the last message its session read,
-and goes once that message is a week old, so older than any message
-kept; one that holds no id of that shape is left, and a node says so
+whole and with nothing after it, a node's own among them, and goes
+once that message is a week old, so older than any message kept;
+one that holds no id of that shape is left, and a node says so
 once, sixteen more of them each tidy up to 256. A write
 staged and never renamed into place goes once it was last touched a
 week ago: a plain file in `messages/.writing/`, or one at the top of
@@ -861,7 +876,17 @@ The lines are:
     Have, the talks the sending end follows that no stage has ended and
     that were written within a day, with how many bytes of each it has,
     so the other end carries on with those whose files are on its
-    machine, across a dropped link.
+    machine, across a dropped link. An end no worker by its way in
+    is told them as the link opens only where the word is sure to
+    be wanted: it made the sending machine, or that machine is no
+    worker by what it declares, or the other end has said it is
+    none. A machine that declares itself a worker says none to
+    another that does, which would drop them, and the names of a
+    room's talks are no sibling's to hear. Where either has yet to
+    say what it is the telling waits for that word, and is made at
+    the next look once the other end says it is no worker. An end
+    whose hello takes no facts never says what it is, so it is
+    told only by a machine that is no worker or one it made.
 12. `{"Replies": {"address", "id", "from", "lines"}}`: what a
     session on the sending end's machine added to a talk's file, from
     byte `from` on to the end of a whole line, looked for each second:
@@ -875,7 +900,10 @@ The lines are:
     carried, as does a day with nothing written. What a file holds
     past such a stage crosses only while the link that carried the
     stage stands: the other end asks for no more of a talk whose copy
-    holds one.
+    holds one as a link opens. One it asks for again within the
+    link, for a reply that left its copy short, is followed anew,
+    until a stage past where it asked from ends it or a day passes
+    with nothing written.
 13. `"HandedOver"`: the sending end's machine has handed over, sent at
     each minute's Machine to an end that `releases`, once that machine
     declares `leaves_at` before the year 3000, no work runs there, and
@@ -1334,7 +1362,19 @@ Three seams shape a link:
   presence that came up short judges no talk a worker's own: a
   reply is dropped by it, and what it would have told of as the
   link opens is told at the first look a whole one is read by,
-  however many talks are open. A link
+  however many talks are open. A reading that fails outright is
+  judged by no more: a reply is dropped by it, the telling and the
+  asking wait for one that is made, the log says so once, and no
+  look at talks ends the link by it; a reading made to say presence,
+  as a change, a keep and a link's opening make, ends it still. A
+  reply that leaves this end's copy short of what it
+  carried, as one that began past the copy's end or one this end
+  couldn't write, has its talk asked for again the same way,
+  whatever the other end is, so the talk doesn't go silent while
+  the link stands; while the writing in a talk fails the next ask
+  for that talk waits a look, then two, doubling to eight. It is
+  asked for so though the copy holds a `replied` or `failed` stage,
+  and the other end then holds no stage against it. A link
   judges a message to a group by the presences kept, so a worker is
   carried one that a session within reach lists only where a
   session of its own is kept listing it; a group no presence names
@@ -6713,8 +6753,8 @@ taken after it, which the link names from then. Another build taken
 meanwhile and pointed back to it leaves it. It is said by the
 `taken` fact too while that is the last ending, which is all that
 says so where the link couldn't be written. Tried again and failing
-again, the build stands `unproved` still, its link having named it
-before that trial too, so there is no build to point back to.
+again, the build stands `unproved` still: it was the build before
+that trial too, so there is no build to point back to.
 
 A build on trial started a second time before it proved itself
 crashed or was stopped first, and is pointed back: the link is made
@@ -6761,8 +6801,14 @@ longer names the build by then, pointed away by another hand, it says
 names. Refused, or
 unanswered by then, it points the link back and stops to be started
 on the build before, and is ended if it hasn't stopped a minute and
-a half later. A link that can't be pointed back is left, and the
-node runs on as the build taken, never restarted onto it: it removes
+a half later. A link that can't be pointed back is left, as is one
+whose build was the build before its trial too, a build tried again,
+which has none to go back to and stays held by nix as the build
+taken; where another hand pointed that build's link away by then,
+the link is left as it was pointed, `links/mycelium.taken` and the
+trial are removed, and the node says `pointed back` and stops, to be
+started as what the link names. The node otherwise runs on as the
+build taken, never restarted onto it: it removes
 `links/mycelium.was` and `links/mycelium.started`, so a later take is
 not refused for a trial that can't end, having first made
 `links/mycelium.unproved` name the build, and says the take ended
@@ -6800,8 +6846,9 @@ of its unit's keeps its link until a hand removes it.
 
 `taken` is `{"kind", "path", "ended", "why"?, "at"}`: `ended` is
 `took`, or `pointed back`, `unproved` or `let go` with `why`:
-`unproved` where the link couldn't be pointed back and still names
-the build, and `let go` where the node removed its link for its
+`unproved` where the link still names the build, which couldn't be
+pointed back or was the build before its trial too, and `let go`
+where the node removed its link for its
 unit's newer build. `at` is when, to the second. It
 is kept as the machine's `taken` fact, which is the record, since a
 node that restarts answers before it knows. An answer alone may say
@@ -8054,7 +8101,10 @@ most once a minute each, never what either held. It says a read
 refused as well, by the hold where the node names one, once a minute
 for each of its reasons: that no cell here senses by the address
 asked, that one does which the hold isn't known to run, or why no one
-hold is named. No such line holds a word of the ask.
+hold is named. A wait refused for one of those is said as a read is.
+One refused as a wait is said so, by its hold or with why none is
+named, and why: that it names no `within`, or that four of its
+session's asks wait already. No such line holds a word of the ask.
 
 A room's session reads the realm through the worker socket as well,
 since it has no node socket to ask. A connection opening with
