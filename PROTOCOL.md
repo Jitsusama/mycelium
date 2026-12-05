@@ -1908,8 +1908,8 @@ writing: until a command gives the attachments, they are taken back
 with the quest by `unshare --from`, or by the mark written empty,
 after which they stay home as before. A build from before the mark
 reads it as a reader's, and writes it empty at its next share to
-that machine. Of a quest given to write, the files of its record the worker holds other than
-this machine's copy are asked for whole, eight at a time and the
+that machine. Of a quest given to write, the files of its record the
+worker holds other than this machine's copy are asked for whole, eight at a time and the
 rest each in its turn as one comes, and nothing it sends unasked or
 past 16 MiB is staged. No more than 10,000 of a quest's files wait
 their turn, and one past that is asked once the worker says it again.
