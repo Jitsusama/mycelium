@@ -952,6 +952,12 @@ than this machine's copy are asked for whole, eight at a time and the
 rest each in its turn as one comes, and nothing it sends unasked or
 past 16 MiB is staged. No more than 10,000 of a quest's files wait
 their turn, and one past that is asked once the worker says it again.
+A worker names the hash each piece is staged under, so what it has
+staged here is held to a bound: a first piece under another hash takes
+the place of what was staged of its file, and with 16 of its files
+crossing in pieces, a gate's among them, the first piece of another
+isn't staged and is said in the node's log; a record file's ask then
+lapses and is made again in its turn.
 One it says again while pieces of it are staged under another hash
 changed there since, so it is asked again from its start, as a node's
 is; with none staged, the ask already out brings it as it is, and

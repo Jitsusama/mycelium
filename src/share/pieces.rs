@@ -30,6 +30,9 @@ pub const PIECE: u64 = 64 * 1024;
 #[derive(Debug, Clone)]
 pub struct Pieces {
     folder: PathBuf,
+    /// The most crossings staged here at once, where the machine is held
+    /// to a bound ([`Self::at_most`]).
+    most: Option<usize>,
 }
 
 /// What a piece staged leaves.
@@ -50,7 +53,52 @@ impl Pieces {
     pub fn from(state: &Path, other: &str) -> Self {
         Self {
             folder: state.join("pieces").join(other),
+            most: None,
         }
+    }
+
+    /// These, holding at most `most` crossings at once and one a file: a
+    /// first piece under another hash takes the place of what was staged
+    /// of its file, and one of a file past the most isn't to be staged
+    /// ([`Self::makes_room`]). A worker names the hash each piece is
+    /// staged under, so without this what one sends could fill the disk.
+    #[must_use]
+    pub fn at_most(self, most: usize) -> Self {
+        Self {
+            most: Some(most),
+            ..self
+        }
+    }
+
+    /// Makes room for a crossing of file `key` of quest `id` to begin
+    /// under `hash`, where these are held to a bound: what was staged of
+    /// the file under another hash goes, and `false` is said where as
+    /// many crossings of other files are staged as there may be, so its
+    /// first piece isn't to be staged.
+    pub fn makes_room(&self, id: &str, key: &str, hash: &str) -> io::Result<bool> {
+        let Some(most) = self.most else {
+            return Ok(true);
+        };
+        let path = self.staged_at(id, key, hash);
+        let prefix = format!("{}-", Self::name_of(id, key));
+        let entries = match fs::read_dir(&self.folder) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(true),
+            Err(error) => return Err(error),
+        };
+        let mut others = 0;
+        for entry in entries {
+            let entry = entry?;
+            if !entry.file_name().to_string_lossy().starts_with(&prefix) {
+                others += 1;
+            } else if entry.path() != path {
+                match fs::remove_file(entry.path()) {
+                    Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                    _ => {}
+                }
+            }
+        }
+        Ok(others < most)
     }
 
     /// Clears every crossing an earlier link left unfinished.

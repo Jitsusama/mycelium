@@ -435,6 +435,13 @@ const MOST_NESTED: usize = 16;
 /// worker to write as well as read ([`Places::give_to_write`]).
 const WRITES: &[u8] = b"write\n";
 
+/// The most files a worker may have crossing in pieces, staged here, at
+/// once ([`Pieces::at_most`]): two quests' turns of what it wrote, or its
+/// gates' bundles beside them. A worker names the hash a piece is staged
+/// under and how many files it holds, so without a bound what it sends
+/// could fill this machine's disk.
+const WORKER_CROSSINGS: usize = 16;
+
 /// The largest file a worker given a quest to write may send of it, in
 /// bytes: a quest's record is words, and a worker is held to what this
 /// machine asks of it.
@@ -1050,6 +1057,7 @@ impl Exchange {
         Self {
             worker: true,
             above: Above::Withheld,
+            pieces: self.pieces.clone().at_most(WORKER_CROSSINGS),
             ..self
         }
     }
@@ -1539,6 +1547,10 @@ impl Exchange {
             self.gate_off_its_hash(id, key);
             return Vec::new();
         };
+        if at == 0 && !self.pieces.makes_room(id, key, hash).unwrap_or(false) {
+            said!("{}", crossings_full(&self.other, id, key));
+            return Vec::new();
+        }
         match self.pieces.stage(id, key, hash, at, len, &body) {
             Ok(Staged::More(next)) => vec![Say::Want {
                 quest: id.to_owned(),
@@ -3564,6 +3576,11 @@ impl Exchange {
         let body = STANDARD
             .decode(body)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        // Its ask lapses, and is made again in its turn.
+        if at == 0 && !self.pieces.makes_room(id, key, hash)? {
+            said!("{}", crossings_full(&self.other, id, key));
+            return Ok(Vec::new());
+        }
         match self.pieces.stage(id, key, hash, at, len, &body)? {
             Staged::More(next) => {
                 // The next piece is asked in the same turn as the first,
@@ -4382,6 +4399,17 @@ fn withheld_want(other: &str, file: &str, quest: &str) -> String {
         crate::declared::controls_escaped(quest),
     );
     format!("gate: {other} asked for {file} of {quest}, which no worker is served (withheld)")
+}
+
+/// What the log says of file `key` of quest `id`, whose first piece
+/// worker `other` sent with [`WORKER_CROSSINGS`] of other files staged.
+fn crossings_full(other: &str, id: &str, key: &str) -> String {
+    format!(
+        "{other}, a worker, has sixteen crossings staged here, so {} of {} isn't begun \
+         until one of them ends",
+        crate::declared::controls_escaped(key),
+        crate::declared::controls_escaped(id),
+    )
 }
 
 /// Drops what was staged of file `key` of quest `id`, as its crossing is
