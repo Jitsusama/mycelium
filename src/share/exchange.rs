@@ -11905,7 +11905,7 @@ mod tests {
             "one no carry names is withheld for its size"
         );
         assert!(asked(&mut near).is_empty(), "and not sent when asked");
-        // Council 000095: withheld for its size, not from a reader.
+        // Council 000095: withheld for its size, and tern no reader.
         let unsent = |line: &String| line.contains(", is not sent it, nor is any other");
         assert!(
             !crate::lines::said()[began..].iter().any(unsent),
@@ -19781,8 +19781,9 @@ mod tests {
     // which gives it far more. A mark of `attachments` in `given` gives
     // a reader the quest's attachments whole: what stayed home of them
     // is said at the next look that stands, each is sent when asked,
-    // and the handover stays home all the same. A share that says
-    // nothing of them takes none back, as with writing.
+    // and the scratch, its handover with it, stays home all the same.
+    // A share that says nothing of them takes none back, as with
+    // writing.
     #[test]
     fn a_reader_given_the_attachments_is_sent_the_large_ones_and_no_handover() {
         const GALLERY: &str = "record/attachments/gallery.png";
