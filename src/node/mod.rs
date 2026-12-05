@@ -32839,6 +32839,7 @@ esac
             worker: Some(Worker {
                 socket: worker.clone(),
                 uid,
+                says_wanted: false,
             }),
             ..bare(dir.path().join("steer"), Some(holds))
         };
@@ -32923,6 +32924,7 @@ esac
             let said = serve_workers(Some(Worker {
                 socket: socket.clone(),
                 uid: own + 1,
+                says_wanted: false,
             }))
             .map(|served| served.map(|(worker, _)| worker))
             .expect_err("it isn't served");
