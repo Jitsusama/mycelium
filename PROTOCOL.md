@@ -2134,7 +2134,13 @@ the quest was offered:
   shared and `waited` its seconds. A wait for a worker counts no
   scratch file withheld from it for its size, in `files` or as lacking,
   and names up to 20 of those it doesn't hold as `withheld`, with the
-  size they pass, in bytes, as `larger_than`;
+  size they pass, in bytes, as `larger_than`. A wait for a worker
+  given the quest only to read counts nothing of its handover and no
+  attachment larger than 256 KiB either, in `files` or as lacking,
+  and names none of them as `withheld`: such a worker reads the quest
+  by its README, its journey, its documents and the briefs they
+  cite, and is held once it holds those, whatever of the rest has
+  crossed;
 - not held, exiting 1: the same with `"held": false`, up to 20 of the
   files it lacks as `lacking`, and a `reason`, with `why` in words, also
   said on stderr: `refused` when the quest couldn't be shared, the
