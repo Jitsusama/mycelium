@@ -1070,17 +1070,18 @@ impl Say {
     }
 }
 
-/// The most a Holds a look says holds of a quest's files, as the bytes
-/// their keys and states are written in: a Holds is one line on the
-/// link, and one naming every file of a quest said anew grew with the
-/// quest, 64 MiB at some 160,000 files. A file whose key and state
-/// alone are longer is said in a Holds of its own. The most a link's
-/// line may be is to be held well over this, since only what a look
-/// says of a quest is cut so: a state grows as a worker's settled
-/// version is joined into it after ([`Exchange::over_theirs`]), and
-/// the Holds an end answers one heard with, naming the deletions it
-/// took, is as long as what it heard, and as all it kept of the quest
-/// where it kept several to hear as one ([`Exchange::keep_back`]).
+/// The most a Holds this end says holds of a quest's files, as the
+/// bytes their keys and states are written in: a Holds is one line on
+/// the link, and one naming every file of a quest said anew grew with
+/// the quest, 64 MiB at some 160,000 files. A file whose key and state
+/// alone are longer is said in a Holds of its own, so the most a
+/// link's line may be is to be held over the longest state a file may
+/// have. Every Holds is cut so as it is said ([`cut`]), a look's and
+/// an answer's alike: the one naming the deletions this end took is
+/// otherwise as long as what it heard, and as all it kept of the
+/// quest where it kept several to hear as one
+/// ([`Exchange::keep_back`]), and a state grows as a worker's settled
+/// version is joined into it ([`Exchange::over_theirs`]).
 pub(crate) const HOLDS_LARGEST: usize = 4 << 20;
 
 /// How many bytes `value` is written in on the link, or more than any
@@ -1128,6 +1129,21 @@ fn holds_of(id: &str, mut files: BTreeMap<String, State>) -> Vec<Say> {
     }
     holds.push(said(next));
     holds
+}
+
+/// What this end says in `says`, each Holds among it cut to the most
+/// one holds ([`holds_of`]) and the rest as they were, in their order.
+/// Run over all an end says, last, so no Holds is longer for where it
+/// was made or for what was joined into it since.
+fn cut(says: Vec<Say>) -> Vec<Say> {
+    let mut cut = Vec::with_capacity(says.len());
+    for say in says {
+        match say {
+            Say::Holds { quest, files } => cut.extend(holds_of(&quest, files)),
+            other => cut.push(other),
+        }
+    }
+    cut
 }
 
 /// What of a file is sent as it is asked for.
@@ -3277,17 +3293,19 @@ impl Exchange {
         let looked = self.look_quests();
         turns.extend(self.ask_in_turn());
         turns.extend(self.outbox_again());
-        match looked {
+        let says = match looked {
             Ok(mut says) => {
                 says.extend(turns);
-                Ok(self.over_theirs(says))
+                says
             }
-            Err(error) if turns.is_empty() => Err(error),
+            Err(error) if turns.is_empty() => return Err(error),
             Err(error) => {
                 said!("sharing quests with {}: {error}", self.other);
-                Ok(self.over_theirs(turns))
+                turns
             }
-        }
+        };
+        // Cut last, after a worker's versions are joined in.
+        Ok(cut(self.over_theirs(says)))
     }
 
     /// Holds quest `id`'s ledger to enter what a look found: each file of
@@ -3663,7 +3681,9 @@ impl Exchange {
             self.above_again |= changed.contains(README);
             let files = self.files_said(&id, &ledger, (!anew).then_some(&changed), &carried);
             if !files.is_empty() || anew {
-                holds.extend(holds_of(&id, files));
+                // One here, cut to its most as all this end says is.
+                let quest = id.clone();
+                holds.push(Say::Holds { quest, files });
             }
             let reads = self.worker && !self.writes(&id);
             shares.insert(id, told_of(&ledger, (carried.readme_alone, reads), ended));
@@ -4298,14 +4318,15 @@ impl Exchange {
     }
 
     /// Takes what the other end said, returning what this end says back,
-    /// to a worker over what it said ([`Self::over_theirs`]).
+    /// to a worker over what it said ([`Self::over_theirs`]), each Holds
+    /// of it no longer than a look's ([`cut`]).
     ///
     /// # Errors
     ///
     /// As [`Self::answer`] fails.
     pub fn hear(&mut self, say: Say) -> io::Result<Vec<Say>> {
         let says = self.answer(say)?;
-        Ok(self.over_theirs(says))
+        Ok(cut(self.over_theirs(says)))
     }
 
     /// Takes what the other end said, returning what this end says back.

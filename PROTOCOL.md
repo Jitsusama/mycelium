@@ -302,10 +302,9 @@ come, until an end turned away has its reading dropped.
 
 No line after the first has a most length yet. Three frames an end
 sends as it should have no largest: a `Have`, which names every
-message in reach; a `Holds`, which a look cuts at 4 MiB of keys and
-states, but which is longer where one file's state is, where it
-answers with the deletions an end took, and where a worker's settled
-versions are joined into it; and a `Replies`, which says in one line
+message in reach; a `Holds`, which an end cuts at 4 MiB of keys and
+states wherever it says one, but which is longer where one file's
+key and state are; and a `Replies`, which says in one line
 all a talk wrote since it was last read. A `File` sent whole, to an
 end built before files crossed in pieces, carries no more than 32 MiB
 of the file, so its line is under 45 MiB but for the file's state,
@@ -2588,11 +2587,11 @@ hearing the other end is said at the next look:
   counts as in use.
   An end older than `ended` names none, so a quest stays shared with
   it.
-- `{"Holds": {"quest", "files"}}`: each changed file's state. What a
-  look says of a quest is one `Holds` where its files' keys and
-  states are written in 4 MiB or less, and otherwise as many as hold
-  that much each, a file longer alone in one of its own, so the line
-  doesn't grow with the quest. The README is in the first, whatever
+- `{"Holds": {"quest", "files"}}`: each changed file's state. What
+  an end says of a quest at once is one `Holds` where its files' keys
+  and states are written in 4 MiB or less, and otherwise as many as
+  hold that much each, a file longer alone in one of its own, so the
+  line doesn't grow with the quest. The README is in the first, whatever
   sorts before it, as an end where the quest ended takes it up again
   by the README of the `Holds` it hears; the rest are heard as any
   later `Holds` is, each naming only some of the quest's files.
@@ -2602,11 +2601,13 @@ hearing the other end is said at the next look:
   of a README they don't name. Where it keeps a `Holds` back, as
   while the quests above are withheld, a later one is joined to
   what was kept and so names the README it kept. An end built
-  before this says it of each. Only
-  what a look says is cut so: the `Holds` an end answers one with,
-  of deletions it took, is as long as what it heard, and as all it
-  kept of the quest where it kept several to hear as one; and a
-  state grows where a worker's settled version is joined into it.
+  before this says it of each. Every
+  `Holds` an end says is cut so, as the last thing done to it: what
+  a look says, the `Holds` an end answers one with, of deletions it
+  took, which is otherwise as long as what it heard, and as all it
+  kept of the quest where it kept several to hear as one, and one
+  whose states grew as a worker's settled versions were joined into
+  them. An end built before this cut only what a look says.
 - `{"Want": {"quest", "file", "at"}}`: a file whose state is newer
   there, from offset `at`. An end older than `at` names none and is
   sent the file whole, but a worker one over 16 MiB from its first

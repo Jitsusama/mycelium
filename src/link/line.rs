@@ -18,10 +18,9 @@
 //!
 //! No line after the first has a most yet. Three frames an end sends
 //! as it should have no largest: a `Have`, which names every message
-//! in reach; a `Holds`, which a look cuts at 4 MiB of keys and states,
-//! but which is longer where one file's state is, where it answers
-//! with the deletions an end took, and where a worker's settled
-//! versions are joined into it; and a `Replies`, which carries all a
+//! in reach; a `Holds`, which an end cuts at 4 MiB of keys and states
+//! wherever it says one, but which is longer where one file's key and
+//! state are; and a `Replies`, which carries all a
 //! talk grew by since the last look. A `File` sent whole, to an end
 //! built before pieces, carries no more than 32 MiB of the file, so
 //! its line is under 45 MiB but for the file's state, which is as
