@@ -7073,8 +7073,32 @@ or an error, after the line before it where that is no warning or
 hint, else its last words, and naming the remote without the name
 and password a URL carries; nothing a run before fetched is read.
 One run at a time holds the stores: a second waits two
-seconds for them, then ends 1, saying so. For each kind, mycelium
-before the harness, it does the first of these that holds:
+seconds for them, then ends 1, saying so.
+
+Given `--signers FILE`, a run lays nothing from a tip none of the
+signers `FILE` names signed: it ends 1 before it reads a record,
+printing no line, saying the tip is signed by no signer the file
+names and what git said of it, and what is laid stays. `FILE` names a
+signer a line as ssh names those allowed, `PRINCIPAL KEYTYPE KEY`,
+and the tip is held to it as `git verify-commit` holds a commit, by
+`ssh-keygen`: the commit itself is signed with an ssh key the file
+names, valid at the commit's own time where the file bounds one. A
+tip signed some other way, by a key this account's own keyrings
+hold, is signed by no signer. The file is read only where it is a
+plain file of this account's or of root's that no group and no other
+may write, in a folder of theirs the same holds of, or one that lets
+only a name's owner move it, reached through folders no other
+account could put another in; a link on the way is followed where
+the same holds of the folder it is in, and a file of several names
+is read. Any other file is no file of signers, and ends the run 1 as
+an unsigned tip does. The check is as good as the key: it holds the
+branch to its builder only where the builder signs with a key no
+other hand that pushes to the remote holds, and it holds the tip
+alone, so it says nothing of the commits before it nor that `path`
+is the build of `sha`.
+
+For each kind, mycelium before the harness, a run does the first of
+these that holds:
 
 1. The tip holds no file of the kind's name: nothing, and what is
    laid in `DIR` stays, so a branch that loses a record takes no
@@ -7089,9 +7113,9 @@ before the harness, it does the first of these that holds:
    is laid stays. The branch of records may be one any hand that
    pushes to the remote could move; this holds a record of mycelium
    to commits the line the builds are made from holds, and no more:
-   it says nothing of who published it, nor that `path` is that
-   commit's build, and a harness's record names a commit of another
-   remote, so it is held to none.
+   it says nothing of who published it, which `--signers` does, nor
+   that `path` is that commit's build, and a harness's record names
+   a commit of another remote, so it is held to none.
 4. What is laid in `DIR` is the same, byte for byte: nothing.
 5. Otherwise it lays the record whole in `DIR` as the follower reads
    one, making `DIR` where it isn't there as its account's alone.
