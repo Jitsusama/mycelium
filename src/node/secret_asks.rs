@@ -343,16 +343,45 @@ pub(super) fn awaited(sessions: &[Session], ask: &Ask) -> bool {
 }
 
 /// Whether the session that raised `ask` is leaving the machine it
-/// asked from on a carry, by the carries `told` and what `sessions`
-/// say, seen from `here`; what holds an answer for one that is stands
-/// here holding none.
+/// asked from on a carry, so an answer steered there now could be
+/// lost: a carry takes no steer inbox along. `told` is the carries
+/// each machine's node told of, the newest first, and the newest of
+/// that session says: it takes it from that machine, was ordered no
+/// earlier than the want was raised, since an older one was over
+/// before it came to ask, and is not refused; nor do `sessions` say
+/// it running there again after it left on it. Any machine can tell
+/// of a carry, so only this node, `here`, and the node of the machine
+/// it asked from are believed, as they are of where a session has
+/// moved ([`Asked::stops`]).
 pub(super) fn leaving(
-    _told: &BTreeMap<String, Vec<Value>>,
-    _sessions: &[Session],
-    _ask: &Ask,
-    _here: &str,
+    told: &BTreeMap<String, Vec<Value>>,
+    sessions: &[Session],
+    ask: &Ask,
+    here: &str,
 ) -> bool {
-    false
+    let time = |at: &str| at.parse::<jiff::Timestamp>().ok();
+    let since = ask.want.rsplit_once('@').and_then(|(_, at)| time(at));
+    let back = sessions.iter().any(|session| {
+        session.machine == ask.machine
+            && session.id == ask.session
+            && matches!(session.state, State::Busy | State::Idle)
+    });
+    let under_way = |carry: &Value| {
+        let said = |name: &str| carry.get(name).and_then(Value::as_str);
+        let left = carry.get("left") == Some(&Value::Bool(true));
+        said("from") == Some(&ask.machine)
+            && carry.get("refused").is_none()
+            && since
+                .zip(said("at").and_then(time))
+                .is_some_and(|(since, at)| since <= at)
+            && !(left && back)
+    };
+    let newest = |teller: &str| {
+        let told = told.get(teller).into_iter().flatten();
+        let mut its = told.filter(|carry| carry["session"].as_str() == Some(&ask.session));
+        its.next().is_some_and(under_way)
+    };
+    !ask.session.is_empty() && (newest(here) || newest(&ask.machine))
 }
 
 /// Whether a steer that failed saying `error` wrote nothing and may yet
