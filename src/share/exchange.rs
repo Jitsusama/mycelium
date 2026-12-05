@@ -998,6 +998,57 @@ impl Say {
     }
 }
 
+/// The most a Holds a look says holds of a quest's files, as the bytes
+/// their keys and states are written in: a Holds is one line on the
+/// link, and one naming every file of a quest said anew grew with the
+/// quest, 64 MiB at some 160,000 files. A file whose key and state
+/// alone are longer is said in a Holds of its own. The most a link's
+/// line may be is held well over this.
+pub(crate) const HOLDS_LARGEST: usize = 4 << 20;
+
+/// How many bytes `value` is written in on the link, or more than any
+/// line holds where it can't be written.
+fn written_in<T: Serialize>(value: &T) -> usize {
+    serde_json::to_string(value).map_or(usize::MAX, |text| text.len())
+}
+
+/// The Holds that say `files` of quest `id`: one where they are
+/// written in [`HOLDS_LARGEST`] bytes or fewer, as nearly every quest's
+/// are, and where they aren't, as many as hold that many each. A Holds
+/// names only some of a quest's files by its nature, each look's
+/// naming those that changed, so the end hearing several takes each
+/// as it takes any. The README is in the first, its key sorting
+/// before every other of a quest's but its journey's: an end where
+/// the quest ended, taking it up again, judges it by the README of
+/// the Holds it hears ([`Exchange::brings_back`]), and once the first
+/// has it taken up the rest are heard as of a quest shared there. None
+/// to say is still one Holds, as a quest said anew with nothing in it
+/// is.
+fn holds_of(id: &str, files: BTreeMap<String, State>) -> Vec<Say> {
+    let said = |files| Say::Holds {
+        quest: id.to_owned(),
+        files,
+    };
+    let mut holds = Vec::new();
+    let mut next = BTreeMap::new();
+    // The braces the files are written within.
+    let mut held = 2_usize;
+    for (key, state) in files {
+        // Each is written with a colon between and a comma after.
+        let more = written_in(&key)
+            .saturating_add(written_in(&state))
+            .saturating_add(2);
+        if !next.is_empty() && held.saturating_add(more) > HOLDS_LARGEST {
+            holds.push(said(std::mem::take(&mut next)));
+            held = 2;
+        }
+        held = held.saturating_add(more);
+        next.insert(key, state);
+    }
+    holds.push(said(next));
+    holds
+}
+
 /// What of a file is sent as it is asked for.
 enum Body {
     /// All of it, or `None` where it is gone.
@@ -3448,10 +3499,7 @@ impl Exchange {
             self.above_again |= changed.contains(README);
             let files = self.files_said(&id, &ledger, (!anew).then_some(&changed), &carried);
             if !files.is_empty() || anew {
-                holds.push(Say::Holds {
-                    quest: id.clone(),
-                    files,
-                });
+                holds.extend(holds_of(&id, files));
             }
             let reads = self.worker && !self.writes(&id);
             shares.insert(id, told_of(&ledger, (carried.readme_alone, reads), ended));
