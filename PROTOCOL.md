@@ -1306,7 +1306,14 @@ Three seams shape a link:
   refused and the session told at its own address, as one kept
   without it is. A worker's session that comes back is judged as
   any worker's is, so a name another worker's session was kept with
-  meanwhile stays that one's. It is kept listing only
+  meanwhile stays that one's. A session kept without a name is
+  judged again as presence here changes, by a reading nothing
+  moved presence through, so no session parking as it is read
+  loses its name. Where presence moves through each of three
+  readings, or none can be made, it is judged again at a look:
+  after one, then two, doubling to eight, until a reading is
+  made, since what moved presence need tell this node nothing
+  more; the log says so once, and again hourly. It is kept listing only
   the groups a worker's
   session may
   list, too, as the worker's own node counts them of what its

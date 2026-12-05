@@ -1365,6 +1365,7 @@ async fn run_paced(
         stripped: BTreeMap::new(),
         renamed: BTreeMap::new(),
         names_lapse: None,
+        names_unsettled: 0,
         told_refused: HashSet::new(),
         told_by_id: VecDeque::new(),
         opened: now(),
@@ -2939,8 +2940,15 @@ struct End<S: Store> {
     /// word, on a machine out of reach, will hold them no longer
     /// ([`names_lapse`]), while a session of the other end's is kept
     /// without a name: the look after it judges those again, since no
-    /// change in presence says a name came free so.
+    /// change in presence says a name came free so. It is also when a
+    /// look next judges them where the last pass had no reading to
+    /// judge by ([`Self::names_unsettled`]).
     names_lapse: Option<i64>,
+    /// How many passes in a row had no reading to give a name back by,
+    /// presence moving through each made or none read: while any did,
+    /// looks judge again, later the more passes in a row did, as what
+    /// moved presence may tell this end nothing more.
+    names_unsettled: u32,
     /// Each session told its words signed with a name went no further,
     /// with that name, so what it said before the link opened is told
     /// once for as long as the link stands ([`Self::tell_refused`]).
@@ -5475,19 +5483,35 @@ impl<S: Store> End<S> {
     /// as a rescan, as the folders' store tells what its watch lost,
     /// since that may have been a holder's machine marked out of
     /// reach, and at the look that finds the time read last has
-    /// come. Where presence moves through every reading made, the
-    /// time stands as last read, and the move brings another pass.
+    /// come. Where presence moves through every reading made, or
+    /// none can be made, a look judges again: after one, then two,
+    /// doubling to [`UNSETTLED_LOOKS_MOST`], since what moved
+    /// presence need tell this end nothing more.
     async fn names_back(
         &mut self,
         writing: &mut Counted<impl AsyncWrite + Unpin>,
     ) -> io::Result<()> {
         if self.renamed.is_empty() {
             self.names_lapse = None;
+            self.names_unsettled = 0;
             return Ok(());
         }
         let Some(reading) = self.settled_presence().await else {
+            // Said once a run, and again hourly while none is made.
+            if self.names_unsettled.is_multiple_of(UNSETTLED_SAID_EVERY) {
+                said!(
+                    "gave {} no name back, with no reading presence didn't move through, {} \
+                     passes in a row; looks judge again until one is made",
+                    self.other,
+                    self.names_unsettled + 1
+                );
+            }
+            let wait = LOOK_EVERY * looks_after(self.names_unsettled);
+            self.names_unsettled = self.names_unsettled.saturating_add(1);
+            self.names_lapse = Some(now().saturating_add(millis(wait)));
             return Ok(());
         };
+        self.names_unsettled = 0;
         self.names_lapse = names_lapse(&reading.presences, now());
         let mut back = Vec::new();
         for (session, frame) in &self.renamed {
@@ -5528,8 +5552,9 @@ impl<S: Store> End<S> {
     /// A reading presence didn't move through, to give a name back by, or
     /// none where it can't be read or keeps moving: a session here parking
     /// as it is made must never have its name given to a worker's lane
-    /// ([`Self::settled_reading`]). None waits for no look, as a move
-    /// brings another pass; a reading that fails is said where it fails.
+    /// ([`Self::settled_reading`]). None is asked for again at a look
+    /// ([`Self::names_back`]), as what moved presence, or kept it
+    /// unread, may tell this end nothing more.
     async fn settled_presence(&mut self) -> Option<Arc<Reading>> {
         for _ in 0..SETTLING_READS {
             let moved = self.store.presence_moved();
