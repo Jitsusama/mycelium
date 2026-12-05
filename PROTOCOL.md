@@ -1869,7 +1869,14 @@ in order and says each step:
    beside its done file, which stays for `pi-carry` there to read, and
    no carry takes a done file up again until it is written afresh, newer
    than its mark, so neither a later carry nor this one taken again
-   starts a session twice. A start that fails doesn't stop the others,
+   starts a session twice. The mark says a line each: the session's
+   id, the machine it started on, and the BLAKE3 hash, in hex, of the
+   done file it started from: a handover keeps every carry made
+   through it, and the mark says which of them arrived, and where.
+   Where that done file can't be read, or the
+   machine's name is empty, has a space at either end or holds a
+   control character, the mark says the session's id alone, which
+   says nothing of where. A start that fails doesn't stop the others,
    since each session told has ended here: every one is asked, and the
    step fails naming those that didn't start, which stay in the
    handover.

@@ -225,8 +225,8 @@ impl Hands for Through {
         unstarted(&self.handover)
     }
 
-    fn started(&mut self, one: &Done) -> Result<(), String> {
-        mark_started(&self.handover, &one.session)
+    fn started(&mut self, one: &Done, to: &str) -> Result<(), String> {
+        mark_started(&self.handover, &one.session, to)
     }
 
     fn ties(&mut self) -> Result<Vec<Value>, String> {
@@ -661,18 +661,35 @@ fn unstarted(handover: &Path) -> Result<Vec<Done>, String> {
     Ok(done)
 }
 
-/// Marks `session`'s done file in `handover` started, with a mark beside
-/// it. The done file stays where it is: `pi-carry` on the other machine
-/// reads it there, and the share would carry its rename or removal there
-/// as its deletion, perhaps before it had been read.
-fn mark_started(handover: &Path, session: &str) -> Result<(), String> {
+/// Marks `session`'s done file in `handover` started on `to`, with a
+/// mark beside it. The done file stays where it is: `pi-carry` on the
+/// other machine reads it there, and the share would carry its rename or
+/// removal there as its deletion, perhaps before it had been read.
+///
+/// The mark says a line each: the session, the machine it started on and
+/// the hash of the done file it started from, as the share hashes a
+/// file. A handover keeps every carry made through it, and the mark
+/// says which of them has arrived, and where. Where the done file
+/// can't be read, or `to` is no one line, the mark says the session
+/// alone, which says nothing of where, and the start is marked all the
+/// same.
+fn mark_started(handover: &Path, session: &str, to: &str) -> Result<(), String> {
     if Path::new(session).file_name() != Some(OsStr::new(session)) {
         return Err(format!(
             "{session} isn't a session's id a file can be named for"
         ));
     }
     let mark = handover.join(format!("{session}{STARTED}"));
-    fs::write(&mark, format!("{session}\n")).map_err(|error| format!("{}: {error}", mark.display()))
+    let names = !to.is_empty() && to.trim() == to && !to.contains(char::is_control);
+    let from = fs::read(handover.join(format!("{session}{DONE}")))
+        .ok()
+        .filter(|_| names)
+        .map(|done| blake3::hash(&done).to_hex());
+    let says = match from {
+        Some(from) => format!("{session}\n{to}\n{from}\n"),
+        None => format!("{session}\n"),
+    };
+    fs::write(&mark, says).map_err(|error| format!("{}: {error}", mark.display()))
 }
 
 /// Puts what `brought` says of its session's cell in `handover`, beside
@@ -994,7 +1011,7 @@ mod tests {
         write_done(handover, "s-first");
         write_done(handover, "s-second");
         assert_eq!(sessions(handover), ["s-first", "s-second"], "both carried");
-        mark_started(handover, "s-first").expect("marked");
+        mark_started(handover, "s-first", "gull").expect("marked");
         assert_eq!(
             sessions(handover),
             ["s-second"],
@@ -1011,7 +1028,7 @@ mod tests {
         let handover = tempfile::tempdir().expect("a handover");
         let handover = handover.path();
         write_done(handover, "s-first");
-        mark_started(handover, "s-first").expect("marked");
+        mark_started(handover, "s-first", "gull").expect("marked");
         let mark = fs::read_to_string(handover.join("s-first.started")).expect("a mark");
         let done = fs::read(handover.join("s-first.done.json")).expect("a done file");
         let from = blake3::hash(&done).to_hex();
@@ -1027,7 +1044,7 @@ mod tests {
         let handover = tempfile::tempdir().expect("a handover");
         let handover = handover.path();
         write_done(handover, "s-first");
-        mark_started(handover, "s-first").expect("marked");
+        mark_started(handover, "s-first", "gull").expect("marked");
         write_done(handover, "s-first");
         let later = SystemTime::now() + Duration::from_secs(60);
         fs::File::options()
@@ -1055,7 +1072,7 @@ mod tests {
         };
         write_done(handover, "s-first");
         assert_eq!(before(), [None], "never started from here");
-        mark_started(handover, "s-first").expect("marked");
+        mark_started(handover, "s-first", "gull").expect("marked");
         let mark = handover.join("s-first.started");
         let earlier = SystemTime::now() - Duration::from_secs(120);
         fs::File::options()
@@ -1068,7 +1085,7 @@ mod tests {
         assert!(first[0].is_some(), "carried since it started: {first:?}");
         write_done(handover, "s-first");
         assert_eq!(before(), first, "the same, taken again before it starts");
-        mark_started(handover, "s-first").expect("marked");
+        mark_started(handover, "s-first", "gull").expect("marked");
         fs::File::options()
             .write(true)
             .open(&mark)
@@ -1168,7 +1185,7 @@ mod tests {
         // An earlier carry's, which finished: its done file started.
         cell("s-busy01");
         write_done(handover, "s-busy01");
-        mark_started(handover, "s-busy01").expect("marked");
+        mark_started(handover, "s-busy01", "gull").expect("marked");
         // A session that refused an earlier carry: no done file.
         cell("s-refuse");
         // A failed attempt's, its done file not yet started.
@@ -1177,7 +1194,7 @@ mod tests {
         // One this carry brings afresh, though its done file started.
         cell("s-there3");
         write_done(handover, "s-there3");
-        mark_started(handover, "s-there3").expect("marked");
+        mark_started(handover, "s-there3", "gull").expect("marked");
         // Planted by something that writes the handover: no cell.
         fs::create_dir(handover.join("s-plant.cell.json")).expect("a folder");
         let keeping = BTreeSet::from(["s-there3".to_owned()]);
@@ -1211,7 +1228,10 @@ mod tests {
         let handover = handover.path().join("skiff");
         fs::create_dir(&handover).expect("this machine's handover");
         for odd in ["../s-elsewhere", "..", ""] {
-            assert!(mark_started(&handover, odd).is_err(), "{odd:?} is refused");
+            assert!(
+                mark_started(&handover, odd, "gull").is_err(),
+                "{odd:?} is refused"
+            );
         }
         assert_eq!(
             fs::read_dir(handover.parent().expect("above"))

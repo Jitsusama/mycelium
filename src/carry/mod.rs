@@ -300,13 +300,14 @@ pub trait Hands {
     ///
     /// When a done file can't be read.
     fn done(&mut self) -> Result<Vec<Done>, String>;
-    /// Marks `one` started on another machine, so [`Hands::done`] answers
-    /// it no more until it is carried again.
+    /// Marks `one` started on the machine `to`, so [`Hands::done`]
+    /// answers it no more until it is carried again, and its mark says
+    /// where that carry arrived.
     ///
     /// # Errors
     ///
     /// When the mark can't be made.
-    fn started(&mut self, one: &Done) -> Result<(), String>;
+    fn started(&mut self, one: &Done, to: &str) -> Result<(), String>;
     /// Every tie the node holds, each record whole as the tie kind
     /// lists it.
     ///
@@ -993,7 +994,7 @@ fn start_each(
         };
         // Started, it arrived whatever its mark says, and only a later
         // carry, which would start it again, needs telling.
-        if let Err(why) = hands.started(one) {
+        if let Err(why) = hands.started(one, to) {
             unmarked.push(format!(
                 "{address} started on {to}, but its done file here couldn't be marked \
                  started, so move it out of the handover before carrying again: {why}"
@@ -2046,7 +2047,7 @@ mod tests {
                 .map(|(one, _)| one.clone())
                 .collect())
         }
-        fn started(&mut self, one: &Done) -> Result<(), String> {
+        fn started(&mut self, one: &Done, _to: &str) -> Result<(), String> {
             if self.unmarkable.as_deref() == Some(one.session.as_str()) {
                 return Err("the handover is read-only".to_owned());
             }
