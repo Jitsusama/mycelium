@@ -17080,6 +17080,47 @@ mod tests {
         );
     }
 
+    // Stated as that change's limit, and the one its reader asked for
+    // first: a worker let go of a full quest because it is shared here
+    // no longer left with what was refused of it and no line in the
+    // log, so nothing said those files stayed on it alone.
+    #[test]
+    fn a_worker_let_go_of_a_full_quest_shared_no_longer_is_said_once() {
+        let (skiff, _tern, mut near, _far) = lent("tern", "# A Quest\n", &journey_of(&[]));
+        let most = 1_u64 << 30;
+        let wrote = serde_json::json!({"attachments/big.bin": most});
+        tern_wrote(&skiff, most, &wrote);
+        tern_sends(&mut near, "past.txt", "p");
+        let long = format!("record/attachments/{}.txt", "x".repeat(250));
+        let named = BTreeMap::from([(long, terns("x", 1))]);
+        near.written_by_worker(QUEST, &named);
+        let waited = near.waiting_on().0;
+        assert!(waited >= 2, "waited on for what was refused");
+        let let_go = |before: usize| -> Vec<String> {
+            crate::lines::said()[before..]
+                .iter()
+                .filter(|line| line.contains(QUEST) && line.contains("waited on no longer"))
+                .cloned()
+                .collect()
+        };
+
+        let before = crate::lines::said().len();
+        near.look().expect("skiff looks");
+        assert_eq!(let_go(before), [""; 0], "shared still, nothing is said");
+
+        // As another link's look stops it.
+        let ledgers = skiff.places.ledgers();
+        ledgers.end(QUEST).expect("stopped by another link");
+        for _ in 0..2 {
+            near.look().expect("skiff looks");
+        }
+
+        let said = let_go(before);
+        assert_eq!(said.len(), 1, "said once, however many looks: {said:?}");
+        let names = said[0].contains("tern") && said[0].contains(&format!("{waited} of its files"));
+        assert!(names, "with the worker and how many it holds: {said:?}");
+    }
+
     // The same council: a Mac takes 1,024 bytes of a whole path, the
     // record's own included, so a path of that length under a record
     // made its folders there before the write of its file failed.
