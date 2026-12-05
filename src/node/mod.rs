@@ -3853,6 +3853,9 @@ struct Shared<S> {
     fences_held: bool,
     /// Whether it counts how busy its machine's processors are.
     counts_busy: bool,
+    /// The queue's record it was told of, which another account than
+    /// its own keeps ([`Given::queue_record`]).
+    queue_record: Option<PathBuf>,
     /// Whether the sessions it starts run as an account of their own,
     /// the worker's, so none of them reaches its own socket, which only
     /// its own account opens ([`Worker::keeps_starts_apart`]).
@@ -4115,6 +4118,7 @@ impl<S: Clone> Clone for Shared<S> {
             starter: self.starter.clone(),
             fences_held: self.fences_held,
             counts_busy: self.counts_busy,
+            queue_record: self.queue_record.clone(),
             starts_apart: self.starts_apart,
             asks: self.asks.clone(),
             inner: self.inner.clone(),
@@ -5791,7 +5795,7 @@ impl<S: Store> Shared<S> {
             starter,
             fences_held,
             counts_busy,
-            queue_record: _,
+            queue_record,
             refusals,
             steers,
             waiting,
@@ -5918,6 +5922,7 @@ impl<S: Store> Shared<S> {
             starter: starter.map(Arc::new),
             fences_held,
             counts_busy,
+            queue_record,
             starts_apart,
             asks: Asks::default(),
             said,
@@ -7324,6 +7329,7 @@ impl<S: Store> Shared<S> {
             declared: Some(self.declared.clone()),
             taken: self.builds.kept.clone(),
             busy: self.counts_busy,
+            told_queue: self.queue_record.clone(),
             ..facts::Sources::here()
         };
         // Its room's minute is read from the kernel easing reads, so the
