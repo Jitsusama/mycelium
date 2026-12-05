@@ -381,4 +381,69 @@ mod tests {
             "and nothing is staged"
         );
     }
+
+    // Council 000114: a file private where it was written sat staged
+    // here at the umask's mode, in a folder at the umask's, read by any
+    // account of this machine for as long as it took to cross, and for
+    // up to a day once a link's start cleared less. A file lands at its
+    // mode, made so before it is written; staged, it had no such care.
+    #[test]
+    fn what_is_staged_is_its_owners_alone() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let pieces = Pieces::from(dir.path(), "kestrel");
+        let folder = dir.path().join("pieces/kestrel");
+        let staged = pieces.staged_at(QUEST, KEY, HASH);
+        let mode = |path: &Path| {
+            let found = fs::metadata(path).expect("it is there");
+            found.permissions().mode() & 0o777
+        };
+        let open = |path: &Path, mode: u32| {
+            fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("its mode is set");
+        };
+        let piece = vec![7; usize::try_from(PIECE).expect("a size")];
+        let stage = |at: u64| {
+            let staged = pieces.stage(QUEST, KEY, HASH, at, 3 * PIECE, &piece);
+            assert_eq!(staged.expect("staged"), Staged::More(at + PIECE));
+        };
+        // As a build before this one left them under a umask of 022,
+        // set here so the test holds whatever umask it runs under.
+        fs::create_dir_all(&folder).expect("the folder");
+        fs::write(&staged, b"left by an earlier crossing").expect("written");
+        open(&folder, 0o755);
+        open(&staged, 0o644);
+
+        stage(0);
+        assert_eq!(
+            (mode(&folder), mode(&staged)),
+            (0o700, 0o600),
+            "a first piece leaves the folder and the file their owner's alone"
+        );
+        assert_eq!(
+            fs::metadata(&staged).expect("it is there").len(),
+            PIECE,
+            "holding the piece alone"
+        );
+
+        // What an earlier build began, this one may go on with.
+        open(&staged, 0o644);
+        stage(PIECE);
+        assert_eq!(mode(&staged), 0o600, "as a piece that follows leaves it");
+
+        // Where nothing stood, the folders and the file are made so.
+        let fresh = Pieces::from(&dir.path().join("anew"), "kestrel");
+        let staged = fresh.stage(QUEST, KEY, HASH, 0, 3 * PIECE, &piece);
+        assert_eq!(staged.expect("staged"), Staged::More(PIECE));
+        let paths = [
+            dir.path().join("anew/pieces"),
+            dir.path().join("anew/pieces/kestrel"),
+            fresh.staged_at(QUEST, KEY, HASH),
+        ];
+        assert_eq!(
+            paths.map(|path| mode(&path)),
+            [0o700, 0o700, 0o600],
+            "made anew, each is its owner's alone"
+        );
+    }
 }
