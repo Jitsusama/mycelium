@@ -736,8 +736,19 @@ impl Ledgers {
         self.folder.join(format!("{quest}.json")).exists()
     }
 
-    /// Stops sharing `quest`, leaving its files as they are.
+    /// Stops sharing `quest` as the person asks, leaving its files as they
+    /// are, and marks it unshared, so another machine still sharing it
+    /// doesn't share it here again ([`Self::unshared`]) until it is shared
+    /// here anew ([`Self::share_anew`]).
     pub fn stop(&self, quest: &str) -> io::Result<()> {
+        self.end(quest)?;
+        fs::write(self.unshared_mark(quest), "")
+    }
+
+    /// Stops sharing `quest` as this machine decides to, ended or spent,
+    /// with no mark, so it is shared again where another machine holds it
+    /// anew.
+    pub fn end(&self, quest: &str) -> io::Result<()> {
         let held = self.hold(quest)?;
         // Kept from here on only while it is shared, so a node up for
         // weeks holds no ledger of every quest it ever shared.
@@ -746,6 +757,27 @@ impl Ledgers {
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
             _ => Ok(()),
         }
+    }
+
+    /// Whether the person stopped sharing `quest` here ([`Self::stop`])
+    /// and hasn't shared it anew since.
+    #[must_use]
+    pub fn unshared(&self, quest: &str) -> bool {
+        is_quest(quest) && self.unshared_mark(quest).exists()
+    }
+
+    /// Lifts the mark [`Self::stop`] leaves, as `quest` is shared here
+    /// anew.
+    pub fn share_anew(&self, quest: &str) -> io::Result<()> {
+        match fs::remove_file(self.unshared_mark(quest)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
+
+    /// The file marking `quest` unshared here, beside its ledger.
+    fn unshared_mark(&self, quest: &str) -> PathBuf {
+        self.folder.join(format!("{quest}.unshared"))
     }
 
     /// Holds `quest`'s ledger for changing, a new one if it has none,

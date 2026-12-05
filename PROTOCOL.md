@@ -954,7 +954,10 @@ it takes the ledger away, and each file a machine asks is judged as it
 asks, so nothing more of the quest is sent and a crossing begun stops at
 its next piece. With `--from MACHINE`, only that worker is given it no
 more, as its mark in `given` goes. Nothing is deleted at either end, and
-sharing it again starts it again.
+sharing it again starts it again. Until then, `shared/<QUEST>.unshared`
+marks it, so another machine still sharing it doesn't share it here
+again; a share this machine stops itself, as a quest ends or is spent,
+leaves no mark.
 
 The quest's record crosses: its README, journey, log, documents and
 attachments, never a lock, a staging file or a copy kept beside. Of its

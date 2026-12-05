@@ -261,6 +261,7 @@ impl Places {
             ));
         }
         let ledgers = self.ledgers();
+        ledgers.share_anew(quest)?;
         {
             // Shared on its own, it no longer stops with the quests under it.
             // Whether its record waits is read under the same hold, so a
@@ -279,6 +280,7 @@ impl Places {
         let above = self.above(quest);
         // A parent shared only for the quests under it stops once none is.
         for parent in &above {
+            ledgers.share_anew(parent)?;
             let new = !ledgers.shares(parent);
             let mut held = ledgers.hold(parent)?;
             held.ledger.above |= new;
@@ -2416,7 +2418,7 @@ impl Exchange {
     /// heard of it; a quest above it may be spent now, so the next look
     /// decides again.
     fn stop(&mut self, ledgers: &Ledgers, id: &str, why: &str) -> io::Result<()> {
-        ledgers.stop(id)?;
+        ledgers.end(id)?;
         self.unsaid.remove(id);
         self.looked_at.remove(id);
         self.held_back.remove(id);
@@ -2702,6 +2704,11 @@ impl Exchange {
         let ledgers = self.places.ledgers();
         if !is_quest(id) || ledgers.shares(id) {
             return Ok(true);
+        }
+        // One the person stopped sharing here stays so, whoever still
+        // shares it, until it is shared here anew (round 000055, F12).
+        if ledgers.unshared(id) {
+            return Ok(false);
         }
         if self.places.ended(id)
             && let Err(why) = self.brings_back(id, files)
