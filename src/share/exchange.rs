@@ -18851,4 +18851,74 @@ mod tests {
         });
         assert!(!again, "it isn't asked again");
     }
+
+    // KP0L6A's ruling 3a85153c: a worker given a quest only to read is
+    // sent no attachment past 256 KiB, and a seat that needs the large
+    // ones could be sent them only by being given the quest to write,
+    // which gives it far more. A mark of `attachments` in `given` gives
+    // a reader the quest's attachments whole: what stayed home of them
+    // is said at the next look that stands, each is sent when asked,
+    // and the handover stays home all the same. A share that says
+    // nothing of them takes none back, as with writing.
+    #[test]
+    fn a_reader_given_the_attachments_is_sent_the_large_ones_and_no_handover() {
+        const GALLERY: &str = "record/attachments/gallery.png";
+        let (skiff, mut near) = read_by_tern(&[("note.md", 6)]);
+        let at = skiff.places.record(QUEST).join("attachments");
+        fs::create_dir_all(&at).expect("made");
+        let sized = |length: u64| {
+            let file = fs::File::create(at.join("gallery.png")).expect("made");
+            file.set_len(length).expect("sized");
+        };
+        sized(READER_LARGEST + 1);
+        let mark = skiff.places.given_to("tern").join(QUEST);
+        let (gallery, note) = (BTreeSet::from([GALLERY.to_owned()]), handed("note.md"));
+
+        let before = crate::lines::said().len();
+        let said = holds_said(&mut near);
+        assert!(
+            !said.contains(GALLERY) && !said.contains(&note),
+            "given the quest only to read, it is said neither: {said:?}"
+        );
+        fs::write(&mark, "attachments\n").expect("marked");
+        assert_eq!(
+            holds_said(&mut near),
+            gallery,
+            "given its attachments, it is said the large one that stayed home"
+        );
+        assert!(
+            !sent(&mut near, GALLERY).is_empty() && sent(&mut near, &note).is_empty(),
+            "and sent it when asked, and nothing of the handover"
+        );
+        let said = holds_said(&mut near);
+        assert!(said.is_empty(), "and said it at no look after: {said:?}");
+        sized(READER_LARGEST + 2);
+        assert_eq!(
+            holds_said(&mut near),
+            gallery,
+            "one that changes is said as any file is"
+        );
+
+        skiff
+            .places
+            .offer_to("tern", QUEST, &[])
+            .expect("shared again");
+        assert_eq!(
+            fs::read(&mark).expect("a mark"),
+            b"attachments\n",
+            "a share that says nothing of them takes none back"
+        );
+        skiff
+            .places
+            .give("tern", QUEST)
+            .expect("given only to read");
+        sized(READER_LARGEST + 3);
+        let said = holds_said(&mut near);
+        assert!(
+            said.is_empty() && sent(&mut near, GALLERY).is_empty(),
+            "taken back, it is neither said as it changes nor sent: {said:?}"
+        );
+        let told = stay_home_said(before);
+        assert_eq!(told.len(), 1, "the log says once what stays home: {told:?}");
+    }
 }
