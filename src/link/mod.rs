@@ -22370,6 +22370,41 @@ mod tests {
         until(&skiff, |store| lane_answers_to(store, "QUEST1")).await;
     }
 
+    // A pass that found presence moving through each reading left
+    // the name off the lane for a change in presence to bring back,
+    // and what moved presence need tell this end nothing more: an
+    // idle lane stayed without its quest's name though nobody held
+    // it (the rounds on #741 and #742, the link cell's rows 13 E and
+    // 14 D).
+    #[tokio::test]
+    async fn a_name_left_off_a_lane_as_presence_moved_comes_back_by_a_look() {
+        let skiff = Memory::default();
+        let hub = json!({"session": "hub001", "addresses": ["QUEST1"]});
+        skiff.start_here("hub001", hub.clone(), true);
+        let (_end, far_reading, _far_writing) = a_lane_saying(&skiff, &["QUEST1"]).await;
+
+        skiff.move_presence_as_read(true);
+        skiff.start_here("hub001", hub, false);
+        // A session here after it crosses to tern only once that pass
+        // is done.
+        let zz_here = json!({"session": "zz-here", "addresses": ["ZZHERE"]});
+        skiff.start_here("zz-here", zz_here, true);
+        let mut lines = BufReader::new(far_reading).lines();
+        heard_until(
+            &mut lines,
+            |frame| matches!(frame, Frame::Presence { session, .. } if session == "zz-here"),
+        )
+        .await;
+        assert!(
+            !lane_answers_to(&skiff, "QUEST1"),
+            "no name comes back by a reading made as presence moved"
+        );
+
+        // Presence settles, which tells this end nothing.
+        skiff.move_presence_as_read(false);
+        until(&skiff, |store| lane_answers_to(store, "QUEST1")).await;
+    }
+
     /// A worker's idle lane, lane01, that says `names` and its own, LANE01,
     /// over a worker's link to `skiff`, once skiff keeps it: the link, and
     /// the worker's end of it, which keeps it up for as long as it is held.
