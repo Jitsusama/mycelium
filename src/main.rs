@@ -471,8 +471,9 @@ enum Action {
     /// doubles from a minute to a day, and prints what it did as a JSON
     /// line a kind. It ends badly where a record can't be read, or its
     /// node refused a build or didn't answer, which says how this run
-    /// went and not where the machine stands. A timer runs it, started
-    /// as its node is.
+    /// went and not where the machine stands. A run that stops part-way
+    /// prints the lines it got to first. A timer runs it, started as
+    /// its node is.
     #[command(after_help = "Example:\n  mycelium follow --records /run/takes")]
     Follow {
         /// The folder the records are in.
@@ -2057,12 +2058,15 @@ fn follow(socket: &Path, records: PathBuf, kept: Option<PathBuf>) -> io::Result<
         now: jiff::Timestamp::now(),
     };
     let ran = mycelium::follow::follow(&given, &mut OwnNode(socket));
+    // Said after what it did before, which a run that stops still did,
+    // and said whoever reads the lines: a reader that left ends a run
+    // well only where the run itself went well.
+    if let Some(stopped) = ran.stopped {
+        let _ = ran.lines.iter().try_for_each(print_line);
+        return Err(stopped);
+    }
     for line in &ran.lines {
         print_line(line)?;
-    }
-    // Said after what it did before, which a run that stops still did.
-    if let Some(stopped) = ran.stopped {
-        return Err(stopped);
     }
     let failed = ran.lines.iter().any(mycelium::follow::Line::failed);
     Ok(if failed {
