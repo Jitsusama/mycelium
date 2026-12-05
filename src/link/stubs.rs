@@ -351,6 +351,40 @@ mod tests {
     }
 
     #[test]
+    fn a_stub_says_when_its_session_was_last_heard_as_a_harness_writes_it() {
+        // Proves a stub carries when its session was last heard where its
+        // presence writes that as a time, as every harness does: on
+        // 5 December each presence on a laptop said `at` as
+        // "2026-12-05T00:57:29.342Z" and no stub of one said when at all,
+        // since only a number crossed. It crosses as the time it reads
+        // as, so a word that is no time never does.
+        let at = |said: Value| {
+            let mut lane = lane("k1", "kestrel", &["K1K1K1"]);
+            Arc::make_mut(&mut lane.body)["at"] = said;
+            let to_tern = told(&[lane], "tern", false, workers, |_| false);
+            to_tern.stubs["k1"].get("at").cloned()
+        };
+
+        assert_eq!(
+            at(json!("2026-12-05T00:57:29.342Z")),
+            Some(json!("2026-12-05T00:57:29.342Z")),
+            "a time crosses as its harness wrote it"
+        );
+        assert_eq!(
+            at(json!("2026-12-04T19:57:29.342-05:00")),
+            Some(json!("2026-12-05T00:57:29.342Z")),
+            "a time written from elsewhere crosses as the one moment it is"
+        );
+        assert_eq!(at(json!(7)), Some(json!(7)), "a number crosses as it is");
+        assert_eq!(
+            at(json!("soon\u{1b}[2J")),
+            None,
+            "a word that is no time never crosses"
+        );
+        assert_eq!(at(json!({"when": "now"})), None, "nor anything else");
+    }
+
+    #[test]
     fn a_stub_is_a_presence_the_mesh_reads() {
         // Proves each stub, a worker's told to a peer and a peer's told to
         // a worker, one left with no address too, is a presence the mesh
