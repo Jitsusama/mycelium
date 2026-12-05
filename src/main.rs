@@ -4243,9 +4243,16 @@ fn steer_swarm(
     writeln!(io::stdout().lock(), "{said}")
 }
 
+/// How long past its bound a share told to wait may take to say what it
+/// found: whoever runs it under a time of their own, as the harness's
+/// spawn does, is answered before that time ends it having said nothing.
+const SHARE_SAYS_PAST: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Shares `quest`, and if told `to`, waits as long as `within` seconds for
 /// that machine to hold it, printing what it found as a JSON line whatever
-/// it was, and failing with why unless held.
+/// it was, and failing with why unless held. The seconds count from
+/// before the quest is offered, and one still held up
+/// [`SHARE_SAYS_PAST`] them is said refused ([`shared_within`]).
 fn share(sharing: Sharing, realm: String, socket: &Path) -> io::Result<()> {
     let Sharing {
         here,
@@ -4256,42 +4263,87 @@ fn share(sharing: Sharing, realm: String, socket: &Path) -> io::Result<()> {
         write,
         ..
     } = sharing;
-    let (quest, scratch) = (quest.as_str(), scratch.as_slice());
     let (_, membership, shares) = open(here, realm)?;
-    let Some(to) = to.as_deref() else {
-        return writeln!(io::stdout().lock(), "{}", shares.offer(quest, scratch)?);
+    let Some(to) = to else {
+        return writeln!(io::stdout().lock(), "{}", shares.offer(&quest, &scratch)?);
     };
     let machine = membership.machine;
     let reached = if to == machine {
         Ok(Reached::refused(
-            quest,
-            to,
+            &quest,
+            &to,
             format!("{to} is this machine, so {quest} is there already"),
         ))
     } else {
-        let given = shares.offer_to(to, quest, scratch).and_then(|_| {
-            if write {
-                shares.give_to_write(to, quest)
-            } else {
-                Ok(())
-            }
-        });
-        given.and_then(|()| {
-            reached::reach(
-                &shares,
-                quest,
-                (&machine, to),
-                std::time::Duration::from_secs(within),
-                &mut reached::Node::new(socket.to_owned()),
-            )
-        })
+        let within = std::time::Duration::from_secs(within);
+        let what = (quest.clone(), scratch, write);
+        shared_within(shares, what, (machine, to.clone()), within, socket)
     };
-    let reached = reached.unwrap_or_else(|error| Reached::refused(quest, to, error.to_string()));
+    let reached = reached.unwrap_or_else(|error| Reached::refused(&quest, &to, error.to_string()));
     print_line(&reached)?;
     match reached.why {
         Some(why) if !reached.held => Err(io::Error::other(why)),
         _ => Ok(()),
     }
+}
+
+/// Offers `quest` and its `scratch` to the machine `to`, to write as well
+/// where `write`, and waits for it to hold them, all `within` its bound,
+/// answering what [`reached::reach`] found. Each waits for whoever on
+/// this machine holds the quest's ledger, as the node's link does while
+/// it reads a handover's bundles, so they run apart from the wait for
+/// them, which ends [`SHARE_SAYS_PAST`] the bound saying which of them
+/// it still waited on. The run left behind ends with the process, as it
+/// would had its caller ended it.
+fn shared_within(
+    shares: Places,
+    (quest, scratch, write): (String, Vec<String>, bool),
+    (machine, to): (String, String),
+    within: std::time::Duration,
+    socket: &Path,
+) -> io::Result<Reached> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let began = std::time::Instant::now();
+    let offered = Arc::new(AtomicBool::new(false));
+    let (tell, told) = std::sync::mpsc::channel();
+    let run = (quest.clone(), to.clone(), Arc::clone(&offered));
+    let socket = socket.to_owned();
+    std::thread::spawn(move || {
+        let (quest, to, offered) = run;
+        let given = shares.offer_to(&to, &quest, &scratch).and_then(|_| {
+            if write {
+                shares.give_to_write(&to, &quest)
+            } else {
+                Ok(())
+            }
+        });
+        offered.store(true, Ordering::Relaxed);
+        let reached = given.and_then(|()| {
+            let left = within.saturating_sub(began.elapsed());
+            let mut node = reached::Node::new(socket);
+            reached::reach(&shares, &quest, (&machine, &to), left, &mut node)
+        });
+        // Nobody hears it once the wait for it ended.
+        let _ = tell.send(reached);
+    });
+    told.recv_timeout(within + SHARE_SAYS_PAST)
+        .unwrap_or_else(|_| {
+            let secs = within.as_secs();
+            let why = if offered.load(Ordering::Relaxed) {
+                format!(
+                    "{quest} is shared with {to}, but the wait for {to} to hold it hadn't \
+                 ended {} seconds past the {secs} it was given",
+                    SHARE_SAYS_PAST.as_secs()
+                )
+            } else {
+                format!(
+                    "{quest} wasn't shared with {to} within {secs} seconds: it still waited \
+                 to be offered, as it does while another on this machine holds its \
+                 ledger, which the node's link does while it reads the quest's files"
+                )
+            };
+            Ok(Reached::refused(&quest, &to, why))
+        })
 }
 
 /// Stops sending a quest: to the one machine `--from` names, or to every

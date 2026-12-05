@@ -1224,7 +1224,12 @@ look will say, from a copy of the ledger it never keeps, and holds once
 the machine holds each at that version or newer. A git clone and a deletion aren't
 waited on. It looks four times a second, as long as `--within` says (120
 seconds unless told), and prints one JSON line, as the harness's spawn
-reads it:
+reads it. The seconds count from before the quest is offered, since
+offering waits for whoever on this machine holds the quest's ledger,
+as the node's link does while it reads a handover's bundles. A share
+still held up 5 seconds past its bound says `refused`, and whether it
+still waited to be offered or for the wait to end, so one run under a
+time of its caller's own is answered before that time ends it:
 
 - held, exiting 0: `{"quest", "machine", "held": true, "files",
   "holding", "scratch", "waited"}`, `files` counting what this end
