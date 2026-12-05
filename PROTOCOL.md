@@ -5550,12 +5550,22 @@ where `Place` tells it names none.
 The runs in hand are a record's word: as old as its harness's last
 write and the link that carried it, and for a record a node is told
 of, as old as its heartbeat whatever the room's `said_at`. Nothing
-holds the cores between the placing and the run, and nothing counts a
-run just placed against its machine: every run placed until the
-machine's room next says its runs in hand reads the same cores free.
-Several placed together may so all be sent to the last cores of one
-machine, whose queue takes what fits and turns the rest away, and one
-asked again at once may be sent there again unless it asks for another
+holds the cores between the placing and the run, so the node that
+placed a run counts the cores it names, those needed before those
+preferred, against its machine until that machine's room shows the
+run: until its room is said half a minute or more after the placing,
+and for five minutes at most, as a start placed counts (the `cores`
+of its `loads`, below). A run placed next reads them taken, so several
+placed together by one node spread over the machines with room rather
+than all going to the last cores of one. An ask of where places
+nothing and counts nothing. The count is this node's alone, kept in
+memory: a run another node placed, or one this node placed before it
+started again, counts only once its room shows it, and such runs may
+still be sent to the same cores, whose queue takes what fits and
+turns the rest away. It errs to fewer cores read free: a run its room
+shows sooner is counted twice until then, and one turned away or
+ended is counted until then all the same. A run turned away and asked
+again at once may be sent there again unless it asks for another
 machine, as `mycelium run` does (`"Run"`, below).
 
 A machine carries the taints its configuration
@@ -5780,8 +5790,9 @@ for each day of the machine's calendar, so a monitor can judge how well
 work was placed and a replay can place it again under other weights:
 `at`, `start` (whether it was a start, or an ask to start answered
 here), the `work`, every machine's facts as placing read them
-(`machines`), each machine's `loads` (`sessions` and `placed` starts
-beyond what its room says), and the `decision`: the `placement`
+(`machines`), each machine's `loads` (`sessions`, `placed` starts
+beyond what its room says and, where runs placed there name any its
+room doesn't yet show, their `cores`), and the `decision`: the `placement`
 answered and, for each machine, how it was `judged` (`machine`,
 `qualifies`, `over`, `unheard`, how many preferences it met as
 `preferred`, its `headroom`, and its `chance` of being the one chosen,

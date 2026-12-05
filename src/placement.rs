@@ -806,7 +806,9 @@ pub struct Load {
     pub sessions: u32,
     /// The starts placed on it that its room doesn't yet show.
     pub placed: u32,
-    /// The cores of the runs placed on it that its room doesn't yet show.
+    /// The cores of the runs placed on it that its room doesn't yet
+    /// show: read as taken there by a run that names cores, and left
+    /// out of its headroom, which its busy cores weigh once they run.
     #[serde(default, skip_serializing_if = "none_placed")]
     pub cores: u32,
 }
@@ -820,13 +822,17 @@ fn none_placed<T: Default + PartialEq>(carried: &T) -> bool {
 /// Each machine's load, by name; a machine not in it carries none.
 pub type Loads = BTreeMap<String, Load>;
 
-/// The starts a node placed lately, kept in memory only: each is load on
-/// its machine until that machine says its room [`A_START_SHOWS_AFTER`]
-/// it or later, as its room then shows it, or for [`STARTS_COUNT_FOR`] at
-/// most, and is then forgotten.
+/// The starts a node placed lately, and the runs naming cores, kept in
+/// memory only: each is load on its machine until that machine says its
+/// room [`A_START_SHOWS_AFTER`] it or later, as its room then shows it,
+/// or for [`STARTS_COUNT_FOR`] at most, and is then forgotten. A run
+/// its room shows sooner is counted twice until then, and one turned
+/// away or ended is counted until then all the same, so cores read
+/// free are never more than there are.
 #[derive(Debug, Default)]
 pub struct Starts {
     placed: Vec<(String, jiff::Timestamp)>,
+    ran: Vec<(String, u32, jiff::Timestamp)>,
 }
 
 impl Starts {
@@ -835,10 +841,9 @@ impl Starts {
         self.placed.push((machine.to_owned(), at));
     }
 
-    /// Keeps that a run naming `cores` was placed on `machine` at `at`. A
-    /// stub that keeps nothing, until the change after this writes it.
+    /// Keeps that a run naming `cores` was placed on `machine` at `at`.
     pub fn ran(&mut self, machine: &str, cores: u32, at: jiff::Timestamp) {
-        let _ = (&self.placed, machine, cores, at);
+        self.ran.push((machine.to_owned(), cores, at));
     }
 
     /// Forgets the start kept as placed on `machine` at `at`, which it
@@ -863,8 +868,8 @@ impl Starts {
     }
 
     /// Each of `machines`' load as of `now`, with `sessions` naming the
-    /// machine each session running runs on; forgets each start its
-    /// machine's room now shows, or that is past its time.
+    /// machine each session running runs on; forgets each start and
+    /// each run its machine's room now shows, or that is past its time.
     pub fn loads<'a>(
         &mut self,
         machines: &[Machine],
@@ -875,16 +880,18 @@ impl Starts {
             .iter()
             .map(|one| (one.name.as_str(), said_at(one)))
             .collect();
-        self.placed.retain(|(machine, at)| {
+        let counts = |machine: &str, at: jiff::Timestamp| {
             let shown = said
-                .get(machine.as_str())
+                .get(machine)
                 .copied()
                 .flatten()
                 // By this node's clock at the latest, so a room whose
                 // clock leads shows no start the moment it is placed.
-                .is_some_and(|said| said.min(now).duration_since(*at) >= A_START_SHOWS_AFTER);
-            !shown && now.duration_since(*at) < STARTS_COUNT_FOR
-        });
+                .is_some_and(|said| said.min(now).duration_since(at) >= A_START_SHOWS_AFTER);
+            !shown && now.duration_since(at) < STARTS_COUNT_FOR
+        };
+        self.placed.retain(|(machine, at)| counts(machine, *at));
+        self.ran.retain(|(machine, _, at)| counts(machine, *at));
         let mut loads: Loads = machines
             .iter()
             .map(|one| (one.name.clone(), Load::default()))
@@ -896,6 +903,10 @@ impl Starts {
         for (machine, _) in &self.placed {
             let load = loads.entry(machine.clone()).or_default();
             load.placed = load.placed.saturating_add(1);
+        }
+        for (machine, cores, _) in &self.ran {
+            let load = loads.entry(machine.clone()).or_default();
+            load.cores = load.cores.saturating_add(*cores);
         }
         loads
     }
@@ -2018,6 +2029,12 @@ fn judge(
         }
     }
     let away = machine.state != Readiness::Ready;
+    // Cores are free of the runs placed there that its room doesn't yet
+    // show, as well as of those it shows.
+    let fits = |need: &Need| match need {
+        Need::Cores(asked) => cores_free(machine, asked.get(), load.cores, now),
+        _ => is(machine, need, now),
+    };
     for need in &work.needs {
         // A machine away is judged for cores by what no return changes
         // alone: what its room last said of them says nothing of them
@@ -2025,7 +2042,7 @@ fn judge(
         // wait from waiting for it.
         let has = match need {
             Need::Cores(asked) if away => cores_ever(machine, asked.get()),
-            _ => is(machine, need, now),
+            _ => fits(need),
         };
         match has {
             Some(true) => {}
@@ -2081,7 +2098,7 @@ fn judge(
         preferred: work
             .prefers
             .iter()
-            .map(|need| is(machine, need, now) == Some(true))
+            .map(|need| fits(need) == Some(true))
             .collect(),
         headroom: headroom(machine, load, weighed, lately, weights),
         over,
@@ -2116,20 +2133,22 @@ fn is(machine: &Machine, need: &Need, now: jiff::Timestamp) -> Option<bool> {
             .declared
             .as_ref()
             .map(|declared| declared.trees.is_some()),
-        Need::Cores(asked) => cores_free(machine, asked.get(), now),
+        Need::Cores(asked) => cores_free(machine, asked.get(), 0, now),
         Need::Other(name) => Some(&machine.name != name),
     }
 }
 
 /// Whether `machine` has `asked` of its cores free as of `now`, or
-/// unknown where what is taken of them is ([`cores_taken`]). That is
+/// unknown where what is taken of them is ([`cores_taken`]), with
+/// `placed` more taken: the cores of the runs placed there that its
+/// room doesn't yet show ([`Starts::ran`]). That is
 /// the rule by which a machine's own queue turns a run away, with the
 /// cores busy where the queue reads its load, each counted whole, so a
 /// run sent by this is seldom turned away there, and the queue's word
 /// is still the last.
-fn cores_free(machine: &Machine, asked: u32, now: jiff::Timestamp) -> Option<bool> {
+fn cores_free(machine: &Machine, asked: u32, placed: u32, now: jiff::Timestamp) -> Option<bool> {
     let (cores, taken) = cores_taken(machine, now)?;
-    Some(taken + f64::from(asked) <= f64::from(cores))
+    Some(taken + f64::from(placed) + f64::from(asked) <= f64::from(cores))
 }
 
 /// The cores work on `machine` may use and how many of them are taken

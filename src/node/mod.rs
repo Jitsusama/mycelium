@@ -6007,7 +6007,8 @@ enum Counts {
     /// None, and it takes no session's room: a run, which no hold keeps
     /// and which ends when its asker stops waiting, so a machine holding
     /// the most sessions it holds still takes it. Its load still weighs
-    /// it, as it weighs every placement.
+    /// it, as it weighs every placement, and the cores it names count
+    /// against its machine while its room doesn't yet show it.
     Run,
     /// Every one: a start this node makes.
     Always,
@@ -8706,6 +8707,7 @@ impl<S: Store> Shared<S> {
                 .counted(&decision.placement, &self.machine)
                 .inspect(|machine| inner.starts.placed(machine, now))
                 .is_some();
+            ran(&mut inner.starts, counts, work, &decision.placement, now);
             // A start refused is recorded as a start all the same, as it
             // was asked one.
             (loads, decision, counted || counts == Counts::Always, unkept)
@@ -16738,8 +16740,35 @@ fn refused_named(work: &Work, misses: &[Miss], key: &str) -> Option<String> {
 /// Whether `work` names cores, needed or preferred: a run's need alone,
 /// so work naming them is a run's.
 fn names_cores(work: &Work) -> bool {
+    cores_named(work).is_some()
+}
+
+/// Counts against its machine the cores `work` names, where it is a
+/// run, as `counts` says, that `placement` placed at `now`, so the next
+/// placed before its room shows it reads them taken. An ask of where
+/// places nothing, and so counts nothing.
+fn ran(
+    starts: &mut placement::Starts,
+    counts: Counts,
+    work: &Work,
+    placement: &Placement,
+    now: jiff::Timestamp,
+) {
+    if counts == Counts::Run
+        && let Placement::Placed { machine, .. } = placement
+        && let Some(cores) = cores_named(work)
+    {
+        starts.ran(machine, cores, now);
+    }
+}
+
+/// The cores `work` names, those it needs before those it prefers.
+fn cores_named(work: &Work) -> Option<u32> {
     let mut named = work.needs.iter().chain(&work.prefers);
-    named.any(|need| matches!(need, Need::Cores(_)))
+    named.find_map(|need| match need {
+        Need::Cores(asked) => Some(asked.get()),
+        _ => None,
+    })
 }
 
 /// The refusal of `work` that starts a session and names cores, needed
