@@ -393,6 +393,12 @@ impl Filing {
     }
 }
 
+/// Why [`read`] refuses a file a user other than this one or root owns.
+pub(crate) const OTHERS_OWN: &str = "another user owns it";
+
+/// Why [`read`] refuses a file its group or anyone may write.
+pub(crate) const OTHERS_MAY_WRITE: &str = "its group or anyone may write it";
+
 /// What the links file at `file` says, refused where a user other than
 /// this one or root owns it, or its group or anyone may write it. The
 /// taints file is held to the same ([`crate::node::demand::Demand::tainted`]).
@@ -416,10 +422,10 @@ pub(crate) fn read(file: &Path) -> Result<String, String> {
         return Err("it isn't a plain file".to_owned());
     }
     if ![0, rustix::process::getuid().as_raw()].contains(&about.uid()) {
-        return Err("another user owns it".to_owned());
+        return Err(OTHERS_OWN.to_owned());
     }
     if about.mode() & 0o022 != 0 {
-        return Err("its group or anyone may write it".to_owned());
+        return Err(OTHERS_MAY_WRITE.to_owned());
     }
     let mut said = String::new();
     opened

@@ -80,12 +80,17 @@
 //! reached it only as it was restarted, which ends every lend and run
 //! its links carry. Read again, the file is held to what a links file
 //! is, since it names a program the node runs: one another user owns,
-//! or its group or anyone may write, is not taken. Nor is one that
-//! isn't these settings, and either leaves the pace last read, said
-//! once it has been read so twice running, so a file caught half
-//! written says nothing, and said again once it is written again. A
-//! node given a pace keeps one: taking the file away as it runs
-//! leaves it paced as it last read.
+//! or its group or anyone may write, is not taken. Only the file's
+//! own owner and mode are judged, not the folders on the way to it.
+//! Nor is one taken that isn't a plain file or isn't these settings,
+//! and each leaves the pace last read, said once two reads running
+//! refuse it, so a file caught half written says nothing and one
+//! written over and over is still said. It is said again once it is
+//! refused for something else, written again or its link pointed at
+//! another file, and no oftener than every fifth read, so a file a
+//! script keeps writing fills no journal. A node given a pace keeps
+//! one: taking the file away as it runs leaves it paced as it last
+//! read.
 //!
 //! The start reads the file as it did before any was read again, held
 //! to nothing but being these settings, so no node that started
@@ -415,6 +420,9 @@ impl Allowance {
     /// longer than its bytes take at it.
     fn repaced(&mut self, per_minute: u64, now: Duration) {
         self.fill(now);
+        // Time that earned nothing at the rate before earns nothing at
+        // this one either: a fill leaves its mark where it earned none.
+        self.filled_at = self.filled_at.max(now);
         self.per_minute = per_minute.max(1);
         self.held = self.held.min(self.most());
     }
@@ -561,7 +569,11 @@ impl Pace {
     /// the rate that applies now, so a rate lowered lets go of
     /// nothing; only between paced and unpaced is it let go or begun
     /// afresh. A wait a link was already told stands too: that link
-    /// sends when it was told to, whatever the rate has become.
+    /// sends when it was told to, whatever the rate has become. And
+    /// whether the person is there stands as the way before last
+    /// said, until the new way answers: taken as there meanwhile, a
+    /// person away would seem to come and go, and each lets go of
+    /// what is owed.
     pub fn retold(&self, rates: Rates, presence: Box<dyn Presence>) {
         self.retold_at(rates, presence, self.began.elapsed());
     }
@@ -741,7 +753,8 @@ pub fn read_again(file: &Path, taken: Settings) -> io::Result<()> {
         // to stand.
         file: std::path::absolute(file).unwrap_or_else(|_| file.to_owned()),
         taken,
-        refused: None,
+        refused: 0,
+        said: None,
     };
     thread::Builder::new()
         .name("pace read again".to_owned())
@@ -759,80 +772,114 @@ struct Followed {
     file: PathBuf,
     /// The settings its pace last took.
     taken: Settings,
-    /// How the file couldn't be taken as last read, while it couldn't,
-    /// and whether that was said.
-    refused: Option<(Refused, bool)>,
+    /// How many reads running couldn't take the file.
+    refused: u32,
+    /// The refusal last said, kept until a file is taken, so the read
+    /// that takes one says so whatever was refused between.
+    said: Option<Said>,
 }
 
-/// A settings file that couldn't be taken: why, and when it was last
-/// written where that can be told, so one written again and refused
-/// for the same is another refusal.
-#[derive(PartialEq, Eq)]
-struct Refused {
+/// A refusal said: why, of which file where that can be told, and how
+/// many reads have refused the file since.
+struct Said {
     why: String,
-    written: Option<SystemTime>,
+    of: Option<Written>,
+    reads: u32,
 }
+
+/// Which file a path named and when it was written: its device, its
+/// number there and its time to the nanosecond. The time alone tells
+/// too little: where settings are built every file carries one time,
+/// and a link is pointed from one to the next.
+type Written = (u64, u64, i64, i64);
+
+/// How many reads refuse a file before a refusal that differs from the
+/// one last said is said: ten seconds, so a file written over and over
+/// fills no journal.
+const SAID_AGAIN_AFTER: u32 = 5;
 
 impl Followed {
     /// Reads the file again and tells `pace` what it changed to. One
-    /// that can't be taken leaves the pace last read, said the second
-    /// time running it is read so and no more until it is written
-    /// again or refused for something else; and once that was said,
-    /// the read that takes it again says so.
+    /// that can't be taken leaves the pace last read, which is said.
+    /// Nothing here waits on the file: it is opened once, without
+    /// waiting, and what a refusal means for the next start is told
+    /// from why it was refused, not by reading it as a start would,
+    /// which waits on a pipe for good.
     fn read(&mut self, pace: &Pace) {
-        let file = self.file.display();
-        let settings =
-            crate::link::discovery::read(&self.file).and_then(|text| Settings::of(&text));
-        let why = match settings {
-            Ok(settings) => {
-                let was_said = matches!(self.refused.take(), Some((_, true)));
-                if settings == self.taken {
-                    if was_said {
-                        said!("{file} is taken as this node's pace again");
-                    }
-                    return;
-                }
-                pace.retold(settings.rates(), Box::new(settings.presence()));
-                let rates = settings.rates();
-                if rates == self.taken.rates() {
-                    said!(
-                        "shares over this node's links still go {rates}, the person now \
-                         asked after as {file} says"
-                    );
-                } else {
-                    said!("shares over this node's links now go {rates}, as {file} says");
-                }
-                self.taken = settings;
-                return;
+        use crate::link::discovery::{OTHERS_MAY_WRITE, OTHERS_OWN, read};
+        match read(&self.file).map(|text| Settings::of(&text)) {
+            Ok(Ok(settings)) => self.took(settings, pace),
+            // The start reads the file as it always has, held to less.
+            Err(why) if [OTHERS_OWN, OTHERS_MAY_WRITE].contains(&why.as_str()) => {
+                self.refused(
+                    why,
+                    "though a node starting is held to less and may take it",
+                );
             }
-            Err(why) => why,
-        };
-        let written = fs::metadata(&self.file)
-            .and_then(|about| about.modified())
-            .ok();
-        let refused = Refused { why, written };
-        match &mut self.refused {
-            Some((last, said)) if *last == refused => {
-                if !*said {
-                    *said = true;
-                    // The start reads the file as it always has, held to
-                    // less, so what a refusal means for the next start
-                    // is said beside it.
-                    let next = if Settings::read(&self.file).is_ok() {
-                        "though a node starting would take it"
-                    } else {
-                        "and a node would not start with it"
-                    };
-                    said!(
-                        "{file} can't be taken as this node's pace, so shares keep the pace \
-                         last read, {next}: {}",
-                        refused.why
-                    );
-                }
-            }
-            last => *last = Some((refused, false)),
+            Ok(Err(why)) | Err(why) => self.refused(why, "and a node would not start with it"),
         }
     }
+
+    /// Tells `pace` what `settings`, just read, changed to; and where
+    /// a refusal was said since a file was last taken, says this one
+    /// is.
+    fn took(&mut self, settings: Settings, pace: &Pace) {
+        let file = self.file.display();
+        self.refused = 0;
+        let was_said = self.said.take().is_some();
+        if settings == self.taken {
+            if was_said {
+                said!("{file} is taken as this node's pace again");
+            }
+            return;
+        }
+        pace.retold(settings.rates(), Box::new(settings.presence()));
+        let rates = settings.rates();
+        if rates == self.taken.rates() {
+            said!(
+                "shares over this node's links still go {rates}, the person now \
+                 asked after as {file} says"
+            );
+        } else {
+            said!("shares over this node's links now go {rates}, as {file} says");
+        }
+        self.taken = settings;
+    }
+
+    /// Counts a read that couldn't take the file for `why`, and says
+    /// so, with what it means for the `next` start, the second time
+    /// running one is refused, whatever was written between; and
+    /// after that only once [`SAID_AGAIN_AFTER`] reads have refused
+    /// it since, where the reason or the file is no longer the one
+    /// said.
+    fn refused(&mut self, why: String, next: &str) {
+        self.refused = self.refused.saturating_add(1);
+        if self.refused < 2 {
+            return;
+        }
+        let of = written(&self.file);
+        let again = self.said.as_mut().is_none_or(|said| {
+            said.reads = said.reads.saturating_add(1);
+            said.reads >= SAID_AGAIN_AFTER && (said.why != why || said.of != of)
+        });
+        if again {
+            said!(
+                "{} can't be taken as this node's pace, so shares keep the pace last \
+                 read, {next}: {why}",
+                self.file.display()
+            );
+            self.said = Some(Said { why, of, reads: 0 });
+        }
+    }
+}
+
+/// Which file `file` names now and when it was written, where that can
+/// be told. It asks about the file and opens nothing, so it waits on
+/// none.
+fn written(file: &Path) -> Option<Written> {
+    use std::os::unix::fs::MetadataExt as _;
+    let about = fs::metadata(file).ok()?;
+    Some((about.dev(), about.ino(), about.mtime(), about.mtime_nsec()))
 }
 
 /// How many bytes of a file `say` carries, as they cross: its body's
