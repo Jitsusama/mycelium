@@ -49,14 +49,16 @@ pub(super) struct Sprouting {
     folder: Option<PathBuf>,
 }
 
-/// Starts the lane `asked` sprouts below the hold process `pid` runs in,
+/// Starts the lane `asked` sprouts below the hold the process `client`
+/// runs in, found only while it is the one that connected, as an end's
+/// is ([`own::asker_hold`]), since the lane is counted as that hold's,
 /// as a bare `pi` in the strict fence on this machine, through the
 /// node's own start, so its limits, the person's stop and the machine's
 /// most sessions hold it as they hold any agent's start; or why not, in
 /// one line. It waits for no room: one refused now is refused.
 pub(super) async fn sprout<S: Store>(
     shared: &Shared<S>,
-    pid: i32,
+    client: (i32, Option<u64>),
     asked: &Sprouting,
 ) -> Result<Started, String> {
     let words = asked.words.join(" ");
@@ -69,7 +71,7 @@ pub(super) async fn sprout<S: Store>(
             "a sprout's words may be {WORDS_MOST} bytes at most, so nothing was started"
         ));
     }
-    let hold = own::hold_of(&shared.held, pid, &shared.processes)?;
+    let hold = own::asker_hold(&shared.held, client, &shared.processes)?;
     let session = asking_in(shared, &hold)?;
     let tree = crate::hold::held(&shared.held)
         .into_iter()

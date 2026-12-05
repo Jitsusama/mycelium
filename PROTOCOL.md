@@ -8394,7 +8394,10 @@ that one alone. It carries
 the words, joined by spaces and at most 8 KiB, and at most a folder;
 any other field refuses it, so it names no machine, fence, model,
 variable or setting. It is refused where the process runs in no
-hold here or in more than one, where the node lists no session or
+hold here or in more than one, or can't be told from one that took
+its number, as `End` judges it, with its limit where the node reads
+no start of a process, since the lane is counted as that hold's;
+where the node lists no session or
 more than one in that hold, or where the folder, named from the
 hold's tree or whole and every link followed, isn't that tree or a
 folder within it; none names the tree. Otherwise the node starts a
@@ -8449,7 +8452,9 @@ field refuses it, so it names no machine, program or folder. It is
 refused where the node names no machine it borrows from
 (`--lends-from`), where the quest isn't a quest's id or the id isn't
 forty lowercase hex digits, where the process runs in no hold here or
-in more than one, where the node lists no session or more than one in
+in more than one, or can't be told from one that took its number, as
+`End` judges it, with its limit where the node reads no start of a
+process, where the node lists no session or more than one in
 that hold, or where that session's presence names another quest.
 Otherwise the node asks the machine `--lends-from` names, over the
 link it dialled, to start exactly `nix-offload lend QUEST ID`, with
