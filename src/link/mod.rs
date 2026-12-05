@@ -19868,6 +19868,9 @@ mod tests {
             told,
             "{}, told by the link before and with no place in this one, ended at kestrel",
             tides[most - 1]
+        );
+    }
+
     /// What skiff answers each of `asks`, the asks numbered so that the
     /// far end made, and what it said a run numbered 4 came to.
     async fn answers_to(lines: &mut FarLines, asks: &[u64]) -> (BTreeMap<u64, Reply>, Option<Ran>) {
