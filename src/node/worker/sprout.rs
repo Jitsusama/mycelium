@@ -19,10 +19,12 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use serde::Deserialize;
+use tokio::sync::OwnedSemaphorePermit;
 
-use super::super::{Shared, Vouched};
+use super::super::{SPROUTS_PLACED_AT_ONCE, Shared, Vouched};
 use super::own;
 use crate::declared::Kind;
 use crate::forage;
@@ -69,15 +71,7 @@ pub(super) async fn sprout<S: Store>(
             "a sprout's words may be {WORDS_MOST} bytes at most, so nothing was started"
         ));
     }
-    let hold = own::hold_of(&shared.held, pid, &shared.processes)?;
-    let session = asking_in(shared, &hold)?;
-    let tree = crate::hold::held(&shared.held)
-        .into_iter()
-        .find(|one| one.id == hold)
-        .map(|one| one.folder)
-        .ok_or_else(|| format!("{hold} is no longer held here, so it sprouts nothing"))?;
-    let folder = folder_within(&tree, asked.folder.as_deref())
-        .map_err(|why| format!("{why}, so {hold} sprouts nothing there"))?;
+    let (hold, session, folder) = placed(shared, pid, asked.folder.clone()).await?;
     // Who asked, where and when, never the words, which are the work's.
     said!(
         "{} in {hold} sprouts a lane in {}",
@@ -132,6 +126,86 @@ pub(super) async fn sprout<S: Store>(
         Err(why) => {
             said!("{} in {hold} sprouted nothing: {why}", session.address);
             Err(why)
+        }
+    }
+}
+
+/// How long a sprout waits on each read that places it, before it is
+/// told to ask again.
+const PLACED_WITHIN: Duration = Duration::from_secs(10);
+
+/// The hold process `pid` runs in here, the one session listed in it
+/// ([`asking_in`]) and the folder a sprout from it begins in as `asked`
+/// names it ([`folder_within`]); or why it sprouts nothing, judged in
+/// that order. What is held, the kernel's word of the process's
+/// forebears and the disk are read apart from the node's thread
+/// ([`apart`]), which a read that stood would hold from everything
+/// else; and the folder, a path its asker chose, only once its session
+/// is found. At most [`SPROUTS_PLACED_AT_ONCE`] are placed at once: one
+/// asked past them is told to ask again, and the log says so.
+async fn placed<S: Store>(
+    shared: &Shared<S>,
+    pid: i32,
+    asked: Option<PathBuf>,
+) -> Result<(String, Session, PathBuf), String> {
+    let Ok(turn) = Arc::clone(&shared.placing).try_acquire_owned() else {
+        super::reads::told(format!(
+            "a sprout was asked while {SPROUTS_PLACED_AT_ONCE} waited on reads of their \
+             holds and folders, and was told to ask again"
+        ));
+        return Err(format!(
+            "{SPROUTS_PLACED_AT_ONCE} sprouts asked here still wait to be placed, so \
+             nothing was started; ask again"
+        ));
+    };
+    let turn = Arc::new(turn);
+    let (kept, processes) = (shared.held.clone(), shared.processes.clone());
+    let found = move || {
+        let hold = own::hold_of(&kept, pid, &processes)?;
+        let tree = crate::hold::held(&kept)
+            .into_iter()
+            .find(|one| one.id == hold)
+            .map(|one| one.folder);
+        Ok::<_, String>((hold, tree))
+    };
+    let (hold, tree) = apart(&turn, "what is held here", found).await??;
+    let session = asking_in(shared, &hold)?;
+    let tree =
+        tree.ok_or_else(|| format!("{hold} is no longer held here, so it sprouts nothing"))?;
+    let within = move || folder_within(&tree, asked.as_deref());
+    let folder = apart(&turn, "the folder it begins in", within)
+        .await?
+        .map_err(|why| format!("{why}, so {hold} sprouts nothing there"))?;
+    Ok((hold, session, folder))
+}
+
+/// What `read` answers, run apart from the node's thread and holding
+/// `turn` until it ends, whether or not its asker still waits; or,
+/// where it hasn't ended within [`PLACED_WITHIN`], that `what` was slow
+/// to read, which the log says once a minute. A read left so goes on to
+/// its end, if it has one, and its turn is free only then.
+async fn apart<T: Send + 'static>(
+    turn: &Arc<OwnedSemaphorePermit>,
+    what: &str,
+    read: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, String> {
+    let turn = Arc::clone(turn);
+    let reading = tokio::task::spawn_blocking(move || {
+        let _turn = turn;
+        read()
+    });
+    match tokio::time::timeout(PLACED_WITHIN, reading).await {
+        Ok(Ok(read)) => Ok(read),
+        Ok(Err(error)) => Err(format!("the read of {what} stopped: {error}")),
+        Err(_) => {
+            super::reads::told(format!(
+                "a sprout's read of {what} hasn't ended within {} seconds, and it was \
+                 told to ask again",
+                PLACED_WITHIN.as_secs()
+            ));
+            Err(format!(
+                "{what} was slow to read, so nothing was started; ask again"
+            ))
         }
     }
 }

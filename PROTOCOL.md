@@ -8073,7 +8073,14 @@ and no other may write in, never through a link to one; where the
 folder isn't that, or can't be read, or a sprout can't be kept, the
 log says so once, with why, and the book alone names a sprout's
 parent until it can. A sprout on a connection holding a presence is
-refused.
+refused. Its hold, and its folder once its session is found, are
+read apart from the node's thread, so the node goes on answering
+while a read of either stands; every other ask that finds its
+asker's hold still reads what is held on that thread. The node
+places four sprouts at once: one asked while four wait on those
+reads, or whose own read hasn't ended within 10 seconds, is answered
+`Err` saying to ask again, and a read left so keeps its place until
+it ends.
 
 Once a hold a sprout came from is gone here, the node ends the hold
 sprouted from it, and each sprouted from that in turn, as what is

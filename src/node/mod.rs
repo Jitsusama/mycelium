@@ -271,6 +271,12 @@ const SAID_WITHIN: Duration = Duration::from_secs(5);
 /// sessions to be told to hand over (`handover`).
 const LEAVING_EVERY: Duration = Duration::from_secs(60);
 
+/// The most sprouts asked on the worker socket whose hold and folder
+/// are read at once. A read that stands keeps its turn until it ends,
+/// so reads that never end hold so many threads and no more, and a
+/// sprout asked past them is told to ask again.
+const SPROUTS_PLACED_AT_ONCE: usize = 4;
+
 /// How often at most the machine's processes are looked through for the
 /// fences its sessions show, as their presences change: each look reads
 /// below each pi where the kernel tells a process's children, and every
@@ -3976,6 +3982,10 @@ struct Shared<S> {
     hyphae: Arc<hyphae::Hyphae>,
     /// The documents of those quests, each got by name (`document`).
     documents: Arc<document::Documents>,
+    /// The turns [`SPROUTS_PLACED_AT_ONCE`] gives out: a sprout asked
+    /// on the worker socket holds one while its hold and its folder are
+    /// read apart from the node's thread, until those reads end.
+    placing: Arc<tokio::sync::Semaphore>,
     /// The machine this one borrows model calls from, if any.
     lends_from: Option<Arc<str>>,
     /// Where the tokens that machine feeds this one are written: nowhere,
@@ -4218,6 +4228,7 @@ impl<S: Clone> Clone for Shared<S> {
             sensing: Arc::clone(&self.sensing),
             hyphae: Arc::clone(&self.hyphae),
             documents: Arc::clone(&self.documents),
+            placing: Arc::clone(&self.placing),
             lends_from: self.lends_from.clone(),
             feeds_to: Arc::clone(&self.feeds_to),
             lender: self.lender.clone(),
@@ -6060,6 +6071,7 @@ impl<S: Store> Shared<S> {
             stimuli,
             sensing: Arc::new(sensing::Sensing::at(senses).resting_in(receptors.as_deref())),
             documents: Arc::new(document::Documents::of(quests, Arc::clone(&hyphae))),
+            placing: Arc::new(tokio::sync::Semaphore::new(SPROUTS_PLACED_AT_ONCE)),
             hyphae,
             lends_from: lends_from.map(Into::into),
             feeds_to: Arc::new(feeds_to.map_or_else(
