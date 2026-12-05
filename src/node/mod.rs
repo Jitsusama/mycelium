@@ -28359,6 +28359,127 @@ esac
         );
     }
 
+    /// Has the person's own login tell HARBOR, on the tern `tern`
+    /// plays, a word while a file stands where its talks' folder would
+    /// be made beside `socket`: so the talk hasn't opened here, and
+    /// what is answered is the steer tern has yet to take.
+    async fn tells_harbour_untalked(tern: &mut PlayedTern, socket: &Path) -> u64 {
+        let replies = inboxes(socket).join("HARBOR").join("replies");
+        fs::create_dir_all(replies.parent().expect("an inbox")).expect("its inbox is made");
+        fs::write(&replies, "").expect("a file in its talks' place");
+        let steer = json!({"text": "how goes it?", "from": "joel"});
+        let asking = json!({"id": 2, "ask": "steer", "address": "HARBOR", "steer": steer});
+        tern.client.ask(asking).await;
+        let link::Frame::Steer { ask, .. } = tern.asked().await else {
+            panic!("skiff asks tern to tell it");
+        };
+        ask
+    }
+
+    /// Tern's answer to the steer `ask`, that it took it.
+    fn tern_took(ask: u64) -> link::Frame {
+        link::Frame::Started {
+            ask,
+            reply: Ok(Response::Steered {
+                machine: "tern".to_owned(),
+                by: None,
+                carries_on: false,
+                carries_with: false,
+            }),
+        }
+    }
+
+    /// The one word of the person's the node at `socket` keeps.
+    fn persons_word(socket: &Path) -> Value {
+        let kept = fs::read_to_string(socket.with_file_name("said.jsonl"))
+            .expect("the person's word is kept");
+        let mut words = kept.lines();
+        let (Some(word), None) = (words.next(), words.next()) else {
+            panic!("one word is kept: {kept}");
+        };
+        serde_json::from_str(word).expect("a JSON line")
+    }
+
+    /// The lines the node's log holds of a talk and its second try.
+    fn second_tries() -> Vec<String> {
+        let said = crate::lines::said().into_iter();
+        said.filter(|line| line.contains("a second try")).collect()
+    }
+
+    // 259FDF08's ruling on #923 (81f5a15c): what stood in a talk's way
+    // as a far steer was sent may have passed by when it is taken, and
+    // nothing tried the open again, so what its session answered was
+    // dropped for a failure that had already passed.
+    #[tokio::test]
+    async fn a_talk_is_opened_at_a_second_try_once_its_far_steer_is_taken() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let socket = dir.path().join("skiff").join("work.sock");
+        let mut tern = PlayedTern::linked_to(&Memory::default(), &socket).await;
+        let ask = tells_harbour_untalked(&mut tern, &socket).await;
+        let replies = inboxes(&socket).join("HARBOR").join("replies");
+        // What stood in its way goes before tern answers.
+        fs::remove_file(&replies).expect("the way is cleared");
+        says(&mut tern.writing, &[tern_took(ask)]).await;
+        let answered = tern.client.next().await;
+        assert!(answered["error"].is_null(), "it is told: {answered}");
+        let word = persons_word(&socket);
+        let talk = word["talk"].as_str().expect("its word is kept with a talk");
+        assert!(
+            replies.join(format!("{talk}.jsonl")).is_file(),
+            "the talk {talk} stands here, opened at the second try"
+        );
+        let said = second_tries();
+        let line = format!(
+            "the talk {talk} of what HARBOR on tern is told opened here only at a second try"
+        );
+        assert!(
+            said.len() == 1 && said[0].starts_with(&line) && said[0].contains("the first failed: "),
+            "the log says once which try failed: {said:?}"
+        );
+    }
+
+    // The same ruling: a word kept with a talk that never opened reads
+    // for good as waiting on what its session answers, which is kept
+    // nowhere.
+    #[tokio::test]
+    async fn a_word_whose_talk_opened_at_neither_try_is_kept_without_it() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let socket = dir.path().join("skiff").join("work.sock");
+        let mut tern = PlayedTern::linked_to(&Memory::default(), &socket).await;
+        let ask = tells_harbour_untalked(&mut tern, &socket).await;
+        says(&mut tern.writing, &[tern_took(ask)]).await;
+        let answered = tern.client.next().await;
+        assert!(answered["error"].is_null(), "it is told: {answered}");
+        let word = persons_word(&socket);
+        assert_eq!(
+            (
+                &word["text"],
+                &word["address"],
+                &word["machine"],
+                word.get("talk")
+            ),
+            (
+                &json!("how goes it?"),
+                &json!("HARBOR"),
+                &json!("tern"),
+                None
+            ),
+            "the word is kept, and names no talk"
+        );
+        assert!(
+            inboxes(&socket).join("HARBOR").join("replies").is_file(),
+            "what stood in its way still does"
+        );
+        let said = second_tries();
+        assert!(
+            said.len() == 1
+                && said[0].starts_with("the talk said-")
+                && said[0].contains(" of what HARBOR on tern is told didn't open here: ")
+                && said[0].contains("; nor at a second try once it was taken: "),
+            "the log says once that both tries failed: {said:?}"
+        );
+    }
+
     #[tokio::test]
     async fn an_agents_start_goes_to_another_machine_on_ground_as_firm() {
         let dir = tempfile::tempdir().expect("a temporary folder");
