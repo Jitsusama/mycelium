@@ -16,6 +16,7 @@ use super::{AT_MOST, Branch, Did, Given, Held, Line, Published, lay};
 use crate::take::Kind;
 
 mod ending;
+mod signed;
 
 /// A commit on the line the builds are made from.
 const ON: &str = "0123456789abcdef0123456789abcdef01234567";

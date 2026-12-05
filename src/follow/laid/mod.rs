@@ -302,6 +302,17 @@ impl Branch {
         }
         Ok(fetched)
     }
+
+    /// Whether the tip is a commit one of the signers the file
+    /// `signers` names signed.
+    ///
+    /// # Errors
+    ///
+    /// Always, until it is written.
+    pub fn signed_by(&self, signers: &Path) -> Result<(), String> {
+        let _ = (&self.tip, signers);
+        Err(String::new())
+    }
 }
 
 /// `remote` as it may be said: without the name and password a URL
