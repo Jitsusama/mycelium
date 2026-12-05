@@ -1659,7 +1659,9 @@ Three seams shape a link:
   a machine known only by its own word there: its record is asked
   for by its name, not found in a listing, so one that doesn't
   read is a machine's all the same, and where even that can't be
-  told the name is held known. Taken away, a way's
+  told the name is held known. A name is held known too while not
+  every presence can be read, since a session or a stub left out
+  may name it. Taken away, a way's
   file leaves the way keeping none, so the first
   known name said over it is taken and each other it reached is
   refused until the list is written back. One that reads and holds

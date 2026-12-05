@@ -2411,7 +2411,9 @@ fn anothers(store: &impl Store, reached: &[String], said: &str) -> Option<String
 /// store lists, which leaves out a record that doesn't read and every
 /// one where they can't be listed; and where even that can't be told
 /// the name is held known, since a name read as new is pinned and
-/// kept under whatever way says it first.
+/// kept under whatever way says it first. So is a name no presence
+/// read names while the reading came up short ([`Reading::whole`]):
+/// a session or a stub it left out may name it.
 fn known_as(store: &impl Store, said: &str) -> Option<String> {
     match store.machine_said(said) {
         Ok(true) => return Some("a machine that said what it is".to_owned()),
@@ -2422,7 +2424,8 @@ fn known_as(store: &impl Store, said: &str) -> Option<String> {
             ));
         }
     }
-    let known = store.presences().into_iter().find_map(|presence| {
+    let reading = store.reading();
+    let known = reading.presences.iter().find_map(|presence| {
         let stubbed = presence
             .body
             .get(stubs::RELAYED_FROM)
@@ -2435,7 +2438,14 @@ fn known_as(store: &impl Store, said: &str) -> Option<String> {
             None
         }
     });
-    known.map(str::to_owned)
+    match known {
+        Some(known) => Some(known.to_owned()),
+        None if reading.whole => None,
+        None => Some(
+            "a machine a session or a stub may name, as not every presence could be read"
+                .to_owned(),
+        ),
+    }
 }
 
 /// Keeps that this store is linked with `machine`, as of now where it
