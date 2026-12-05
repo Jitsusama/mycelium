@@ -29,9 +29,9 @@ const LATER: &str = "QEST-20261102-LATER1";
 /// A plan of it.
 const PLAN: &str = "plans/PLAN-20261101-FISHES.md";
 
-/// How long a test's node has an ask past two wait for a turn, said
-/// again here since no test outside the index can name its word.
-const TURN_WAITED: Duration = Duration::from_secs(4);
+/// How long an ask past two waits for a turn on the node of a test
+/// that waits one out.
+const TURN_WAITED: Duration = Duration::from_secs(1);
 
 /// The README of the room's own quest.
 const README: &str = "---\nstatus: active\n---\n# Skiff Rows Out\n";
@@ -43,11 +43,20 @@ const PATIENCE: Duration = Duration::from_secs(30);
 /// holds its own quest alone: the asking process in a hold its node
 /// started in the fence `said` names.
 fn hanging(dir: &Path, said: &str) -> Shared<Memory> {
+    hanging_to_wait(dir, said, PATIENCE)
+}
+
+/// Skiff as [`hanging`] has it, an ask past the two its node asks
+/// at once waiting `wait` for a turn: as long as the test's own
+/// patience where an ask must be given one however slowly the
+/// machine runs, so no turn is lost to a suite that stalled.
+fn hanging_to_wait(dir: &Path, said: &str, wait: Duration) -> Shared<Memory> {
     let store = dir.join("quests");
     fs::create_dir_all(store.join(SKIFF)).expect("the quest's folder");
     fs::write(store.join(SKIFF).join("README.md"), README).expect("its README");
     let mut room = room(dir, Some(said));
-    let index = Arc::new(hyphae::Hyphae::at(Some(store.clone())));
+    let index = hyphae::Hyphae::at(Some(store.clone())).asking_within(wait);
+    let index = Arc::new(index);
     room.documents = Arc::new(document::Documents::of(Some(store), Arc::clone(&index)));
     room.hyphae = index;
     room.lends_from = Some("osprey".into());
@@ -240,19 +249,24 @@ async fn a_quest_a_rooms_node_doesnt_hold_is_asked_of_the_machine_it_hangs_from(
 // session reading three quests together.
 #[tokio::test]
 async fn a_rooms_node_asks_the_machine_it_hangs_from_for_two_quests_at_once() {
-    let dir = tempfile::tempdir().expect("a temporary folder");
-    let room = hanging(dir.path(), "\"fence\"");
+    let (short, long) = (
+        tempfile::tempdir().expect("a temporary folder"),
+        tempfile::tempdir().expect("another"),
+    );
     let carry = json!({"Carry": {"machine": "osprey", "reopens": true, "hyphae": true}});
-    let (mut lines, mut writing) = dialled(&room, &carry).await;
     let ask = json!({"Hyphae": {"quest": OSPREY}});
+    let answer = json!({"Ok": {"Hypha": {"record": record()}}});
 
+    // A node that gives a turn a short wait, both its turns out.
+    let room = hanging_to_wait(short.path(), "\"fence\"", TURN_WAITED);
+    let (mut lines, mut writing) = dialled(&room, &carry).await;
     let mut first = asking(&room, ask.clone());
     let one = handed(&mut lines, &mut first).await;
     let mut second = asking(&room, ask.clone());
     let two = handed(&mut lines, &mut second).await;
     assert_eq!((&one["ask"], &two["ask"]), (&json!(0), &json!(1)), "two");
-    // A third waits for a turn, as long as a test's node gives one
-    // and no less, and is then told to ask again with osprey handed
+    // A third waits for a turn, as long as its node gives one and
+    // no less, and is then told to ask again with osprey handed
     // nothing of it.
     let began = Instant::now();
     let third = tokio::select! {
@@ -271,18 +285,30 @@ async fn a_rooms_node_asks_the_machine_it_hangs_from_for_two_quests_at_once() {
         "and only once it had waited its turn out: {:?}",
         began.elapsed()
     );
+    for (number, reader) in [first, second].into_iter().enumerate() {
+        said(&mut writing, &json!({"ask": number, "reply": answer})).await;
+        assert_eq!(reader.await.expect("the reader's run"), answer, "answered");
+    }
 
+    // A node whose wait for a turn outlasts the test, both its turns
+    // out: KP0L6A c9d872af, an ask given its turn inside the one
+    // short wait read red on a machine that stalled.
+    let room = hanging(long.path(), "\"fence\"");
+    let (mut lines, mut writing) = dialled(&room, &carry).await;
+    let mut first = asking(&room, ask.clone());
+    handed(&mut lines, &mut first).await;
+    let mut second = asking(&room, ask.clone());
+    handed(&mut lines, &mut second).await;
     // One that waits is refused nothing meanwhile, and one that came
     // after it waits behind it. Our council's re-read (000035) found
     // neither held: an ask refused at once read the same.
     let mut next = asking(&room, ask);
-    let still = tokio::time::timeout(Duration::from_secs(1), &mut next).await;
+    let still = tokio::time::timeout(Duration::from_millis(250), &mut next).await;
     assert!(still.is_err(), "an ask past two waits its turn: {still:?}");
     let mut later = asking(&room, json!({"Hyphae": {"quest": LATER}}));
     let still = tokio::time::timeout(Duration::from_millis(250), &mut later).await;
     assert!(still.is_err(), "and so does the one after it: {still:?}");
     // Each is asked as a turn comes back, in the order it came.
-    let answer = json!({"Ok": {"Hypha": {"record": record()}}});
     said(&mut writing, &json!({"ask": 0, "reply": answer})).await;
     assert_eq!(first.await.expect("the reader's run"), answer, "answered");
     let three = handed(&mut lines, &mut next).await;
