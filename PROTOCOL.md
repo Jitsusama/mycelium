@@ -3355,7 +3355,8 @@ from `MemAvailable` in `/proc/meminfo`, `pressure` from
 lines, `memory` from memory pressure 10 and `cpu` from processor
 pressure 70. These are the readings of the kernel the node runs on, so a
 node in a container says its host's. Where the node is told of a
-queue's record another account keeps, as a room's worker does, the room
+queue's record another account keeps, as a room's worker does, by
+`mycelium node --queue-record` or `MYCELIUM_QUEUE_RECORD`, the room
 is still its kernel's and only `takes` is the record's, of none where
 nobody keeps it: the record is a session's word, so its memory,
 pressure and limits are never read. The room is `null` where the
