@@ -998,7 +998,38 @@ Three seams shape a link:
   to tell a session gone from one never told, and its shape changes
   only as this protocol does. A stub ends
   when its session does or its link drops, and what is said to it
-  crosses this node, judged as ever. Stubs come from what the link's
+  crosses this node, judged as ever. Two machines that link each
+  other and one node each hear of the other's sessions twice, from
+  the machine itself and as that node's stubs, and the machine's own
+  word is the nearer. So what a machine says of its session is kept
+  in the place of a stub naming it as `relayedFrom`, and a stub of a
+  session the machine it names speaks for itself, over a link that
+  reaches it, isn't kept: the link holds it, saying nothing in the
+  log since nothing is wrong, and puts it again as the sessions held
+  move. Once that presence is marked out of reach
+  (`unreachableSince`) the stub stands in its place, so a session
+  whose machine's own link dropped is reached through the node that
+  tells of it, and the log says so. The machine's word isn't lost:
+  the store keeps it beneath the stub, in a field of the stub's
+  record that is the store's alone to write (`standsFor`, dropped
+  from whatever a machine says), with the leases it holds, which the
+  stub, holding none, leaves be. That word takes its place back when
+  its machine says it again, and when the stub ends, out of reach as
+  it was; it goes from beneath the stub when its machine links again
+  without the session. One word is kept so, never a stub's nor one
+  that stands in another's place already, and none of a worker of
+  this node's, whose sessions this node holds a lane by: a stub of
+  one waits as if a link reached it. The link that told a stub
+  remembers it while it is kept, since a stub is said only as it
+  changes, and holds it again once the machine's own word has its
+  place, to stand in at that machine's next drop. A stub naming
+  another machine than the one a session is held under is refused as
+  any presence that isn't its teller's to say, said once, as is one
+  that waited and came to be refused so. A node telling a stub of a
+  session whose machine is out of reach here is believed while it
+  is: it is let in by the link's key, and says no more than it could
+  of a session never heard of here. Stubs come from what the
+  link's
   own store holds, so only sessions of this realm cross, and no flow
   between realms widens. A link's far end that is a worker telling of
   a session as `relayedFrom` anywhere is a word it can't say, dropped,
