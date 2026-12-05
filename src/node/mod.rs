@@ -6841,6 +6841,31 @@ impl<S: Store> Shared<S> {
             .collect()
     }
 
+    /// Tries once more to open here the `talk` of what `address` on
+    /// `machine` was told, which failed as `first` says before it was
+    /// sent: what stood in its way may have passed by the time that
+    /// machine's node took it. Once only, the log saying which try
+    /// failed; it answers whether the talk stands.
+    fn opens_again(&self, (address, machine): (&str, &str), talk: &str, first: &io::Error) -> bool {
+        let machine = machine.escape_debug();
+        match steer::open_talk(&self.steers, address, talk) {
+            Ok(()) => {
+                said!(
+                    "the talk {talk} of what {address} on {machine} is told opened here only \
+                     at a second try, once it was taken; the first failed: {first}"
+                );
+                true
+            }
+            Err(second) => {
+                said!(
+                    "the talk {talk} of what {address} on {machine} is told didn't open here: \
+                     {first}; nor at a second try once it was taken: {second}"
+                );
+                false
+            }
+        }
+    }
+
     /// Keeps what the person said to `address`, on `machine`, as `steer`
     /// put it, and tells the watchers of their words.
     fn keep_word(&self, steer: &Steer, machine: &str) {
@@ -8678,13 +8703,15 @@ impl<S: Store> Shared<S> {
             }
             let steered = self.asks.steer(&machine, steer.clone()).await;
             if matches!(steered, Ok(Response::Steered { .. })) {
-                // Said only once it is told, so the log never speaks of
-                // an answer to words that didn't arrive.
-                if let Some((talk, error)) = steer.talk().zip(unopened) {
-                    said!(
-                        "the talk {talk} of what {address} on {} is told didn't open here: {error}",
-                        machine.escape_debug()
-                    );
+                // Tried again and said only once it is told, so the log
+                // never speaks of an answer to words that didn't arrive.
+                let opened = steer.talk().zip(unopened).is_none_or(|(talk, first)| {
+                    self.opens_again((&address, &machine), talk, &first)
+                });
+                // A word kept with a talk that isn't there would read
+                // for good as waiting on what its session answers.
+                if !opened {
+                    steer.body.remove("id");
                 }
                 if person {
                     self.keep_word(&steer, &machine);
