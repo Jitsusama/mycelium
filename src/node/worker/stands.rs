@@ -22,7 +22,7 @@ use std::fs;
 use std::path::Path;
 
 use super::super::Shared;
-use super::watch::Leaving;
+use super::pace::{Pace, Saying};
 use super::{Holdings, Present, Processes};
 use crate::store::Store;
 
@@ -65,7 +65,7 @@ enum Paced {
 
 impl Paced {
     /// When the log last said one of this kind, of those `held` keeps.
-    const fn pace(self, held: &mut super::Held) -> &mut super::watch::Left {
+    const fn pace(self, held: &mut super::Held) -> &mut Pace {
         match self {
             Self::Stood => &mut held.stood_said,
             Self::Presented => &mut held.presented_said,
@@ -89,14 +89,14 @@ impl Holdings {
     /// a node, whatever the sessions, and those that went unsaid by
     /// their count and `last`, which names the last of them, once
     /// that minute is over, as a watch that left is said
-    /// ([`super::watch::Left`]).
+    /// ([`Pace`]).
     fn say_paced(&self, kind: Paced, last: &str, line: &str) {
         let now = tokio::time::Instant::now();
         let leaving = kind.pace(&mut self.lock()).says(now, last);
         let many = kind.many();
         match leaving {
-            Leaving::Said => said!("{line}"),
-            Leaving::Later(over) => {
+            Saying::Said => said!("{line}"),
+            Saying::Later(over) => {
                 let holdings = self.clone();
                 tokio::spawn(async move {
                     tokio::time::sleep(over).await;
@@ -107,7 +107,7 @@ impl Holdings {
                     }
                 });
             }
-            Leaving::Counted => {}
+            Saying::Counted => {}
         }
     }
 

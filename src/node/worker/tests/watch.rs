@@ -472,24 +472,24 @@ async fn watches_left_as_their_state_is_read_are_said_once_a_minute() {
 // wait to be counted is counted with them, whatever the time.
 #[test]
 fn watches_left_unsaid_name_the_last_to_leave_whoever_left_first_or_at_the_edge() {
-    use super::super::watch::{Leaving, Left};
+    use super::super::pace::{Pace, Saying};
     let began = tokio::time::Instant::now();
     let at = |seconds: u64| began + Duration::from_secs(seconds);
-    let unsaid = |leaving: &Leaving| matches!(leaving, Leaving::Later(_) | Leaving::Counted);
+    let unsaid = |saying: &Saying| matches!(saying, Saying::Later(_) | Saying::Counted);
     let named = |count: u64, last: &str| Some((count, last.to_owned()));
-    let mut left = Left::default();
+    let mut left = Pace::default();
 
     assert!(!unsaid(&left.says(at(0), "01a0")), "the first is said");
     assert_eq!(
         left.says(at(1), "01b1"),
-        Leaving::Later(Duration::from_secs(59)),
+        Saying::Later(Duration::from_secs(59)),
         "the next goes unsaid, until the minute since that line is over"
     );
-    assert_eq!(left.says(at(2), "01c2"), Leaving::Counted);
+    assert_eq!(left.says(at(2), "01c2"), Saying::Counted);
     assert_eq!(left.over(at(59)), None, "none is said inside the minute");
     assert_eq!(
         left.says(at(60), "01d3"),
-        Leaving::Counted,
+        Saying::Counted,
         "one that leaves at the minute's edge, ahead of the count, is counted with them"
     );
     assert_eq!(
@@ -501,7 +501,7 @@ fn watches_left_unsaid_name_the_last_to_leave_whoever_left_first_or_at_the_edge(
 
     assert_eq!(
         left.says(at(90), "01e4"),
-        Leaving::Later(Duration::from_secs(30)),
+        Saying::Later(Duration::from_secs(30)),
         "the minute after is paced from the count's line"
     );
     assert_eq!(

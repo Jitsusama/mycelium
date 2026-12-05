@@ -233,12 +233,12 @@ struct Held {
     uncounted_said: crate::listed::Said,
     /// When the log last said a watch left as its first state was
     /// read ([`Holdings::watch_left`]).
-    watches_left: watch::Left,
+    watches_left: pace::Pace,
     /// When it last said a presence stands as its connection closes,
     /// and one that stood is let go as another session presents, each
     /// at its own pace ([`stands`]).
-    stood_said: watch::Left,
-    presented_said: watch::Left,
+    stood_said: pace::Pace,
+    presented_said: pace::Pace,
 }
 
 /// A connection holding a presence, from the process the kernel names.
@@ -291,16 +291,16 @@ impl Holdings {
     }
 
     /// What is said of a watch for `session` that left just now, as
-    /// its first state was read ([`watch::Left::says`]): once a minute
+    /// its first state was read ([`pace::Pace::says`]): once a minute
     /// a node, whatever the sessions, so a worker that opens watches
     /// and leaves them fills no log.
-    fn watch_left(&self, session: &str) -> watch::Leaving {
+    fn watch_left(&self, session: &str) -> pace::Saying {
         (self.lock().watches_left).says(tokio::time::Instant::now(), session)
     }
 
     /// How many watches left unsaid in the minute now over since a
     /// line was last said, and the session of the last of them, if
-    /// any did ([`watch::Left::over`]).
+    /// any did ([`pace::Pace::over`]).
     fn watches_left_unsaid(&self) -> Option<(u64, String)> {
         (self.lock().watches_left).over(tokio::time::Instant::now())
     }
@@ -781,6 +781,7 @@ mod hyphae;
 mod leases;
 mod lend;
 mod own;
+mod pace;
 mod reads;
 mod sensed;
 mod socket;
