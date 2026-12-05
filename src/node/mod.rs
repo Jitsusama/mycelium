@@ -45988,6 +45988,80 @@ esac
         );
     }
 
+    // Round 000061 (F1): the person's ask of an unfenced session's
+    // arrival asked nothing of the strict fence where the far node says
+    // no person works, though that node starts it there as an agent's
+    // and refuses it by that fence's launcher and by its Mac rule, so
+    // the session was told to carry, ended here and started nowhere.
+    #[tokio::test]
+    async fn a_persons_carry_asks_the_strict_fence_where_no_person_works() {
+        use crate::declared::Kind;
+        use crate::facts::Attended;
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let socket = dir.path().join("skiff").join("work.sock");
+        let store = Memory::default();
+        let (quests, dory) = (orchestrations(), dory_unfenced());
+        let (_stop, _node, _client) =
+            harbour_claiming(&store, &socket, &quests, &[dory], ("fence", UNFENCED)).await;
+        person_reaches_each(&store);
+        asks_as_person(&socket);
+        // Teal's strict fence runs nothing, rook declares none, gull is
+        // a Mac whose node fences no held start, pipit one whose node
+        // does, and kite is none of them: each as its node says who
+        // works there.
+        let worked_by = |name: &str, attended: Attended| {
+            person_reaches(&store, name, |one| {
+                one.attended = attended;
+                if name == "gull" || name == "pipit" {
+                    one.system = Some("macos".to_owned());
+                    one.fences_held = name == "pipit";
+                }
+                if name == "rook" {
+                    one.declared = None;
+                }
+                if name == "teal" {
+                    let fences = one.declared.as_mut().and_then(|said| said.fence.as_mut());
+                    let strict = fences.and_then(|fences| fences.get_mut(&Kind::Strict));
+                    strict.expect("its strict fence").runs.clear();
+                }
+            });
+        };
+        let alone = "node says no person works there, so it starts this one strictly fenced";
+        for (to, why) in [
+            ("teal", "teal declares no way to run a command"),
+            ("rook", "rook declares no way to run a command"),
+            (
+                "gull",
+                "gull is a Mac, where a strictly fenced session started held",
+            ),
+        ] {
+            worked_by(to, Attended::ByNone);
+            let refused = takes_carried(&socket, "s-dory", to).await;
+            assert!(
+                matches!(&refused, Err(said) if said.contains("s-dory")
+                    && said.contains(alone) && said.contains(why)),
+                "{to}, where none works, starts it strict and refuses that: {refused:?}"
+            );
+            // A person's link's end there starts it unfenced, and one
+            // that doesn't say is asked nothing of the strict fence:
+            // what is left unasked, and no end meant (round 000099),
+            // since a node just back in reach says neither too.
+            for attended in [Attended::ByAPerson, Attended::Untold] {
+                worked_by(to, attended);
+                let taken = takes_carried(&socket, "s-dory", to).await;
+                assert!(taken.is_ok(), "{to}, {attended:?}, takes it: {taken:?}");
+            }
+        }
+        // One whose strict fence runs a command, and no Mac or a Mac
+        // whose node fences a held start, takes the strict start it
+        // makes of it.
+        for to in ["kite", "pipit"] {
+            worked_by(to, Attended::ByNone);
+            let taken = takes_carried(&socket, "s-dory", to).await;
+            assert!(taken.is_ok(), "{to}, where none works, takes it: {taken:?}");
+        }
+    }
+
     // Round 000054 (F8): no row asked an unfenced session's arrival of
     // a machine whose strict fence holds no agent's session, where its
     // node alone says whether it starts strict: by whether it keeps
@@ -47425,6 +47499,49 @@ esac
             raised.contains("gull is a Mac") && raised.contains("its asker runs fenced"),
             "not shown so, it is judged in the fence it asks in besides: {raised}"
         );
+        // Owed since that round: and the node reads that word of its
+        // asker as it weighs a carry ahead. Dory runs unfenced here,
+        // and an agent in the agent fence asks its arrival of gull.
+        shared.store.start_here("s-dory", dory_unfenced(), true);
+        shared.read_sessions();
+        person_reaches(&shared.store, "gull", |one| {
+            one.system = Some("macos".to_owned());
+        });
+        let raised = "its asker runs fenced, and starts nothing looser";
+        let shown = weighs_dory_to_gull(&mut shared, true).await;
+        assert!(
+            !matches!(&shown, Err(why) if why.contains(raised)),
+            "shown unfenced, its ask raises nothing as it is weighed: {shown:?}"
+        );
+        let unshown = weighs_dory_to_gull(&mut shared, false).await;
+        assert!(
+            matches!(&unshown, Err(why) if why.contains("gull is a Mac") && why.contains(raised)),
+            "not shown so, it is weighed in the fence it asks in besides: {unshown:?}"
+        );
+    }
+
+    /// What `shared`, vouched as an agent in the agent fence that is
+    /// `shown` unfenced or isn't, answers the arrival of Dory on gull,
+    /// carried from skiff, weighed ahead as the person's form asks it.
+    async fn weighs_dory_to_gull(shared: &mut Shared<Memory>, shown: bool) -> Reply {
+        use crate::declared::Kind;
+        let quest = json!("QEST-20261115-HARBOR");
+        shared.vouched = Some(Arc::new(Vouched {
+            by: By::Agent(Kind::Fence),
+            charged: Some("s-harbour".to_owned()),
+            unfenced: shown.then(|| vec![("s-harbour".to_owned(), quest)]),
+            sprouted_from: None,
+        }));
+        let dory = crate::carry::Done {
+            session: "s-dory".to_owned(),
+            started_before: None,
+        };
+        let arrival = crate::carry::arriving("QEST-20261115-HARBOR", "skiff", "gull", &dory, None);
+        let taking = Taking {
+            starts: vec![arrival],
+            ordered: false,
+        };
+        shared.would_take(&taking).await
     }
 
     /// The cell the carried session `s-harbour` stands as, once a minute
