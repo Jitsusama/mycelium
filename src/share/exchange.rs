@@ -8950,8 +8950,10 @@ mod tests {
         // on Linux the look walks it and must find nothing to remove. macOS's
         // FSEvents didn't hear it within the wait in any of 20KSI7's runs on
         // kestrel (2026-10-29); unheard, the folder isn't walked, which
-        // also crosses nothing, so the Mac's copy stays either way.
-        let heard = near.watch.wait(HEARD_WITHIN);
+        // also crosses nothing, so the Mac's copy stays either way. It
+        // waits five seconds at most, as it always did: a Mac's longer
+        // wait is for what it must hear, and this it never heard.
+        let heard = near.watch.wait(HEARD_WITHIN.min(Duration::from_secs(5)));
         assert!(heard || !cfg!(target_os = "linux"), "skiff hears it");
         talk(&mut near, &mut far);
         assert_eq!(

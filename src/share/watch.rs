@@ -396,9 +396,14 @@ impl notify::EventHandler for Hears {
     }
 }
 
-/// How long a test waits for the watcher to hear a change.
+/// How long a test waits for the watcher to hear a change, at most: it
+/// goes on as soon as the change is heard. Longer on macOS, where the
+/// system hands changes over in batches and a Mac busy with other
+/// work was seen to take more than five seconds over one (four of these
+/// tests red on a loaded Mac on 4 December, each at its wait).
 #[cfg(test)]
-pub const HEARD_WITHIN: Duration = Duration::from_secs(5);
+pub const HEARD_WITHIN: Duration =
+    Duration::from_secs(if cfg!(target_os = "macos") { 30 } else { 5 });
 
 /// The scratch folder a change at the path `names` gives below the scratch
 /// is in, if it is one whose files cross, and whether it was the folder
