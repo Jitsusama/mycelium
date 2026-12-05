@@ -392,4 +392,33 @@ mod tests {
             "each line and tab as written, each control and format character escaped"
         );
     }
+
+    // PROTOCOL.md, The Worker Socket: "A reader waits on such an ask
+    // longer than on one its own node answers: past the ten seconds
+    // and the ninety the node waits." The command gave every read
+    // thirty, so a room's read of a quest only the machine it hangs
+    // from holds gave up while its node still asked, and an answer
+    // that took longer was never read (KP0L6A d3065311).
+    #[test]
+    fn a_rooms_read_of_one_quest_waits_out_what_its_node_waits_on_the_machine_it_hangs_from() {
+        let socket = Path::new("worker.sock");
+        let far = waits(Through::Worker(socket), true);
+        // A look at its own store, a turn to ask, and the answer.
+        let node = Duration::from_secs(5 + 10 + 90);
+        assert!(far > node, "longer than its node may take: {far:?}");
+        let late = io::Error::from(io::ErrorKind::TimedOut);
+        assert_eq!(
+            unheard(socket, &late, far).to_string(),
+            "the node at worker.sock didn't answer within 110s",
+            "and a node that took longer still is said to have had that long"
+        );
+        // Every other read is answered by the node asked alone.
+        for (through, quest) in [
+            (Through::Worker(socket), false),
+            (Through::Node(socket), false),
+            (Through::Node(socket), true),
+        ] {
+            assert_eq!(waits(through, quest), WITHIN, "{through:?}, {quest}");
+        }
+    }
 }
