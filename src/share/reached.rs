@@ -1107,6 +1107,10 @@ mod tests {
         assert_eq!(line["larger_than"], serde_json::json!(16 << 20), "{line}");
 
         let reached = reach(
+        // As the carry that left them gives it, so its handover crosses.
+        places
+            .give_to_write("skiff", QUEST)
+            .expect("given to write");
             &places,
             QUEST,
             ("kestrel", "skiff"),
@@ -1127,32 +1131,37 @@ mod tests {
         );
     }
 
-    /// A worker given a quest only to read needs its README, its journey
-    /// and its documents, so a wait for it counts none of the quest's
-    /// attachments and nothing of its handover: QEST-20261023-Y2YBTS,
-    /// shared to a room so a seat on a quest under it could read its
-    /// README, had the room's start wait on 115 MB of attachments
-    /// (5 December). One given the quest to write is waited for whole,
-    /// as a machine of the person's is.
+    /// A worker given a quest only to read needs its README, its journey,
+    /// its documents and the briefs they cite, so a wait for it counts
+    /// nothing of the quest's handover and no attachment past 256 KiB:
+    /// QEST-20261023-Y2YBTS, shared to a room so a seat on a quest under
+    /// it could read its README, had the room's start wait on 115 MB of
+    /// a gallery's images (5 December). One given the quest to write is
+    /// waited for whole, as a machine of the person's is.
     #[test]
     fn a_wait_for_a_worker_given_a_quest_to_read_counts_no_attachment() {
         const GALLERY: &str = "record/attachments/gallery.png";
         const CARRY: &str = "scratch/handover/kestrel/one.done.json";
         let dir = tempfile::tempdir().expect("a temporary folder");
         let places = kestrel(dir.path());
-        put(
-            places.record(QUEST).join("attachments/gallery.png"),
-            "bulk\n",
-        );
+        let attachments = places.record(QUEST).join("attachments");
+        put(attachments.join("brief.md"), "A brief.\n");
+        // Of a length with nothing written, a byte past the bound.
+        fs::File::create(attachments.join("gallery.png"))
+            .expect("made")
+            .set_len((256 << 10) + 1)
+            .expect("sized");
         places.give("skiff", QUEST).expect("given to read");
         let mut here = holds_here(&places, QUEST, "kestrel").expect("read");
         let bulk = [here.remove(GALLERY), here.remove(CARRY)];
         assert!(bulk.iter().all(Option::is_some), "kestrel holds both");
-        {
+        let skiff_holds = |files: BTreeMap<String, State>| {
             let mut held = places.ledgers().hold(QUEST).expect("held");
-            held.ledger.read.insert("skiff".to_owned(), here);
+            held.ledger.read.insert("skiff".to_owned(), files);
             held.keep().expect("kept");
-        }
+        };
+        let brief = here.remove(BRIEF).expect("kestrel holds the brief");
+        skiff_holds(here.clone());
         let wait = |worker: bool| {
             let mut watching = clock(true);
             watching.worker = worker;
@@ -1164,8 +1173,13 @@ mod tests {
         assert!(reached.held, "held with neither: {reached:?}");
         assert_eq!(
             (reached.files, reached.holding),
-            (1, 1),
-            "the README alone is counted: {reached:?}"
+            (2, 2),
+            "the README and the brief are counted: {reached:?}"
+        );
+        let line = serde_json::to_value(&reached).expect("a line");
+        assert!(
+            line.get("larger_than").is_none(),
+            "and neither is said withheld for a worker's size: {line}"
         );
 
         let both = vec![GALLERY.to_owned(), CARRY.to_owned()];
@@ -1175,6 +1189,7 @@ mod tests {
             (Some(Reason::Behind), both.clone()),
             "a machine of the person's is waited for whole"
         );
+        const BRIEF: &str = "record/attachments/brief.md";
         places
             .give_to_write("skiff", QUEST)
             .expect("given to write");
@@ -1198,6 +1213,14 @@ mod tests {
             Duration::from_secs(10),
             &mut clock(true),
         )
+        let reached = wait(true);
+        assert_eq!(
+            (reached.reason, reached.lacking),
+            (Some(Reason::Behind), vec![BRIEF.to_owned()]),
+            "a small attachment is waited for"
+        );
+        here.insert(BRIEF.to_owned(), brief);
+        skiff_holds(here);
         .expect("waited");
         assert_eq!(reached.reason, Some(Reason::Behind));
         assert_eq!(
