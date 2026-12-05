@@ -20,7 +20,9 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-use super::exchange::{Places, WORKER_LARGEST, home_from_a_reader, too_large_for_worker};
+use super::exchange::{
+    Places, WORKER_LARGEST, home_from_a_reader, is_attachment, too_large_for_worker,
+};
 use super::ledger::shared_of;
 use super::settle::State;
 use super::version::Standing;
@@ -556,7 +558,8 @@ impl Counted {
 
 /// The keys of `own`, quest `quest`'s files here, that `to`, were it a
 /// worker, has no use for, having been given the quest only to read
-/// ([`home_from_a_reader`]): none where it was given it to write.
+/// ([`home_from_a_reader`]): none where it was given it to write, and
+/// no attachment where it was given those whole.
 fn home_from(
     places: &Places,
     quest: &str,
@@ -568,7 +571,10 @@ fn home_from(
     }
     let ledger = places.ledgers().hold(quest)?.ledger;
     let shared = places.quest(quest, &ledger);
-    let home = |key: &&String| home_from_a_reader(&shared, &ledger, key);
+    let attached = places.given_attachments(to, quest);
+    let home = |key: &&String| {
+        home_from_a_reader(&shared, &ledger, key) && !(attached && is_attachment(key))
+    };
     Ok(own.keys().filter(home).cloned().collect())
 }
 

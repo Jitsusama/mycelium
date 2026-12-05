@@ -1798,9 +1798,16 @@ longer, so an attachment that grows past the bound once it has
 crossed is a stale copy there, unsaid and sent for no ask as the
 rest are, and it is taken away only by a deletion here, which is
 said to a reader as any other, sending nothing. An attachment that
-shrinks to the bound is sent again. Of a quest given to write, the
-files of its record the worker holds other than this machine's copy
-are asked for whole, eight at a time and the
+shrinks to the bound is sent again. A reader whose mark in `given`
+holds `attachments` is given the quest's attachments whole: each
+past the bound that stayed home is said it at the next look that
+stands and sent when asked, as one that changes is from then, and
+the handover stays home all the same. A share that says nothing of
+the attachments leaves that mark, as it leaves writing, and one
+that gives the quest only to read takes them back, after which they
+stay home as before. No command writes that mark yet. Of a quest
+given to write, the files of its record the worker holds other than
+this machine's copy are asked for whole, eight at a time and the
 rest each in its turn as one comes, and nothing it sends unasked or
 past 16 MiB is staged. No more than 10,000 of a quest's files wait
 their turn, and one past that is asked once the worker says it again.
@@ -2526,7 +2533,9 @@ the quest was offered:
   attachment larger than 256 KiB either, in `files` or as lacking,
   and names none of them as `withheld`: the handover holds the
   carries of the seats that write the quest, and what a reader reads
-  of its attachments, a brief, a rows file or a map, is smaller.
+  of its attachments, a brief, a rows file or a map, is smaller. One
+  marked `attachments` in `given` is counted its attachments whole,
+  as the link sends them, and still nothing of its handover.
   Every other file is counted for it as for any worker. The link
   sends such a worker neither kind, but a gate's or a lend's result,
   one it named and one it holds already, and the wait leaves those
