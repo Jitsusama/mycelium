@@ -11073,6 +11073,70 @@ mod tests {
         );
     }
 
+    // EBA482F1's 8dd24ec0, ruled by KP0L6A: an ask naming no place in a
+    // file had it read, hashed and encoded whole as one line, up to the
+    // 512 MiB a file may hold, so no most could be set on a link's line
+    // that an honest end didn't pass.
+    #[test]
+    fn a_file_past_the_most_sent_whole_is_refused_an_end_older_than_pieces() {
+        const BULK: &str = "scratch/bench/bulk.bin";
+        // The most a file may hold and be sent whole, as PROTOCOL says.
+        const MOST: u64 = 32 << 20;
+        let skiff = Machine::new("skiff");
+        let kestrel = Machine::new("kestrel");
+        skiff.write("README.md", "# Shared\n");
+        let bench = skiff.places.scratch.join(QUEST).join("bench");
+        fs::create_dir_all(&bench).expect("made");
+        let sized = |len: u64| {
+            fs::File::create(bench.join("bulk.bin"))
+                .expect("made")
+                .set_len(len)
+                .expect("sized");
+        };
+        sized(MOST + 1);
+        skiff
+            .places
+            .offer(QUEST, &["bench".to_owned()])
+            .expect("shared");
+        let mut near = skiff.exchange(&kestrel);
+        let asked = |near: &mut Exchange, at: Option<u64>| {
+            near.hear(Say::Want {
+                quest: QUEST.to_owned(),
+                file: BULK.to_owned(),
+                at,
+            })
+            .expect("skiff hears it asked")
+        };
+        let before = crate::lines::said().len();
+        let back = asked(&mut near, None);
+        assert!(back.is_empty(), "one past the most isn't sent whole");
+        assert!(asked(&mut near, None).is_empty(), "nor when asked again");
+        let told = &crate::lines::said()[before..];
+        assert!(
+            told.len() == 1
+                && told[0].contains(&format!("{BULK} of {QUEST} holds {} bytes", MOST + 1))
+                && told[0].contains(&format!("more than the {MOST} a file is sent whole in"))
+                && told[0].contains("kestrel asked for it whole")
+                && told[0].contains("an end that asks for it in pieces is sent it"),
+            "the log says once its size, the most and who is sent it: {told:?}"
+        );
+        assert!(
+            matches!(
+                asked(&mut near, Some(0)).as_slice(),
+                [Say::Piece { at: 0, len, .. }] if *len == MOST + 1
+            ),
+            "an end that asks for it in pieces is sent it"
+        );
+        sized(MOST);
+        assert!(
+            matches!(
+                asked(&mut near, None).as_slice(),
+                [Say::File { body: Some(_), .. }]
+            ),
+            "and one of just the most is still sent whole"
+        );
+    }
+
     #[test]
     fn a_clone_with_no_origin_or_a_heavy_folder_is_refused_when_named() {
         let skiff = Machine::new("skiff");
