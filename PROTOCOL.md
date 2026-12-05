@@ -246,7 +246,34 @@ Link says, so such a message crosses only the links to where they live.
 ## A Link
 
 `link::run` runs one end of a link over any byte stream. Both ends run the
-same code, each line a JSON value:
+same code, each line a JSON value.
+
+A line is at most 64 MiB, its ending apart, and the first at most
+64 KiB, since a hello is read before its end is admitted. An end sent a
+longer one, ended or not, ends the link, and the link's failure says
+which most it passed and how the line began, which names a frame's kind
+and a share's quest. An end ended by its first line never stood, as one
+whose hello is refused. So an end weighs what it sends too: a frame past
+64 MiB as a line goes unsent, said in its log once a link by its kind
+and its quest, and the link stands.
+
+The most stands over the largest frame an end sends, a `Lend` as
+`mycelium lend serve` and the forge ask one, at most 45,133,484 bytes:
+its body of at most 32 MiB in base64, and its head of at most 64 KiB at
+the six bytes JSON may say one in. A node asked a lend by another client
+that would pass 64 MiB as a line refuses it, 413, and asks nothing of
+its link. No code bounds a `Holds`, which names every file of a quest
+when said anew and reaches the most at about 160,000 files of short
+paths that few machines changed, and at fewer of longer; nor a
+`Replies`, which says in one line all a talk wrote since it was last
+read. One past the most goes unsent, so that quest's files, or that
+talk, cross by the link no more until less is held. An end built before
+lines were weighed sends it, and its link ends there at each try until
+it is updated, as it does at a file of 48 MiB or more sent whole, which
+only an end built before files crossed in pieces sends. The most is of a
+line as sent: nothing yet bounds how many lines wait unread at once.
+
+The lines are:
 
 1. `{"Hello": {"machine", "realm", "version", "facts", "starts",
    "steers", "releases", "updates", "runs", "carries", "shows",

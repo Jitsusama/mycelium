@@ -257,6 +257,9 @@ pub struct Counted<W> {
     /// tally names the [`QUESTS_NAMED`] most was shared of. A link
     /// names only the quests its end shares, so this holds as many.
     shared: BTreeMap<String, Shared>,
+    /// What this link said it left unsent, as too long for a line: a
+    /// frame's kind, with its quest where it shares something of one.
+    unsent: BTreeSet<String>,
 }
 
 impl<W> Counted<W> {
@@ -270,7 +273,14 @@ impl<W> Counted<W> {
             worker: None,
             between: BTreeSet::new(),
             shared: BTreeMap::new(),
+            unsent: BTreeSet::new(),
         }
+    }
+
+    /// Whether `what` is left unsent on this link for the first time,
+    /// so that it is said once a link however often it is tried.
+    pub fn first_unsent(&mut self, what: &str) -> bool {
+        self.unsent.insert(what.to_owned())
     }
 
     /// Tells the tally its far end is `machine`, a worker of this

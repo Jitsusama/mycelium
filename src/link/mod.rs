@@ -55,7 +55,7 @@ pub mod hands;
 mod held_once;
 mod hyphae;
 mod interest;
-mod line;
+pub mod line;
 pub mod membership;
 mod outbox;
 mod paced;
@@ -1828,7 +1828,7 @@ fn read_frames(
 ) -> (mpsc::UnboundedReceiver<io::Result<Frame>>, Reader) {
     let (sender, frames) = mpsc::unbounded_channel();
     let task = tokio::spawn(async move {
-        let mut lines = BufReader::new(reading).lines();
+        let mut lines = line::Lines::new(reading);
         // The machine the first frame named, once one has been read: the
         // hello's own word, before the link admits it.
         let mut greeted: Option<String> = None;
@@ -7718,9 +7718,17 @@ fn parked_in(body: &Value, boot: Option<&str>) -> bool {
 /// a link went on holding its claim on a node restarted at 18:48 on 25
 /// November, so the node's new link was refused there for minutes.
 /// Each line written is counted by its frame's kind, and by whose it was
-/// and which quest's ([`tally`]).
+/// and which quest's ([`tally`]). A frame past the most a line may be
+/// goes unsent, said once a link, since the other end would end the
+/// link at it ([`line`]).
 async fn send(writing: &mut Counted<impl AsyncWrite + Unpin>, frame: &Frame) -> io::Result<()> {
     let mut line = serde_json::to_vec(frame).map_err(io::Error::other)?;
+    if let Some(what) = line::past_most(frame, line.len()) {
+        if writing.first_unsent(&what) {
+            said!("{}", line::unsent(&what, line.len()));
+        }
+        return Ok(());
+    }
     line.push(b'\n');
     let written = async {
         writing.writing.write_all(&line).await?;

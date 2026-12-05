@@ -16262,8 +16262,10 @@ enum Handed {
 /// asks it again, as long as [`LENDER_AWAITED_MOST`], before refusing
 /// it as unavailable, saying that its lender was stopping where any
 /// ask heard so; one the link took but its lender never answered
-/// is refused at once, since asking again might lend it twice. A client
-/// that hangs up lets the lend go.
+/// is refused at once, since asking again might lend it twice. A lend
+/// longer than a link's line may be is refused unasked, since a link
+/// leaves it unsent ([`link::line::lend_past_most`]). A client that
+/// hangs up lets the lend go.
 async fn hand_on_lend<S: Store>(
     shared: &Shared<S>,
     lend: Lend,
@@ -16288,6 +16290,10 @@ async fn hand_on_lend<S: Store>(
                  {lender}"
             ),
         }
+    }
+    if let Some(why) = link::line::lend_past_most(&lend) {
+        let _ = write(&mut writing, &refused(413, why)).await;
+        return;
     }
     let until = tokio::time::Instant::now() + LENDER_AWAITED_MOST;
     // Whether its lender refused the lend as stopping, at an ask before

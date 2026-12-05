@@ -100,16 +100,16 @@ pub(super) const MOST_ASKED: usize = 65_536;
 /// read take together, each ask's counted once. Each ask is kept
 /// twice, and the one last read once more and uncounted, so at most
 /// about three times this is held of names. An ask is kept as it
-/// came and a line has no most length, so until this bound an end
+/// came and a line had no most length then, so until this bound an end
 /// asking for files by names a mebibyte long had this one hold 64 GiB
 /// of them before [`MOST_ASKED`] let any go (our council on #788). An
 /// honest end's asks, a few dozen of under 200 bytes, come nowhere
 /// near it, and what is asked past it is let go as past the count.
-/// It bounds what the outbox keeps and nothing before it. Neither how
-/// long a line read off the link may be nor how many frames read wait
-/// their turn here is bounded yet, both where the link reads its
-/// frames, so an end can still have this one hold as much there, by
-/// a line that never ends or by asks sent faster than they are taken.
+/// It bounds what the outbox keeps and nothing before it. A line read
+/// off the link is held to the most one may be where the link reads
+/// its frames (`link::line`), but how many frames read wait their
+/// turn here is not bounded yet, so an end can still have this one
+/// hold as much there, by asks sent faster than they are taken.
 const MOST_ASKED_BYTES: usize = 16 * 1024 * 1024;
 
 /// How long the pace is waited on to say how long a file's bytes wait:
