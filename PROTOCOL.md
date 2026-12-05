@@ -2084,9 +2084,14 @@ the quest's sessions are told once a link, without its name. Neither
 is waited on once the writing is taken back from the worker, nor once
 the quest is shared here no longer, whatever stopped it, another
 link's look or a person's unshare among them; a ledger that can't
-be told to be there or not is waited on as one there. This link
-keeps what it refused, so a quest shared here again while the
-link lives is waited on for it again. A file is judged by the
+be told to be there or not is waited on as one there. Where the
+quest is shared here no longer and the worker may write it still,
+the node's log says that the worker is waited on no longer, with
+how many of its files this machine didn't take and that they stay
+on that worker alone: as this link stops the quest, or at its next
+look where another stopped it, once until the quest is shared here
+again. This link keeps what it refused, so a quest shared here again
+while the link lives is waited on for it again. A file is judged by the
 bytes that crossed and counted by what is written, so the count may
 pass the bound by one file. The count goes with the ledger as the
 share stops, and a gate's, a lend's and an outbox's files aren't

@@ -1188,6 +1188,11 @@ pub struct Exchange {
     /// ([`Self::refuses_long`]). A quest stays named once any was, so
     /// its sessions are told once a link.
     long: BTreeMap<String, BTreeSet<String>>,
+    /// The quests among [`Self::full`] and [`Self::long`] whose worker
+    /// the log was told is waited on no longer, each shared here no
+    /// longer, so it is said once of each until the quest is shared
+    /// here again ([`Self::says_let_go`]).
+    let_go: BTreeSet<String>,
     /// The version the other end, a worker, last said of each file whose
     /// copy this end then held alike or settled against its own, by
     /// quest and file: whatever this end says of the file to that worker
@@ -1539,6 +1544,7 @@ impl Exchange {
             stands_over: BTreeMap::new(),
             full: BTreeMap::new(),
             long: BTreeMap::new(),
+            let_go: BTreeSet::new(),
             settled: BTreeMap::new(),
             held_journeys: BTreeMap::new(),
             rehashed: BTreeMap::new(),
@@ -3111,6 +3117,7 @@ impl Exchange {
         // Turns are taken after the look, so a quest it stops sharing has
         // none of its files asked.
         let looked = self.look_quests();
+        self.says_let_go();
         turns.extend(self.ask_in_turn());
         turns.extend(self.outbox_again());
         match looked {
@@ -3124,6 +3131,59 @@ impl Exchange {
                 Ok(self.over_theirs(turns))
             }
         }
+    }
+
+    /// Tells the log, of each quest the other end, a worker, is waited
+    /// on for files refused of ([`Self::waited_on`]: the one refused as
+    /// the quest filled, and those at paths too long to write), that it
+    /// is waited on for them no longer once the quest is shared here no
+    /// longer, as another link's look stops it, of which this link
+    /// hears nothing: the worker may then leave holding files no other
+    /// machine has. Once, until the quest is shared here again, when
+    /// the wait stands again and its end is said again. A quest this
+    /// link stops is said of as it stops ([`Self::stopped`]). Only of a
+    /// quest the worker may still write, since one whose writing was
+    /// taken back isn't waited on either way, and a ledger that can't
+    /// be told to be there or not counts as there, as it does for the
+    /// wait.
+    fn says_let_go(&mut self) {
+        if !self.worker {
+            return;
+        }
+        let ledgers = self.places.ledgers();
+        let kept: BTreeSet<&String> = self.full.keys().chain(self.long.keys()).collect();
+        let (mut gone, mut back) = (Vec::new(), Vec::new());
+        for quest in kept {
+            if ledgers.shares(quest) || ledgers.look(quest).is_err() {
+                back.push(quest.clone());
+            } else {
+                gone.push(quest.clone());
+            }
+        }
+        for quest in back {
+            self.let_go.remove(&quest);
+        }
+        for quest in gone {
+            self.say_let_go(&quest);
+        }
+    }
+
+    /// Tells the log that the other end, a worker, is waited on no
+    /// longer for the files refused of quest `id`, shared here no
+    /// longer, with how many, where it may write the quest and the log
+    /// wasn't told since the quest was last shared here.
+    fn say_let_go(&mut self, id: &str) {
+        let long = self.long.get(id).map_or(0, BTreeSet::len);
+        let files = usize::from(self.full.contains_key(id)) + long;
+        if files == 0 || !self.writes(id) || !self.let_go.insert(id.to_owned()) {
+            return;
+        }
+        said!(
+            "{id} is shared here no longer, so {}, a worker, is waited on no longer for \
+             {files} of its files that this machine didn't take: they stay on that \
+             worker alone",
+            self.other
+        );
     }
 
     /// Holds quest `id`'s ledger to enter what a look found: each file of
@@ -4037,6 +4097,7 @@ impl Exchange {
     /// which `why` says. What the other end said it holds of one a
     /// person stopped here is kept on ([`Exchange::stopped_holds`]).
     fn stopped(&mut self, id: &str, why: &str) {
+        self.say_let_go(id);
         self.unsaid.remove(id);
         self.too_large.remove(id);
         self.sent_here.remove(id);
@@ -4056,6 +4117,7 @@ impl Exchange {
         self.stands_over.retain(|(quest, _), _| quest != id);
         self.full.remove(id);
         self.long.remove(id);
+        self.let_go.remove(id);
         self.settled.remove(id);
         self.held_journeys.remove(id);
         self.watch.forget(id);
