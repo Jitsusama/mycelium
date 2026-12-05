@@ -7708,6 +7708,58 @@ mod tests {
         );
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn a_message_let_go_over_a_link_that_stood_goes_once() {
+        // Proves a message held back, then let go as its peer's presence
+        // comes, is kept for the next link only until the far end has
+        // been heard a minute after it went. Sent before the far end's
+        // reach, no Have ever lists it, so kept until one did it went
+        // again at every link's start for a week, as did each message
+        // for a peer since ended, over every worker's link.
+        let (skiff, skiff_end, mut far_writing, mut lines) = skiff_knowing_osprey().await;
+        let kestrel = Frame::Presence {
+            session: "kestrel-1".to_owned(),
+            body: json!({"session": "kestrel-1", "addresses": ["20KSI7"]}),
+            leases: None,
+            held: None,
+            started_by: None,
+        };
+        let held = recent(1_800_000, "16V6F4", 0);
+        said(&skiff, &held, "@20KSI7");
+        let marker = recent(0, "16V6F4", 1);
+        said(&skiff, &marker, "@CIJMZQ");
+        heard_until(&mut lines, |frame| message_of(frame, &marker)).await;
+        says(&mut far_writing, std::slice::from_ref(&kestrel)).await;
+        heard_until(&mut lines, |frame| message_of(frame, &held)).await;
+        // The link stands three minutes more, the far end heard in each.
+        for _ in 0..3 {
+            tokio::time::advance(KEEP_EVERY).await;
+            says(&mut far_writing, std::slice::from_ref(&kestrel)).await;
+            heard_until(&mut lines, |frame| matches!(frame, Frame::Machine(_))).await;
+        }
+        drop((far_writing, lines));
+        let _ = skiff_end.await;
+        assert!(
+            !skiff.held_back("kestrel", 0).contains(&held),
+            "a message that went over a link that stood is kept no more"
+        );
+
+        let (_again, mut far_writing, mut lines) = heard_first_presence_of(&skiff, "16V6F4").await;
+        says(&mut far_writing, std::slice::from_ref(&kestrel)).await;
+        until(&skiff, |skiff| {
+            let known = skiff.presences();
+            known.iter().any(|one| one.session == "kestrel-1")
+        })
+        .await;
+        let later = recent(0, "16V6F4", 2);
+        said(&skiff, &later, "@CIJMZQ");
+        let heard = heard_until(&mut lines, |frame| message_of(frame, &later)).await;
+        assert!(
+            !heard.iter().any(|frame| message_of(frame, &held)),
+            "and the next link doesn't send it again: {heard:?}"
+        );
+    }
+
     #[tokio::test]
     async fn a_have_gets_no_message_held_back() {
         // Proves a message held back from a link stays held back when the
