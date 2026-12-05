@@ -68,11 +68,25 @@
 //! to: they are the person's own machines, which could as well ask for
 //! every file at once.
 //!
-//! The allowance is the node process's, set once as it starts, since its
-//! links are tasks of that one process and the line is one line. A link
-//! another machine dialled runs in a process SSH starts, which is given no
-//! pace, so it sends unpaced: only the links this node keeps are paced.
+//! The allowance is the node process's, since its links are tasks of
+//! that one process and the line is one line. A link another machine
+//! dialled runs in a process SSH starts, which is given no pace, so it
+//! sends unpaced: only the links this node keeps are paced.
+//!
+//! The node reads its settings again every [`READ_AGAIN_EVERY`] as it
+//! runs ([`read_again`]), and what they change to is told to the one
+//! pace its links already hold ([`Pace::retold`]). Until 5 December
+//! 2026 it read them once, so a pace lowered because the line hurt
+//! reached it only as it was restarted, which ends every lend and run
+//! its links carry. Read again, the file is held to what a links file
+//! is, since it names a program the node runs: one another user owns,
+//! or its group or anyone may write, is not taken. Nor is one that
+//! isn't these settings, and either leaves the pace last read, said
+//! once it has been read so twice running, so a file caught half
+//! written says nothing. A node given a pace keeps one: taking the
+//! file away as it runs leaves it paced as it last read.
 
+use std::fmt;
 use std::fs;
 use std::io;
 use std::os::unix::process::CommandExt as _;
@@ -122,6 +136,11 @@ const AFTER: u64 = 600;
 
 /// A minute, in milliseconds, which rates are said per.
 const MINUTE_MS: u128 = 60_000;
+
+/// How often a node reads its settings again as it runs: soon, since a
+/// pace is lowered because the line hurts now, and the read is of one
+/// small file.
+pub const READ_AGAIN_EVERY: Duration = Duration::from_secs(2);
 
 /// How the node's settings say shares are paced, as `--pace-shares`
 /// names them in JSON.
@@ -177,13 +196,18 @@ impl Settings {
                 format!("{} paces no share: {error}", file.display()),
             )
         })?;
-        let settings: Self =
-            serde_json::from_str(&text).map_err(|error| invalid(error.to_string()))?;
+        Self::of(&text).map_err(invalid)
+    }
+
+    /// The settings `text` is, or why it isn't any: it isn't the JSON
+    /// these settings are, or it names no rate.
+    fn of(text: &str) -> Result<Self, String> {
+        let settings: Self = serde_json::from_str(text).map_err(|error| error.to_string())?;
         if settings.bytes_per_minute == 0 {
-            return Err(invalid("bytesPerMinute is 0".to_owned()));
+            return Err("bytesPerMinute is 0".to_owned());
         }
         if settings.away_bytes_per_minute == Some(0) {
-            return Err(invalid("awayBytesPerMinute is 0".to_owned()));
+            return Err("awayBytesPerMinute is 0".to_owned());
         }
         Ok(settings)
     }
@@ -421,12 +445,26 @@ impl Rates {
     }
 }
 
+/// The rates as a node says them of its links' shares, after "go".
+impl fmt::Display for Rates {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "at most {} bytes a minute while the person is at the machine and ",
+            self.here
+        )?;
+        match self.away {
+            Some(away) => write!(f, "{away} bytes a minute while away"),
+            None => f.write_str("unpaced while away"),
+        }
+    }
+}
+
 /// The pace every link of this process sends files at: one allowance at a
 /// time, the person's while they are there and the one for while they are
 /// away otherwise, each begun afresh as they come or go.
 pub struct Pace {
     began: Instant,
-    rates: Rates,
     /// Behind a lock of its own, which a link due to ask only tries: while
     /// a call program takes its time, only the link asking it waits, and
     /// every other goes on the last answer.
@@ -436,6 +474,8 @@ pub struct Pace {
 
 /// A pace's state, behind its lock.
 struct State {
+    /// The rates sends go at, until the node's settings change them.
+    rates: Rates,
     allowance: Option<Allowance>,
     asked_at: Option<Duration>,
     /// When the ask after the person now out began, while one is.
@@ -450,11 +490,11 @@ impl Pace {
     pub fn new(rates: Rates, presence: Box<dyn Presence>) -> Self {
         Self {
             began: Instant::now(),
-            rates,
             presence: Mutex::new(presence),
             // The person is taken as there until first told, so the line
             // stays theirs while a call program can't yet say.
             state: Mutex::new(State {
+                rates,
                 allowance: Some(Allowance::new(rates.here, Duration::ZERO)),
                 asked_at: None,
                 asking_since: None,
@@ -469,6 +509,33 @@ impl Pace {
         self.state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Paces every send from here on to `rates`, as `presence` says the
+    /// person is at the machine or away: what the links holding this
+    /// pace are told once the node's settings change. It waits for a
+    /// link still asking after the person the old way, which a call
+    /// program may hold ten seconds, so it is called away from any
+    /// link's work. The allowance begins afresh only where the rate
+    /// that applies now changed, as it does when the person comes or
+    /// goes; and the next send asks after the person the new way,
+    /// however lately the old was asked. A wait a link was already
+    /// told stands, so a pace raised takes hold once what was sent at
+    /// the old one is waited out, and one lowered at the next send.
+    pub fn retold(&self, rates: Rates, presence: Box<dyn Presence>) {
+        *self
+            .presence
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = presence;
+        let now = self.began.elapsed();
+        let mut state = self.state();
+        if rates.of(state.here) != state.rates.of(state.here) {
+            state.allowance = rates
+                .of(state.here)
+                .map(|per_minute| Allowance::new(per_minute, now));
+        }
+        state.rates = rates;
+        state.asked_at = None;
     }
 
     /// How long a link waits before it sends `bytes` of a file now. It may
@@ -557,7 +624,7 @@ impl Pace {
             // person coming back waits on nothing sent while away.
             if here != state.here {
                 state.here = here;
-                state.allowance = self
+                state.allowance = state
                     .rates
                     .of(here)
                     .map(|per_minute| Allowance::new(per_minute, now));
@@ -594,6 +661,85 @@ pub fn give(pace: Pace) -> bool {
 #[must_use]
 pub fn given() -> Option<Arc<Pace>> {
     GIVEN.get().cloned()
+}
+
+/// Has the pace this process's links were given follow `file` from here
+/// on: read again every [`READ_AGAIN_EVERY`], on a thread of its own,
+/// and told what it changes to from `taken`, the settings the pace was
+/// made of. With no pace given, nothing is read.
+///
+/// # Errors
+///
+/// When the thread can't be started.
+pub fn read_again(file: &Path, taken: Settings) -> io::Result<()> {
+    let Some(pace) = given() else {
+        return Ok(());
+    };
+    let mut followed = Followed {
+        // From the root, so it is the same file wherever the node comes
+        // to stand.
+        file: std::path::absolute(file).unwrap_or_else(|_| file.to_owned()),
+        taken,
+        refused: None,
+    };
+    thread::Builder::new()
+        .name("pace read again".to_owned())
+        .spawn(move || {
+            loop {
+                thread::sleep(READ_AGAIN_EVERY);
+                followed.read(&pace);
+            }
+        })
+        .map(drop)
+}
+
+/// A node's settings file, followed as the node runs.
+struct Followed {
+    file: PathBuf,
+    /// The settings its pace last took.
+    taken: Settings,
+    /// Why the file couldn't be taken as last read, while it couldn't,
+    /// and whether that was said.
+    refused: Option<(String, bool)>,
+}
+
+impl Followed {
+    /// Reads the file again and tells `pace` what it changed to. One
+    /// that can't be taken leaves the pace last read, said the second
+    /// time running it is read so and no more until it is refused for
+    /// something else.
+    fn read(&mut self, pace: &Pace) {
+        let settings =
+            crate::link::discovery::read(&self.file).and_then(|text| Settings::of(&text));
+        match settings {
+            Ok(settings) => {
+                self.refused = None;
+                if settings == self.taken {
+                    return;
+                }
+                pace.retold(settings.rates(), Box::new(settings.presence()));
+                said!(
+                    "shares over this node's links now go {}, as {} says",
+                    settings.rates(),
+                    self.file.display()
+                );
+                self.taken = settings;
+            }
+            Err(why) => match &mut self.refused {
+                Some((last, said)) if *last == why => {
+                    if !*said {
+                        *said = true;
+                        said!(
+                            "{} can't be taken as this node's pace, so shares keep the pace \
+                             last read: {why}",
+                            self.file.display()
+                        );
+                    }
+                }
+                refused => *refused = Some((why, false)),
+            },
+        }
+    }
 }
 
 /// How many bytes of a file `say` carries, as they cross: its body's
