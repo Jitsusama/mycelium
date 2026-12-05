@@ -1948,7 +1948,8 @@ nothing of its size. The node's log says how many of a quest's files
 stay home and their bytes in all at the first look that leaves one
 home, and nothing of those that join them later, until the link
 ends, says the quest to that worker no longer, or has said them to
-it, given the quest to write. Given the quest to write, as a carry
+it, given the quest to write, or given its attachments where those
+were all that stayed. Given the quest to write, as a carry
 and a lane's start give a seat its own quest, the worker is said
 each of them at the next look that stands, as any worker given it
 to write is, so one of over 16 MiB that no carry names is withheld
@@ -1961,9 +1962,34 @@ longer, so an attachment that grows past the bound once it has
 crossed is a stale copy there, unsaid and sent for no ask as the
 rest are, and it is taken away only by a deletion here, which is
 said to a reader as any other, sending nothing. An attachment that
-shrinks to the bound is sent again. Of a quest given to write, the
-files of its record the worker holds other than this machine's copy
-are asked for whole, eight at a time and the
+shrinks to the bound is sent again. A reader whose mark in `given`
+holds the one line `attachments`, ended as a line is, is given the
+quest's attachments whole: each past the bound that stayed home is
+said it at the next look that stands and sent when asked, as one
+that changes is from then, and the scratch stays home all the same,
+which is then all the log's line counts and names. That line is
+said again at the first look that leaves a file home with the
+attachments given where the last look that left one home had them
+not, or the other way, as it names which kinds stay: given and
+taken back with no look leaving a file home between, it is not
+said again, unless the attachments were all that stayed. A look
+reads once whether the attachments are given, so a mark written
+as it runs can't split what that look leaves home. Whether the
+quest is given to write it reads apart, before, so a mark written
+between the two is taken at that look as it stood at each, and at
+the next as it stands. An ask is judged by the mark as it then
+stands. No command writes that mark yet. A share to that
+machine that says nothing of writing leaves it, as it leaves
+writing, and so does one with `--read`, which takes back only
+writing. One with `--write`, and a carry to that machine, writes
+the mark of writing over it, and `--read` after that leaves a plain
+reader, the attachments not given again. Until a command gives
+them, they are taken back so, with the quest by `unshare --from`,
+or by the mark written empty, after which they stay home as before.
+A build from before the mark reads it as a reader's, and writes it
+empty at its next share to that machine. Of a quest given to write,
+the files of its record the worker holds other than this machine's
+copy are asked for whole, eight at a time and the
 rest each in its turn as one comes, and nothing it sends unasked or
 past 16 MiB is staged. No more than 10,000 of a quest's files wait
 their turn, and one past that is asked once the worker says it again.
@@ -2714,11 +2740,12 @@ the quest was offered:
   and names none of them as `withheld`: the scratch holds the carries
   of the seats that write the quest and what they work in, and what a
   reader reads of its attachments, a brief, a rows file or a map, is
-  smaller.
-  Every other file is counted for it as for any worker. The link
-  sends such a worker neither kind, but a gate's or a lend's result,
-  one it named and one it holds already, and the wait leaves those
-  out with the rest;
+  smaller. Every other file is counted for it as for any worker. The
+  link sends such a worker neither kind, but a gate's or a lend's
+  result, one it named and one it holds already, and the wait leaves
+  those out with the rest. A reader marked `attachments` in `given`
+  is counted its attachments whole, as the link sends them, and
+  still nothing of its scratch;
 - not held, exiting 1: the same with `"held": false`, up to 20 of the
   files it lacks as `lacking`, and a `reason`, with `why` in words, also
   said on stderr: `refused` when the quest couldn't be shared, the
@@ -7639,15 +7666,62 @@ fence, by its own word in `<id>.fenced`: a hold it said no fence of
 may be one a terminal started with no launcher, and one it says is
 strict may have been started looser, its session saying strict
 since, so a command named for either could start within less than
-the hold's session runs in. With
-`at_once`, the hold's wake is written
-too, so its program's next exit as parked starts it again at once;
-that wake stands until then, whatever is named after. It is a
-connection's first and only ask, refused after a presence, its
-naming said on the node's log. `mycelium holds self again --
-<program> <argument>...` asks it of the worker socket its shell was
+the hold's session runs in. And it is refused unless the command is
+pi reopening a session and nothing more: `pi`, named bare,
+`--session` and the session's bare id, of letters, digits, `-` and
+`_` and opening with no `-`, then any number of `--model`,
+`--models`, `--provider` and `--thinking`, each with one word: a
+name of letters, digits and `._-/:` that opens with none of `-`,
+`/` and `.` and holds neither `..` nor `//`, or after `--models`
+such names parted by `,`, each of which may hold `*`. What the
+hold starts within was chosen for pi, and the node can't hold the
+asker to the hold's own pi, so a named `sh -c`, an `env` before it,
+pi by a path, a session by its log's path, a prompt, `-e` and `-a`
+are each refused, whatever the hold's record says it runs: a
+sprout's or a harness's spawn opens with `sh` or `env`. Which
+session and which model it names are its asker's choice: the node
+holds neither to the hold's own.
+With `at_once`, the hold's wake is written too, so its program's
+next exit as parked starts it again at once: whole, as
+`{"named":"own"}`, which no other writer leaves, unless a wake
+stands already, which is left as it is, another's. That wake stands
+until then, whatever is named after, or until it is taken back. A
+session that names itself so exits as parked. One that a terminate
+signal ends first, or that exits with a code that neither parks nor
+says it quit unasked, ends its hold with the command never started;
+one its holder starts again by itself, having quit unasked or lost
+its host (see A Held Session), starts as what it named. A naming
+that fails leaves none half made: before its again file is in place
+an earlier naming stands as it was answered, and after, where its
+wake can't be written, the whole is taken back, the earlier one
+being written over by then. It is a connection's first and only
+ask, refused after a presence, its naming said on the node's log,
+as one that failed is. `mycelium holds self again -- <program>
+<argument>...` asks it of the worker socket its shell was
 told, with `--at-once` for `at_once`, and prints the answer; told no
 worker socket it names nothing and says to use `holds <id> again`.
+`{"UnnameOwn": {}}` takes back what `AgainOwn` named for the hold
+its asker runs in, found and judged as `AgainOwn` finds and judges
+its asker: `<id>.again` is taken away, and with it `<id>.wake`
+where it holds what an `AgainOwn` with `at_once` wrote,
+`{"named":"own"}`, so the program's next exit ends or parks as it
+would have had it named nothing. A seat whose quit failed
+after it named itself asks it, since its run goes on, of the worker
+socket itself: no command asks it yet. A wake another wrote, a
+steer's or a naming's from outside, a program's own word that it
+parks and a command named in `<id>.next` are left. It is answered
+`{"Ok": {"Unnamed": {"held": "<id>"}}}` whether or not anything was
+named, or `{"Err": "why"}` where the process runs in no hold here
+or in more than one, can't be told from one that took its number,
+or a file can't be taken away.
+Taking back loosens nothing, so it is asked of a hold this node says
+is strict too, which may have been named while it was looser. A hold
+it said no fence of is named none this way, and its program may
+write `<id>.again` itself, so none is taken back for it; nor where
+the node's sessions run as its own account. It is a connection's
+first and only ask, refused after a presence, and the node's log
+says which of the two went. A node from before this answers it
+`{"Err": "not an ask of the worker socket: ..."}`.
 `{"Cells": {}}`, a connection's first and only ask, reads this
 machine's cells for a process the kernel shows below a hold here,
 as `mycelium cells` reads them where the session has no node socket:
@@ -7782,7 +7856,11 @@ nothing of the cell. A wait is held as the node's own socket holds
 one, four a session and an hour at most, and ends as its asker hangs
 up; one that names no `within` is refused. The node's log says that
 the worker's account said what was found, and which hold read, at
-most once a minute each, never what either held.
+most once a minute each, never what either held. It says a read
+refused as well, by the hold where the node names one, once a minute
+for each of its reasons: that no cell here senses by the address
+asked, that one does which the hold isn't known to run, or why no one
+hold is named. No such line holds a word of the ask.
 
 A room's session reads the realm through the worker socket as well,
 since it has no node socket to ask. A connection opening with
