@@ -105,6 +105,13 @@ fn a_workers_message_keeps_its_omni_as_said_and_nothing_is_read_in_it() {
     let deepest = of_depth(8);
     let (_, body) = rebuilt(&carrying(deepest.clone()), &holding(), PID, NOW).expect("as deep");
     assert_eq!(body["omni"], deepest, "and one as deep as any may be");
+    // Round 000004 on the change after (W9): the home end's depth is
+    // the one this end makes at its deepest, and no shallower.
+    assert_eq!(
+        crate::mesh::nests_past_a_worker(&body),
+        None,
+        "which the home end of its link takes"
+    );
     // Round 000031 on #1096 (V10): the deepest of what a level holds
     // is counted, not each beside it added up.
     let beside = json!({"x": of_depth(3), "y": of_depth(7)});

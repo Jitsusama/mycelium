@@ -8337,8 +8337,22 @@ home end built before it judged `omni` keeps any it is sent, as it
 keeps every field a file adds, and what it kept so stays kept and is
 passed on as kept. So the bounds hold of every `omni` a home end took
 since it was built to judge one, and of none it took before. Only
-`omni` is held so: another name a worker's node adds at a message's
-top is kept as sent, held to no length until a link's line is. What
+`omni` is held to a length: another name a worker's node adds at a
+message's top is kept as sent, held to no length until a link's line
+is, though a message that waits for its sender's presence is let go
+past 65536 bytes whole, as is said of what waits. The depth holds of
+every name: a worker's message that nests more than nine objects and
+lists deep, itself counted, as an `omni` at its deepest makes it, is
+let go by the home end the same way, whatever name the nesting is
+under, since a line that lists messages wraps each deeper than the
+line it came in. That holds of each message a home end takes from
+then on, whoever wrote it: one a worker's node wrote again from what
+a session said is never past it, a file a harness wrote into the
+node's mesh folder goes up as written and is held to it, and the
+worker's own node refuses none for it. What a home end kept before
+stays kept. A message the home end holds with an `omni` of
+`null`, as one built before the null was let go kept it, is the one
+held when its worker says it again, with the null or with none. What
 the machine's group says it hears, and can answer only by a message of
 its own, by address, naming none it answers: one naming what the
 machine's group said is the machine's too, and refused. Its `pid` is

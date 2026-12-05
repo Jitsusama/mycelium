@@ -283,6 +283,31 @@ pub fn omni(said: Option<&Value>) -> Result<Option<&Value>, String> {
     }
 }
 
+/// How many objects and lists deep a worker's message may nest, itself
+/// counted: as deep as an `omni` at its deepest makes it. The cause
+/// [`OMNI_DEEPEST`] gives holds of whatever name the nesting is under.
+/// A worker's node that isn't what it says it is names what it likes,
+/// and a file a session's harness wrote into the node's mesh folder
+/// goes up as it was written, so the home end of the link holds the
+/// whole message to it: each it takes from then on, and none it kept
+/// before.
+const WORKER_DEEPEST: usize = OMNI_DEEPEST + 1;
+
+/// Why a worker's message `body` nests deeper than one may
+/// ([`WORKER_DEEPEST`]), where it does: the bound, and nothing it
+/// held. A message a worker's node wrote again from what a session
+/// said to it holds the names the mesh reads and its `omni` alone,
+/// so none of those is past it; one a harness wrote as a file is
+/// held to the same depth, and the worker's own node refuses none
+/// for what nests under another name.
+#[must_use]
+pub fn nests_past_a_worker(body: &Value) -> Option<String> {
+    let deep = depth(body);
+    (deep > WORKER_DEEPEST).then(|| {
+        format!("it nests {deep} deep, and a worker says a message at most {WORKER_DEEPEST} deep")
+    })
+}
+
 /// How many bytes a node writes `value` in, counted without writing it
 /// anywhere: the home end of a worker's link counts what another
 /// machine sent, of any size a line may be, and one too large is the

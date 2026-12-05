@@ -4122,7 +4122,9 @@ impl<S: Store> End<S> {
     /// where what the store reads back equals the whole message as this
     /// machine would keep it, labelled the worker's, so no words another
     /// said go unsaid; were the store to read a number back changed, the
-    /// two would differ and the older line be said. Nothing that steers this
+    /// two would differ and the older line be said. They are told apart
+    /// name by name ([`held_as_said`]), so what a worker says under an
+    /// id held already is copied nowhere to be judged. Nothing that steers this
     /// machine's sessions is taken ([`mesh::steers`]), and only a session
     /// the worker holds a presence for now speaks through it, so it can put
     /// no words in the mouth of a session another machine holds, nor say
@@ -4141,7 +4143,7 @@ impl<S: Store> End<S> {
     ) -> Option<Untaken> {
         let other = &self.other;
         if let Some(held) = self.store.message(id) {
-            if held == said_on_worker(body.clone(), other) {
+            if held_as_said(&held, body, other) {
                 return Some(Untaken::Held);
             }
             return Some(Untaken::Dropped(format!(
@@ -4174,6 +4176,9 @@ impl<S: Store> End<S> {
             )));
         }
         if let Err(why) = mesh::omni(body.get("omni")) {
+            return Some(Untaken::Dropped(format!("{other} said {id}, but {why}")));
+        }
+        if let Some(why) = mesh::nests_past_a_worker(body) {
             return Some(Untaken::Dropped(format!("{other} said {id}, but {why}")));
         }
         let (its_own, taken) = self.speaks_as(from, presences);
@@ -8499,6 +8504,52 @@ fn said_on_worker(body: Value, worker: &str) -> Value {
         said.insert("worker".to_owned(), Value::String(worker.to_owned()));
     }
     body
+}
+
+/// Whether `held` is the worker's message `body` as this machine would
+/// keep it ([`said_on_worker`]), told name by name: what a worker
+/// says under an id held already may be of any size a line is, and is
+/// copied nowhere to be found held. A null `omni` in what is held is
+/// passed over, as a home end built before the null was struck kept
+/// one, so the worker's own words again, with the null or with none,
+/// are the message held and write over nothing.
+fn held_as_said(held: &Value, body: &Value, worker: &str) -> bool {
+    let (Some(held), Some(said)) = (held.as_object(), body.as_object()) else {
+        return held == body;
+    };
+    let null_omni = |name: &str, value: &Value| name == "omni" && value.is_null();
+    // What of the worker's words is kept under the name it said.
+    let kept = |name: &str, value: &Value| {
+        name != HEARD_FROM && name != "worker" && !null_omni(name, value)
+    };
+    let opens = format!("[said on {worker}, a worker machine] ");
+    let mut found = 0_usize;
+    for (name, its) in held {
+        if name == "worker" {
+            if its.as_str() != Some(worker) {
+                return false;
+            }
+            continue;
+        }
+        if null_omni(name, its) {
+            continue;
+        }
+        found += 1;
+        let alike = match said.get(name).filter(|value| kept(name, value)) {
+            Some(Value::String(text)) if name == "text" => {
+                its.as_str()
+                    .and_then(|its| its.strip_prefix(opens.as_str()))
+                    == Some(text.as_str())
+            }
+            Some(value) => its == value,
+            None => false,
+        };
+        if !alike {
+            return false;
+        }
+    }
+    held.contains_key("worker")
+        && found == (said.iter().filter(|(name, value)| kept(name, value))).count()
 }
 
 /// The key of a message naming the machine this one heard it from over
