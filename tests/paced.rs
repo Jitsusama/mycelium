@@ -4,8 +4,8 @@
 //! again as it runs, so a pace changed takes hold on the links it
 //! already keeps, whether or not word of the person ever comes, and
 //! one it can't take as it then stands leaves the pace last read: said
-//! once, again once the file is written again, and unsaid once it is
-//! put right.
+//! once however often it is read or written, again a while after the
+//! file is written again, and unsaid once it is put right.
 
 use std::fs;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
@@ -320,18 +320,39 @@ fn kestrel_paced(home: &Path, pace: &Path, way: &Path, said: &Path) -> Running {
 /// Shares `quest` from the node under `home` with tern, and waits for
 /// tern to hold it; `said` is where that node says what it says.
 fn shared_with_tern(home: &Path, quest: &str, said: &Path) {
-    let shared = mycelium(
-        home,
-        &["share", quest, "--to", "tern", "--wait", "--within", "30"],
-    )
-    .output()
-    .expect("mycelium runs");
+    shared_with_tern_within(home, quest, said, 30);
+}
+
+/// Shares `quest` with tern as [`shared_with_tern`] does, waiting no
+/// longer than `seconds` for tern to hold it, which is a guard against
+/// a hang.
+fn shared_with_tern_within(home: &Path, quest: &str, said: &Path, seconds: u64) {
+    let shared = share_with_tern(home, quest, seconds);
     assert!(
         shared.status.success(),
         "tern never held the quest: {}, the node saying {}",
         String::from_utf8_lossy(&shared.stdout),
         fs::read_to_string(said).unwrap_or_default()
     );
+}
+
+/// What sharing `quest` from the node under `home` with tern came to,
+/// waiting no longer than `seconds` for tern to hold it.
+fn share_with_tern(home: &Path, quest: &str, seconds: u64) -> std::process::Output {
+    mycelium(
+        home,
+        &[
+            "share",
+            quest,
+            "--to",
+            "tern",
+            "--wait",
+            "--within",
+            &seconds.to_string(),
+        ],
+    )
+    .output()
+    .expect("mycelium runs")
 }
 
 /// What the node has said in `said` once that holds `words`, looked at
@@ -438,11 +459,6 @@ fn a_pace_file_that_names_no_rate_as_the_node_runs_leaves_the_pace_last_read() {
         "the node ended over a pace it couldn't take: {told}"
     );
 
-    // The file is left as it is for three of the node's reads, so one
-    // that said it at each would have said it again by now. Nothing is
-    // judged by how long that took: reads slower than this prove less
-    // here and fail nothing.
-    std::thread::sleep(Duration::from_secs(6));
     pace_written(&pace, r#"{"bytesPerMinute": 3000000}"#);
     let told = said_with(&said, CHANGED);
     assert!(
@@ -452,7 +468,159 @@ fn a_pace_file_that_names_no_rate_as_the_node_runs_leaves_the_pace_last_read() {
     assert_eq!(
         told.matches(kept).count(),
         1,
+        "a pace refused and then put right is said once: {told}"
+    );
+}
+
+/// A quest whose README is what a slow pace lets go in twelve seconds.
+const SLOW: &str = "QEST-20261205-PACED4";
+
+// Round judge-20261205T040128380-000042 (F5): that a refusal is said
+// once, however often the file is read, was held by a wait of six
+// seconds on nothing. A file owed a wait at the pace last read goes
+// only once the node has read the refused file several times more.
+#[test]
+fn a_pace_file_refused_is_said_once_while_files_wait_out_the_pace_last_read() {
+    let (home, far) = (
+        tempfile::tempdir().expect("a home"),
+        tempfile::tempdir().expect("tern's home"),
+    );
+    let (home, far) = (home.path(), far.path());
+    // Twelve hundred bytes at six thousand a minute: what follows them
+    // waits eleven seconds, five of the node's reads and more.
+    record_of(home, SLOW, &"paced ".repeat(200));
+    record_in(home, LATER);
+    let mark = home.join("mark");
+    fs::write(&mark, "").expect("the mark is made");
+    let paced = |here: u64| {
+        format!(
+            r#"{{"bytesPerMinute": {here}, "mark": "{}"}}"#,
+            mark.display()
+        )
+    };
+    let pace = home.join("pace.json");
+    pace_written(&pace, &paced(6000));
+    let (_tern, way) = tern_beside(home, far);
+    let said = home.join("said");
+    let _node = kestrel_paced(home, &pace, &way, &said);
+
+    pace_written(&pace, &paced(0));
+    let kept = "shares keep the pace last read";
+    let told = said_with(&said, kept);
+    assert!(
+        told.contains(kept),
+        "the node never said why it kept its pace: {told}"
+    );
+    shared_with_tern(home, SLOW, &said);
+    shared_with_tern_within(home, LATER, &said, 60);
+    let told = fs::read_to_string(&said).unwrap_or_default();
+    assert_eq!(
+        told.matches(kept).count(),
+        1,
         "a pace refused is said once, however often it is read: {told}"
+    );
+}
+
+// The same round (F1): to word a refusal the node opened the refused
+// file a second time, waiting on it as a start does, so a pace file
+// that had become a pipe held the thread that reads it for good,
+// before a word was said, and no file after it was ever read.
+#[test]
+fn a_pace_file_that_becomes_a_pipe_is_refused_and_the_file_after_it_taken() {
+    let home = tempfile::tempdir().expect("a home");
+    let home = home.path();
+    let (pace, said) = (home.join("pace.json"), home.join("said"));
+    pace_written(&pace, r#"{"bytesPerMinute": 6000000}"#);
+    let _node = node_paced(home, &pace, &said);
+
+    let aside = home.join("pipe.aside");
+    let piped = Command::new("mkfifo")
+        .arg(&aside)
+        .status()
+        .expect("mkfifo runs");
+    assert!(piped.success(), "the pipe is made");
+    fs::rename(&aside, &pace).expect("the pipe is moved into place");
+    let kept = "shares keep the pace last read";
+    let told = said_with(&said, kept);
+    assert!(
+        told.contains("it isn't a plain file") && told.contains(kept),
+        "the node never refused a pace file that is a pipe: {told}"
+    );
+
+    pace_written(&pace, r#"{"bytesPerMinute": 3000000}"#);
+    let told = said_with(&said, CHANGED);
+    assert!(
+        told.contains(CHANGED),
+        "the node never took the file written over the pipe: {told}"
+    );
+}
+
+// The same round (F2): a refusal was said only once two reads running
+// found the file as it was, so one written again before each read, by
+// a script or by whoever may write it, was never said at all.
+#[test]
+fn a_pace_file_refused_and_written_again_before_each_read_is_still_said() {
+    let home = tempfile::tempdir().expect("a home");
+    let home = home.path();
+    let (pace, said) = (home.join("pace.json"), home.join("said"));
+    pace_written(&pace, r#"{"bytesPerMinute": 6000000}"#);
+    let _node = node_paced(home, &pace, &said);
+
+    let kept = "shares keep the pace last read";
+    let deadline = Instant::now() + PATIENCE;
+    let told = loop {
+        pace_written_as(&pace, r#"{"bytesPerMinute": 3000000}"#, 0o666);
+        let told = fs::read_to_string(&said).unwrap_or_default();
+        if told.contains(kept) || Instant::now() >= deadline {
+            break told;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert!(
+        told.contains(kept),
+        "a refused file written again before each read was never said: {told}"
+    );
+    assert!(
+        !told.contains(CHANGED),
+        "the node took a pace others may write: {told}"
+    );
+}
+
+// The same round (F7): a file written again was told by the time it
+// was written alone, which a link pointed at another file need not
+// move: where settings are built, every file carries one time.
+#[test]
+fn a_refused_pace_link_pointed_at_another_refused_alike_is_said_again() {
+    let home = tempfile::tempdir().expect("a home");
+    let home = home.path();
+    let (pace, said) = (home.join("pace.json"), home.join("said"));
+    let (one, other) = (home.join("one.json"), home.join("other.json"));
+    let written = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1);
+    for (file, rate) in [(&one, 6_000_000), (&other, 3_000_000)] {
+        pace_written_as(file, &format!(r#"{{"bytesPerMinute": {rate}}}"#), 0o666);
+        fs::File::options()
+            .write(true)
+            .open(file)
+            .and_then(|file| file.set_modified(written))
+            .expect("its time set");
+    }
+    std::os::unix::fs::symlink(&one, &pace).expect("the link is made");
+    let _node = node_paced(home, &pace, &said);
+    let kept = "shares keep the pace last read";
+    let told = said_with(&said, kept);
+    assert!(
+        told.contains(kept),
+        "the node never said it won't follow the file it started with: {told}"
+    );
+
+    let aside = home.join("pace.aside");
+    std::os::unix::fs::symlink(&other, &aside).expect("the link is made aside");
+    fs::rename(&aside, &pace).expect("the link is moved into place");
+    let told = said_times(&said, kept, 2);
+    assert_eq!(
+        told.matches(kept).count(),
+        2,
+        "a refused link pointed at another file is said once more: {told}"
     );
 }
 
@@ -478,8 +646,8 @@ fn a_pace_file_others_may_write_is_not_read_again_as_the_node_runs() {
         "the node took a pace others may write: {told}"
     );
     assert!(
-        told.contains("though a node starting would take it"),
-        "the node never said its next start takes the file all the same: {told}"
+        told.contains("though a node starting is held to less and may take it"),
+        "the node never said its next start may take the file all the same: {told}"
     );
 }
 
@@ -589,10 +757,59 @@ fn a_pace_file_that_is_a_link_pointed_elsewhere_is_read_where_it_then_points() {
 /// A quest whose README is past what a slow pace lets go in an hour.
 const HEAVY: &str = "QEST-20261205-PACED3";
 
-// The same round: nothing failed if the rates a file changed to were
-// said and never reached the allowance its links send by.
+// Round judge-20261205T040128380-000042 (F3): nothing failed if a
+// pace told again let go of what was owed, so a rate lowered sent the
+// next file at once, as though nothing had gone at the rate before.
 #[test]
-fn a_file_owed_a_long_wait_goes_once_the_pace_is_raised() {
+fn what_was_sent_before_a_pace_is_lowered_is_still_owed_after_it() {
+    let (home, far) = (
+        tempfile::tempdir().expect("a home"),
+        tempfile::tempdir().expect("tern's home"),
+    );
+    let (home, far) = (home.path(), far.path());
+    // Six thousand bytes at six hundred a minute: what follows them
+    // waits ten minutes, and at six a minute most of a day.
+    record_of(home, HEAVY, &"paced ".repeat(1000));
+    record_in(home, LATER);
+    let mark = home.join("mark");
+    fs::write(&mark, "").expect("the mark is made");
+    let paced = |here: u64| {
+        format!(
+            r#"{{"bytesPerMinute": {here}, "mark": "{}"}}"#,
+            mark.display()
+        )
+    };
+    let pace = home.join("pace.json");
+    pace_written(&pace, &paced(600));
+    let (_tern, way) = tern_beside(home, far);
+    let said = home.join("said");
+    let _node = kestrel_paced(home, &pace, &way, &said);
+    shared_with_tern(home, HEAVY, &said);
+
+    pace_written(&pace, &paced(6));
+    let lowered = "go at most 6 bytes a minute while the person is at the machine";
+    let told = said_with(&said, lowered);
+    assert!(
+        told.contains(lowered),
+        "the node never said the pace its file was lowered to: {told}"
+    );
+    // A file that waits on nothing lands in a moment. Nothing is
+    // judged by how long this took: a share slower than its five
+    // seconds proves less here and fails nothing.
+    let shared = share_with_tern(home, LATER, 5);
+    assert!(
+        !shared.status.success(),
+        "a file went at once after the rate was lowered, as though nothing were owed: {}",
+        fs::read_to_string(&said).unwrap_or_default()
+    );
+}
+
+// Round judge-20261205T032137885-000038: nothing failed if the rates a
+// file changed to were said and never reached the allowance its links
+// send by. A file asked after the change waits on what went before it
+// only at the new rate; one already told its wait keeps it.
+#[test]
+fn a_file_asked_after_a_pace_is_raised_waits_on_what_went_before_at_the_new_rate() {
     let (home, far) = (
         tempfile::tempdir().expect("a home"),
         tempfile::tempdir().expect("tern's home"),
@@ -707,8 +924,10 @@ fn a_pace_changed_while_word_of_the_person_never_comes_still_takes_hold() {
         "the node never took a pace changed while a link's ask was out: {told}"
     );
     // The way that never answers no longer stands between a file and
-    // the way the file now names.
-    shared_with_tern(home, LATER, &said);
+    // the way the file now names. This file goes behind the one whose
+    // ask never came back, which its link gives up on only after a
+    // quarter of a minute, so it is given longer.
+    shared_with_tern_within(home, LATER, &said, 90);
     assert!(
         asked.exists(),
         "the person was never asked after the way the file came to name"

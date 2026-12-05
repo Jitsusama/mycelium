@@ -71,10 +71,12 @@ The rest of the tests sit beside the code they prove, in `src/`.
   send quests' files at as it starts, and ending at once, naming the
   file, where that file isn't there; and reading the file again as it
   runs, so a pace changed is said and takes hold on a link it already
-  keeps, a file owed a long wait goes once the pace is raised, and
-  a link whose ask after the person never comes back holds no change
-  up, while a file that names no rate, or that others may write,
-  leaves the pace last read, said once for each time it is written
+  keeps, what went before it is owed at the new rate, lowered or
+  raised, and a link whose ask after the person never comes back
+  holds no change up, while a file that names no rate, that others
+  may write or that is no plain file leaves the pace last read, said
+  once however often it is read or written, and again a while after
+  it is written again or its link pointed elsewhere
 - `piped.rs`: a machine's page drawn into a pipe against a node of its
   own, saying when it was measured with its day, date and zone
 - `process/`: the `mycelium` command with its folders under a test's own
