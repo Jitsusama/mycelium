@@ -800,8 +800,9 @@ Three seams shape a link:
   sent, nor what it tells of carries. It is said and served only the
   quests it was given, each by a `mycelium share --to` naming it,
   which gives that quest alone and none above it, and nothing it says
-  of any quest is taken: what it writes to one it was given stays on
-  it, as does a quest it began. Its `Ended` for a session held
+  of a quest is taken unless that quest was given to it to write, as
+  one it began is once taken up: what it writes to one it was given
+  to read stays on it. Its `Ended` for a session held
   through its link is held 5 seconds by a node that is nobody's
   worker, counted from the first said, before it is carried out, and
   dropped where a presence of that session comes first, which is
@@ -1015,6 +1016,27 @@ anything of its scratch or clones, and the worker is kept apart from the
 machines sharing the quest, so none of its runs reaches this machine's
 trees. Each file taken is said in the node's log, with the worker that
 wrote it.
+
+A quest a worker began is taken up, so what a lane on a room makes
+reaches the machines this one shares with. One a worker names in
+`Shares` or `Holds` under an id shaped as a quest's, of which this
+machine has no record and no ledger, is marked in `given` as given to
+that worker to write, by the node itself, and shared from here. Its
+files then come as a worker's of any quest given to write do, each a
+new file, and it is served on as any quest here is; the node's log
+says once which worker began which. At most 64 quests one worker began
+are shared here at once, each marked in `begun` for good: the next is
+refused and said, and judged again when the worker next says what it
+shares, so it is taken up once one of the 64 is shared here no longer.
+A quest this machine knows and didn't give the worker is refused as
+ever, as is one whose record is here that this machine shares no
+longer. No gate's file and no outbox file is taken of a quest a worker
+began, since a gate runs this machine's commands and such a quest is
+here by the worker's word alone. On the worker, `mycelium share
+QEST-... --to MACHINE --wait` shares the quest and waits until this
+machine holds each file the worker does, so it ends `behind` where the
+worker holds a harness log or a file past 16 MiB, though the rest is
+here.
 
 A git clone, named or within a named folder, crosses as its `origin`
 and branch, never file by file, since two machines writing one `.git`
