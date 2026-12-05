@@ -1127,6 +1127,65 @@ mod tests {
         );
     }
 
+    /// A worker given a quest only to read needs its README, its journey
+    /// and its documents, so a wait for it counts none of the quest's
+    /// attachments and nothing of its handover: QEST-20261023-Y2YBTS,
+    /// shared to a room so a seat on a quest under it could read its
+    /// README, had the room's start wait on 115 MB of attachments
+    /// (5 December). One given the quest to write is waited for whole,
+    /// as a machine of the person's is.
+    #[test]
+    fn a_wait_for_a_worker_given_a_quest_to_read_counts_no_attachment() {
+        const GALLERY: &str = "record/attachments/gallery.png";
+        const CARRY: &str = "scratch/handover/kestrel/one.done.json";
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let places = kestrel(dir.path());
+        put(
+            places.record(QUEST).join("attachments/gallery.png"),
+            "bulk\n",
+        );
+        places.give("skiff", QUEST).expect("given to read");
+        let mut here = holds_here(&places, QUEST, "kestrel").expect("read");
+        let bulk = [here.remove(GALLERY), here.remove(CARRY)];
+        assert!(bulk.iter().all(Option::is_some), "kestrel holds both");
+        {
+            let mut held = places.ledgers().hold(QUEST).expect("held");
+            held.ledger.read.insert("skiff".to_owned(), here);
+            held.keep().expect("kept");
+        }
+        let wait = |worker: bool| {
+            let mut watching = clock(true);
+            watching.worker = worker;
+            let within = Duration::from_secs(10);
+            reach(&places, QUEST, ("kestrel", "skiff"), within, &mut watching).expect("waited")
+        };
+
+        let reached = wait(true);
+        assert!(reached.held, "held with neither: {reached:?}");
+        assert_eq!(
+            (reached.files, reached.holding),
+            (1, 1),
+            "the README alone is counted: {reached:?}"
+        );
+
+        let both = vec![GALLERY.to_owned(), CARRY.to_owned()];
+        let reached = wait(false);
+        assert_eq!(
+            (reached.reason, reached.lacking),
+            (Some(Reason::Behind), both.clone()),
+            "a machine of the person's is waited for whole"
+        );
+        places
+            .give_to_write("skiff", QUEST)
+            .expect("given to write");
+        let reached = wait(true);
+        assert_eq!(
+            (reached.reason, reached.lacking),
+            (Some(Reason::Behind), both),
+            "and so is a worker given it to write"
+        );
+    }
+
     #[test]
     fn a_machine_behind_past_the_bound_says_what_it_lacks() {
         let dir = tempfile::tempdir().expect("a temporary folder");
