@@ -342,6 +342,19 @@ pub(super) fn awaited(sessions: &[Session], ask: &Ask) -> bool {
     })
 }
 
+/// Whether the session that raised `ask` is leaving the machine it
+/// asked from on a carry, by the carries `told` and what `sessions`
+/// say, seen from `here`; what holds an answer for one that is stands
+/// here holding none.
+pub(super) fn leaving(
+    _told: &BTreeMap<String, Vec<Value>>,
+    _sessions: &[Session],
+    _ask: &Ask,
+    _here: &str,
+) -> bool {
+    false
+}
+
 /// Whether a steer that failed saying `error` wrote nothing and may yet
 /// be taken, so its answer may be steered again: no link reached its
 /// machine, or its inbox there refused the write. One that went to a
@@ -2029,6 +2042,136 @@ mod tests {
         lowered();
         let ended = tokio::time::timeout(PATIENCE, waiting).await;
         ended.expect("it is let go").expect("its task ends whole");
+    }
+
+    /// A node answering the ask of a session here, CCCCCC, of which
+    /// this node told a carry to wren not yet left on: the node, where
+    /// its inbox would be made, the carry, and the answering.
+    fn answering_one_leaving(
+        dir: &Path,
+    ) -> (
+        Shared<Memory>,
+        std::path::PathBuf,
+        Value,
+        tokio::task::JoinHandle<()>,
+    ) {
+        let shared = asking_node(dir, r#"{"state":"ran"}"#);
+        let asking = shared.secret_asks.clone().expect("it asks for secrets");
+        let asker = wanting("CCCCCC", "skiff", KIND, Some("{}"));
+        let ask = Ask {
+            session: asker.id.clone(),
+            address: asker.address.clone(),
+            machine: asker.machine.clone(),
+            want: format!("{KIND}@2026-12-02T18:59:00Z"),
+            asked: "{}".to_owned(),
+            quest: None,
+        };
+        let ordered = but(carry("cccccc", "skiff", "wren"), "left", json!(false));
+        let told = shared
+            .store
+            .put_told_carries("skiff", std::slice::from_ref(&ordered));
+        told.expect("the carry is kept");
+        shared.lock().state.set_sessions(vec![asker]);
+        let said = ["its answer was given", "its answer wasn't given"].map(str::to_owned);
+        let node = shared.clone();
+        let answering = tokio::spawn(async move {
+            let line = r#"{"state":"ran"}"#;
+            node.answer_kept(&asking, &ask, line, said).await;
+        });
+        let inbox = dir.join("steer").join("CCCCCC");
+        (shared, inbox, ordered, answering)
+    }
+
+    // 259FDF08 (8f72a6a9, ruled ada2517c): a carry takes no steer inbox
+    // along, so an answer written for a session about to be carried
+    // off was lost with the inbox.
+    #[tokio::test]
+    async fn an_answer_is_held_while_its_sessions_carry_is_under_way() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let (shared, inbox, ordered, answering) = answering_one_leaving(dir.path());
+        assert_eq!(
+            line_saying("its answer w").await,
+            "its answer wasn't given yet: a carry of its session from skiff is under way"
+        );
+        assert!(!inbox.exists(), "nothing is written while it is held");
+        // The carry refused, its session stays, and the answer goes.
+        let refused = but(ordered, "refused", json!("it is busy"));
+        let told = shared.store.put_told_carries("skiff", &[refused]);
+        told.expect("the carry is kept");
+        shared.ask_secrets();
+        let ended = tokio::time::timeout(PATIENCE, answering).await;
+        ended.expect("it is answered").expect("its task ends whole");
+        assert_eq!(
+            line_saying("answer was given").await,
+            "its answer was given"
+        );
+        assert!(inbox.is_dir(), "and it is in its inbox");
+    }
+
+    #[tokio::test]
+    async fn an_answer_held_for_a_carry_is_given_when_its_hour_is_up() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let (_shared, inbox, _ordered, answering) = answering_one_leaving(dir.path());
+        let held = line_saying("its answer w").await;
+        assert!(
+            held.contains(" yet: a carry of its session "),
+            "held: {held}"
+        );
+        tokio::time::pause();
+        tokio::time::advance(ANSWER_KEPT).await;
+        tokio::time::resume();
+        let ended = tokio::time::timeout(PATIENCE, answering).await;
+        ended.expect("it is answered").expect("its task ends whole");
+        assert_eq!(
+            line_saying("answer was given").await,
+            "its answer was given"
+        );
+        assert!(inbox.is_dir(), "the person's answer is not dropped unsent");
+    }
+
+    #[test]
+    fn an_answer_is_held_only_for_a_carry_under_way_from_where_it_asked() {
+        let asker = wanting("AAAAAA", "tern", KIND, Some("{}"));
+        let ask = asks(std::slice::from_ref(&asker)).remove(0);
+        let held = |told: &[(&str, Value)], session: &Session| {
+            leaving(&carries(told), std::slice::from_ref(session), &ask, "skiff")
+        };
+        let left = || carry("aaaaaa", "tern", "wren");
+        let ordered = || but(left(), "left", json!(false));
+        // Ordered and not yet left on, as the node of the machine it
+        // asked from tells of it or this one does; left on, and parked.
+        assert!(held(&[("tern", ordered())], &asker), "ordered");
+        assert!(held(&[("skiff", ordered())], &asker), "as this node tells");
+        assert!(held(&[("tern", left())], &parked(&asker)), "left on");
+        // Not as another machine's node tells of it, nor one of another
+        // session, one from elsewhere, one ordered before it asked, one
+        // refused, nor one left on whose session runs there again.
+        let other = but(carry("bbbbbb", "tern", "wren"), "left", json!(false));
+        let elsewhere = but(carry("aaaaaa", "osprey", "wren"), "left", json!(false));
+        for (teller, told, session) in [
+            ("wren", ordered(), asker.clone()),
+            ("tern", other, asker.clone()),
+            ("tern", elsewhere, asker.clone()),
+            (
+                "tern",
+                but(ordered(), "at", json!("2026-12-02T18:58:59Z")),
+                asker.clone(),
+            ),
+            (
+                "tern",
+                but(ordered(), "refused", json!("it is busy")),
+                asker.clone(),
+            ),
+            ("tern", left(), asker.clone()),
+        ] {
+            assert!(
+                !held(&[(teller, told.clone())], &session),
+                "{teller}, {told}"
+            );
+        }
+        // The newest carry of it is the one that says.
+        let refused = but(ordered(), "refused", json!("it is busy"));
+        assert!(!held(&[("tern", refused), ("tern", ordered())], &asker));
     }
 
     #[test]
