@@ -785,7 +785,7 @@ pub async fn hold(
             let gone = how.is_some();
             // A quit to park that hung is ended by a signal, which says no
             // code, so the program's word that it parked keeps it so.
-            let said_parked = fs::remove_file(&files.parked).is_ok();
+            let said_parked = said_it_parks(&files.parked, status);
             let parking = said_parked || status.code() == Some(PARKED);
             let quit_unasked = !gone && !parking && ended_unasked(status);
             // An end asked for tells the program before its holder, so its
@@ -1179,6 +1179,35 @@ fn ended(holding: &Holding<'_>, pid: u32, command: &[String], status: ExitStatus
 /// spent as a wake. Any other is parked, and its windows say so.
 fn restarting(waking: &Path) -> bool {
     fs::remove_file(waking).is_ok()
+}
+
+/// Whether the word at `parked` keeps a run that ended as `status`
+/// parked, taking the word either way so that none is left to a later
+/// run. A program's own word does however it ended. The word its node
+/// left for it ([`super::NODE_PARKS`]) does only where a signal ended
+/// it, the one end that is no word of the program's own: the node
+/// writes it as a session names its own command, before that session
+/// has quit at all, so an exit under it is judged as with no word
+/// left, and one that didn't exit as parked isn't started again. A
+/// code of 128 and a signal's number, 129 to 192, is a signal's end
+/// too, as a shell says it of what it ran, and as a room's session is
+/// seen to end, its pi a child of the first process of a PID
+/// namespace.
+///
+/// A word that can't be read, or that lands between the read and the
+/// taking, counts as the program's own: that way round a run is parked
+/// that would have ended, or started again where a wake stands, where
+/// the other way a window is lost. A node writes its word whole, so
+/// only a word landing as its run ends is read so.
+fn said_it_parks(parked: &Path, status: ExitStatus) -> bool {
+    let said = super::read_small(parked);
+    let stood = fs::remove_file(parked).is_ok();
+    let nodes = said.is_some_and(|said| said.trim_end() == super::NODE_PARKS);
+    let signalled = status.signal().is_some()
+        || status
+            .code()
+            .is_some_and(|code| (129..=192).contains(&code));
+    stood && (!nodes || signalled)
 }
 
 /// What every joined window shows while its program waits for its turn

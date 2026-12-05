@@ -312,6 +312,15 @@ pub fn fenced(dir: &Path, id: &str) -> PathBuf {
 /// What a held program is told the path of [`parked`] in.
 pub const PARKED_SAID: &str = "MYCELIUM_PARKED";
 
+/// What the node writes in [`parked`], with a line's end after it, for
+/// a session that named its own command to start at once, where the
+/// session's account can't write the file itself. A program's own word
+/// is any other, so a holder tells the two apart: the node's is
+/// written before the program has quit, so it keeps parked only a run
+/// that a signal ended, by the kernel's word or a code of 128 and the
+/// signal's number.
+pub const NODE_PARKS: &str = r#"{"named":"own"}"#;
+
 /// The file a program held as `id` in `dir` writes, naming its pi host,
 /// once that host answers it ([`say_reached`]), kept until the holder
 /// ends, so a later run that finds none knows its host was here and is

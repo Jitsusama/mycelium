@@ -10155,6 +10155,27 @@ window. The file is taken away after each run, so a later run's end is
 judged on its own word. A run ended by a signal with no such file
 written ends its holder, as before 21 November 2026.
 
+A `<id>.parked` holding `{"named":"own"}`, with nothing after it but
+space or a line's end, is the node's word and not the program's: a
+node may leave it for a session that names its own command to start
+at once, where the session's account can't write the folder. A node
+writes it whole, under another name first, or leaves none. It is
+written before the program has quit, so it keeps parked only a run
+that a signal ended: one the kernel says so of, or one that exits
+with 128 and a signal's number, 129 to 192, as a shell says a
+signal's end of what it ran and as a room's session ends, its pi a
+child of its PID namespace's first process. Any other exit under it
+is judged as with no file written, so one that neither parks by its
+code nor starts again by it ends its holder, the command named for
+its next start never run.
+The file is taken away either way. One the holder can't read, or
+that lands as it is taken, counts as the program's own. Any process
+of the session can end its program by a signal, so the word guards
+against a quit or a failed start running the command named, not
+against a process that means to. A holder started before 5 December
+2026 heeds the node's word as the program's own, for any end, until
+its hold is started anew.
+
 A joined terminal sends frames of a tag byte, a two-byte big-endian
 length and what it carries: tag 0 is bytes typed, and tag 1 is its size,
 rows then columns, two bytes each, sent on joining and on each change.
