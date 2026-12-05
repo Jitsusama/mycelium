@@ -6443,11 +6443,21 @@ impl<S: Store> Shared<S> {
         // A room names its wants, so what is said of those refused is
         // paced, with one line for the rest after those that are said.
         for machine in asking.paced() {
-            let (machine, each) = (machine.escape_debug(), secret_asks::REFUSALS_EACH);
+            let each = secret_asks::REFUSALS_EACH;
             said!(
-                "more secret asks from {machine} weren't put: {each} refusals a minute \
-                 are said for a machine, so the rest wait"
+                "more secret asks from {} weren't put: {each} refusals a minute \
+                 are said for a machine, so the rest wait",
+                machine.escape_debug()
             );
+            // No session's word may move before that minute ends, so
+            // the node looks again as it does, and the rest are judged.
+            if let Some(ends) = asking.pace_ends(&machine) {
+                let shared = self.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep_until(ends).await;
+                    shared.ask_secrets();
+                });
+            }
         }
         for (ask, stopped) in new {
             let (shared, asking) = (self.clone(), Arc::clone(&asking));

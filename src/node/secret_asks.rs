@@ -32,7 +32,10 @@
 //! empties when the node starts again. A room names its own sessions
 //! and wants, so the asks before the person at once are bounded
 //! ([`EACH_SESSION`], [`EACH_MACHINE`]): a want past either isn't put,
-//! and its session is answered so ([`Asking::refused`]).
+//! and its session is answered so ([`Asking::refused`]). What is said
+//! of those refused is paced a machine ([`Pace`]): the rest wait
+//! unsaid, judged again at each look, and the node looks as each
+//! pace's minute ends ([`Asking::pace_ends`]).
 //!
 //! A session is known by its id, which it keeps where it is carried,
 //! whatever address it lands under, and a node holds one presence of a
@@ -798,6 +801,16 @@ impl Asking {
     /// the node to say so in one line of its log each.
     pub(super) fn paced(&self) -> Vec<String> {
         std::mem::take(&mut self.runs().paced)
+    }
+
+    /// When the minute `machine`'s refusals are counted over ends
+    /// ([`Pace`]), where some went unsaid in it. Those are judged
+    /// again only at a look, and a look comes only as a session's word
+    /// moves, so the node looks then itself.
+    pub(super) fn pace_ends(&self, machine: &str) -> Option<Instant> {
+        let runs = self.runs();
+        let pace = runs.paces.get(machine).filter(|pace| pace.rest)?;
+        Some(pace.since + REFUSALS_WITHIN)
     }
 
     /// The asks refused since last asked, each with why, for the node
