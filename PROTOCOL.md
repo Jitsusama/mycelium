@@ -354,7 +354,14 @@ same code, each line a JSON value:
    when a presence there arrives that is a session's first or moves
    its `addresses` or `groups`; one is judged again at once when a
    message from there answers it, since an answer proves that end saw
-   it, not that the peer it names is there. Two workers that link each
+   it, not that the peer it names is there. A link keeps of each held
+   back what it judges it by, so judging it again reads no file: as
+   much as 4 MiB of that a link. One held past that, or sent to more
+   than 64 or naming over 4 KiB, is judged again by its file, each
+   minute and when a message from there answers it, never as a
+   presence arrives; and a held reply whose answered message this
+   machine lacks has it looked for once a minute. Two workers that
+   link each
    other send as to a worker too, whatever the way in: where an end's
    machine declares itself a worker and the other end declared the
    same, or has yet to say its machine, and didn't make it (the count
@@ -695,7 +702,10 @@ same code, each line a JSON value:
     `at`, `by`, `session`, `address`, `quest`, `from`, `to` and `why` as
     kept, `settle` once it settled, `left` saying whether its session's
     done file was written here since, and `refused` saying why once it
-    wrote a refusal since. At
+    wrote a refusal since. Those it asked another machine's node to
+    make and kept a line of (see A Carry an Orchestrator Orders) are
+    among them, each `left`, since that node answered that it carried.
+    At
     most 200 cross at once, coming to at most 256 KiB as JSON; a sender
     with more sends its newest that fit, and an end told more refuses
     them and keeps what it held. They cross only where both hellos say
@@ -1367,7 +1377,15 @@ ledger can be read from is said by whatever shares the quest, the
 command to the person or the node in its log for a carry it runs, and
 the share starts every file at nothing. A mark that can't be read for
 now, as a fault of the disk leaves it, stays: the share is refused,
-saying why, and starts from the mark once it can be read.
+saying why and naming the mark, and starts from the mark once it can
+be read. Where the quest's record is there, the mark is lifted only
+once the ledger started from it is written: a share whose ledger
+can't be written is refused and leaves the mark with what it holds,
+and one cut short between the two, or whose mark can't be taken
+away, leaves both, which a link's next look ends as it does a stop
+cut short, so the quest is to be shared there by name once more.
+Neither write is synced to the disk first, so a machine that loses
+power between them may still keep neither.
 
 A ledger the stop left behind that is no quest above's, as one cut
 short between its mark and the ledger's going leaves, is ended at a
@@ -1433,7 +1451,11 @@ sent one it holds as this end does: one it said it holds, or a gate's
 bundle it sent here, which the node enters as held by it once a look
 finds the file, since the worker's own word of it came before this end
 held it. A done file over
-1 MiB, or one that isn't JSON, names nothing. One withheld so is said
+1 MiB, or one that isn't JSON, names nothing, nor does one that isn't
+a plain file of 1 MiB or less as it is read for what it names, which
+is as a mark is read, so a pipe under a done file's name holds no ask
+for a file beside it. An ask for the pipe itself, under the done
+file's own name, is read by that name still. One withheld so is said
 once in the node's log for as long as it is, with each done file
 beside it that names nothing and why, and once more when it is
 withheld no longer; it is never said to the worker nor sent it for a
@@ -2620,16 +2642,24 @@ session says of itself:
   as `tern doesn't say it keeps the fence a carried session ran in,
   or its node is too old to say, so it may start this one strictly
   fenced, and it declares that no agent's session starts strictly
-  fenced there`. Where `to` says it, an unfenced session, or one
-  whose fence can't be told, is refused there still, since its
-  arrival declares no agent fence for that node to keep, as `tern
-  keeps only the fence a carried session's arrival declares, and
-  this one's declares no agent fence, so where no person works there
-  it starts ...`. Whether a person works at `to` is its node's alone
-  to know, and nothing a machine says tells it, so each is judged as
-  one where none may: a machine a person works at whose node is too
-  old to say the word is refused so until it is updated, and an
-  unfenced session is refused one whose strict fence holds no agent.
+  fenced there`. Where `to` says it, what an unfenced session meets
+  there turns on whether a person works at `to`, which is read only
+  as its node last said `attended` (The Socket). Where it says
+  `true`, the session goes, since that person's link's end starts
+  its arrival as theirs. Where it says `false`, a carry a node is
+  asked to make has the arrival declare the agent fence, which that
+  node keeps, and the session is judged, and its carry kept, as one
+  running in that fence; a node easing itself passes `to` over for
+  it, as `... so with no person working there it starts ...`. Where
+  it doesn't say, as a node too old to or one whose
+  link's end measures alone, it is read as neither and the session
+  is refused, as `tern keeps only the fence a carried session's
+  arrival declares, and this one's declares no agent fence, and tern
+  doesn't say whether a person works there, or its node is too old
+  to say, so it may start ...`. A session whose fence can't be told
+  is refused there whoever works at `to`. A machine a person works at
+  whose node is too old to say `arrives_as_declared` is refused a
+  fenced session until it is updated.
   A node
   easing itself never chooses a machine refused for its fence's
   `runs`, the fence the session would start in or the strict one its
@@ -2928,6 +2958,24 @@ judged it, since a steer giving `by` is refused. It holds no `why`,
 `asker`, `chain` or `source`, since the person gives no reason and is
 asked by nobody. Its quest is the one whose record the node serves
 holds the session running here, never the quest its presence claims.
+Where the quest's sessions run on another machine, the one-act carry
+is asked of that machine's node through the link, which keeps it so.
+Once that node answers that it carried, the node that asked keeps a
+line too, in `carries-asked.jsonl` beside `carries.jsonl`, of each
+session the answer names by address that it saw living there in that
+quest itself as it asked: `at` when the answer came, `by` `person`,
+`session` the id it holds that session under, never one the answer
+gives, its `address`, `quest`, `from` that machine, and `to` the
+machine the ask named, whatever the answer names. An address two
+sessions went by there keeps no line, nor does a session whose
+presence doesn't name the id it is held under, nor any past the first
+sixteen an answer names; the log counts those the answer named that
+kept none. A carry that failed or was refused
+keeps no line, nor does one whose answer never came, as where the
+link dropped while it waited, though its session may have gone all
+the same. These lines are told with the node's own carries, each by
+its time, as `left`, and nothing settles by them; where the file
+can't be read none of them is told, the log saying so once.
 A carry naming no machine but this one, or of a session no quest's
 record holds running here, is carried with no line, since nothing
 settles a carry without its quest, and the node's log says why, as
@@ -4270,6 +4318,11 @@ same. An ask of where work would go, a `"Place"` or a judgement of
 `"Takes"`, is kept at most once a minute, by its `at`, since each
 line holds every machine's facts and a busy node is asked thousands
 of times an hour; work placed to start or to run is kept each time.
+An ask to start or to run that is placed nowhere is kept at most
+once a minute too, since one held for a machine that is gone is
+asked again each minute; any ask placed nowhere is counted apart
+from those placed, so it never takes the minute's line from one a
+replay reads. A `"Start"` placed nowhere is still kept each time.
 When a day's file is
 first written, and as a node keeps its first line, the files of days
 more than 3 before it are let go, so the log holds about three days;
@@ -6784,9 +6837,10 @@ The ask's `groups` narrows them. `recent` counts the latest of
 those the watch may hear, after `since` and `groups` have narrowed
 them, a thousand when `since` is given and none otherwise, so a
 word sent the session while it kept no watch is among them however
-many went to others since. What ends a hold is sent beside them
-where the session hears it, and is not counted among them; `since`
-keeps those after it, by time
+many went to others since. An end of a hold the session hears
+only by the hold it ends, as one sent to another by address, is
+sent beside them and not counted; one that reaches the session
+itself counts as any word. `since` keeps those after it, by time
 then id, so one the node doesn't hold starts from its time. A
 marker newer than a word the session never heard still leaves that
 word out, so a client keeps as its marker the newest it heard
@@ -7040,7 +7094,10 @@ want once it has room. Four such refusals are said for a machine in a
 minute, counted from the first, in the log and to their sessions. The
 log says once in that minute that the rest wait: they are not refused,
 and each look after judges those still wanted again, four more
-refused a minute and one put where it has room by then. One kept out
+refused a minute and one put where it has room by then. Where no
+session says a word, the judgement of the sessions each minute brings
+that look, so the rest are judged within a minute of that minute's
+end. One kept out
 only by an ask told to stop, as
 a want is that its session raises as it lowers its last, waits until
 that has gone and is put then. A session is known by its id,
@@ -7057,7 +7114,10 @@ are, where that carry took it from the machine it asked from to the
 one it is said on, was ordered no earlier than the want was raised,
 both by that machine's clock, and is told as left on and not refused.
 A link tells no carries to or from a worker or a lent machine, so a
-session carried off one is not known to have moved. A run so left is
+session carried off one is known to have moved only where this node
+asked that machine's node to carry it, as the person's one-act carry
+does, and kept its line, timed by this node's clock as the answer
+came; a carry that machine's own node ordered is not. A run so left is
 sent `TERM` as a lowered one is, though no link
 reach the machine it asked from to say the session went, as when that
 room was let go, since its answer goes only where it was asked from,
