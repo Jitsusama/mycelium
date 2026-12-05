@@ -4,6 +4,7 @@
 //! can't tell from another, as a presence and the socket's reads do.
 
 use std::fs;
+use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
@@ -165,6 +166,78 @@ async fn a_presence_whose_number_another_took_ends_no_hold_it_names() {
     // The process that connected, asking as itself, ends the hold.
     let ending = asked_as_itself(&room, json!({"End": {"held": "5e551011"}})).await;
     assert_eq!(ending, json!({"Ok": "Ending"}), "the hold it names ends");
+}
+
+/// Asks `ask` of `room` at each side of its asker's door. One that
+/// took the asker's number since, and one whose start the node never
+/// read, are refused as taken. The process that connected, and one
+/// under a kernel that lists its processes, as a Mac's does, where
+/// the number is all there is, are let by it: each is refused at the
+/// next door, which names the hold found and finds no session the
+/// node lists in it, so nothing is started or asked of another.
+async fn judged_at_its_door(dir: &Path, room: &Shared<Memory>, ask: Value) {
+    let beyond = "no session is listed in 5e551011";
+    let record = dir.join("held").join("5e551011.json");
+    let client = client_with(room, &Holdings::default());
+    // The node has read who connected once its task waits on a line,
+    // as the first test here says of its own yield.
+    tokio::task::yield_now().await;
+    started(dir, 501);
+    let (_, refused) = asked(client, ask.clone()).await;
+    assert!(
+        refuses(&refused, TAKEN),
+        "another process by then: {refused}"
+    );
+    // The process that connected, asking as itself, is let by.
+    let own = client_with(room, &Holdings::default());
+    let (_, refused) = asked(own, ask.clone()).await;
+    assert!(refuses(&refused, beyond), "the asker itself: {refused}");
+    // One whose start can't be read is told from no other.
+    let stat = dir
+        .join("proc")
+        .join(std::process::id().to_string())
+        .join("stat");
+    fs::remove_file(stat).expect("its start is unsaid");
+    let unread = client_with(room, &Holdings::default());
+    let (_, refused) = asked(unread, ask.clone()).await;
+    assert!(refuses(&refused, TAKEN), "no start read: {refused}");
+    // A listing reads no stand-in for a process's forebears, so this
+    // process is that hold's own program under it.
+    let mut listed = room.clone();
+    listed.processes = Arc::new(Processes::Listed);
+    let keeps = fs::read(&record).expect("the hold's record");
+    let mut keeps: Value = serde_json::from_slice(&keeps).expect("a record");
+    keeps["pid"] = json!(std::process::id());
+    fs::write(&record, keeps.to_string()).expect("the record is written");
+    let number = client_with(&listed, &Holdings::default());
+    let (_, refused) = asked(number, ask).await;
+    assert!(refuses(&refused, beyond), "a number alone: {refused}");
+}
+
+// A sprout starts a lane below the hold the asking process runs in,
+// counted as that hold's session's. It found the hold by the bare
+// number (our round on #1031, F27), so a process that took a dead
+// asker's number sprouted as whichever lane's hold it ran in.
+#[tokio::test]
+async fn a_process_that_took_an_askers_number_sprouts_nothing_as_it() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let room = room(dir.path(), None);
+    let sprout = json!({"Sprout": {"words": ["hello"]}});
+    judged_at_its_door(dir.path(), &room, sprout).await;
+}
+
+// The same of a lend, which borrows a builder for the quest of the
+// session in the hold the asking process runs in.
+#[tokio::test]
+async fn a_process_that_took_an_askers_number_borrows_nothing_as_it() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let mut room = room(dir.path(), None);
+    room.lends_from = Some("kestrel".into());
+    let lend = json!({"Lend": {
+        "quest": "QEST-20261106-KP0L6A",
+        "id": "0123456789abcdef0123456789abcdef01234567",
+    }});
+    judged_at_its_door(dir.path(), &room, lend).await;
 }
 
 // A watch is a second connection of the process that holds the
