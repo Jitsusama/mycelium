@@ -5444,8 +5444,14 @@ mod tests {
         window.sees("[last /nowhere]").await;
     }
 
+    /// Held by each test whose holder is told to end by a signal, for
+    /// as long as that holder listens: the signal goes to this test
+    /// process, where every holder listening hears it.
+    static TOLD_ALONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     #[tokio::test]
     async fn a_program_told_to_end_with_its_holder_saves_on_its_terminal_first() {
+        let _alone = TOLD_ALONE.lock().await;
         let root = tempfile::tempdir().expect("a temporary folder");
         let dir = root.path().join("held");
         let folder = root.path().to_owned();
@@ -5498,6 +5504,75 @@ mod tests {
             ended.expect("it held"),
             Some(0),
             "the program wrote on its terminal and ended as it chose"
+        );
+    }
+
+    // A holder told to end by a signal of its own wrote no mark, so the
+    // node read its program's hang-up as that of a hold that starts it
+    // again, and the session stood until the hold's record had gone
+    // (the round on the change that had the node read the mark, 5
+    // December 2026). The node reads the mark as the program hangs up,
+    // so the program says here what it holds as it is told.
+    #[tokio::test]
+    async fn a_holder_told_to_end_marks_its_programs_end_and_keeps_it_unasked() {
+        let _alone = TOLD_ALONE.lock().await;
+        let root = tempfile::tempdir().expect("a temporary folder");
+        let dir = root.path().join("held");
+        let folder = root.path().to_owned();
+        let journal = root.path().join("journal");
+        let marked = ending(&dir, "told1");
+        let saying = r#"trap 'echo "[mark $(cat "$0")]"; exit 0' TERM; \
+                        read typed; echo ready; while :; do sleep 0.05; done"#;
+        let (told, ready) = oneshot::channel();
+        let holder = {
+            let (dir, marked) = (dir.clone(), marked.display().to_string());
+            tokio::spawn(async move {
+                let command = ["sh", "-c", saying, marked.as_str()].map(str::to_owned);
+                let holding = Holding {
+                    dir: &dir,
+                    realm: "harbour",
+                    id: "told1",
+                    command: &command,
+                    through: &[],
+                    folder: &folder,
+                    environment: &Given(Vec::new()),
+                    journal: &SystemJournal::at(&journal),
+                    ending: Ending::Signalled,
+                    node: None,
+                    timed: None,
+                };
+                hold(&holding, |held| {
+                    let _ = told.send(held.clone());
+                    Ok(())
+                })
+                .await
+            })
+        };
+        let held = ready.await.expect("the holder says it holds");
+        let mut joined = Joined::join(socket(&dir, &held.id), FIRST_SIZE, None);
+        joined.types("go\r").await;
+        joined.sees("ready").await;
+
+        // Told as its service manager tells it, which tells only the
+        // holder here, this test's own process.
+        kill_process(rustix::process::getpid(), Signal::TERM).expect("the holder is told to end");
+        joined.sees(&format!("[mark {}]", held.pid)).await;
+        let ended = tokio::time::timeout(PATIENCE, holder)
+            .await
+            .expect("the holder ends once its program has")
+            .expect("the holder's task ran");
+        assert_eq!(ended.expect("it held"), Some(0), "the program ended");
+        let kept = outcome::read(&dir, "told1")
+            .expect("it reads")
+            .expect("how it ended is kept");
+        assert_eq!(
+            kept.how(),
+            "exited 0",
+            "a signal is no end asked for, though it is marked: {kept:?}"
+        );
+        assert!(
+            !marked.exists(),
+            "and the mark goes with the holder's files"
         );
     }
 
