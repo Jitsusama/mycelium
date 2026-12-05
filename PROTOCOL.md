@@ -2344,7 +2344,12 @@ hearing the other end is said at the next look:
 - `{"Want": {"quest", "file", "at"}}`: a file whose state is newer
   there, from offset `at`. An end older than `at` names none and is
   sent the file whole, but a worker one over 16 MiB from its first
-  piece. An end pacing what it shares reads the file once
+  piece, and any other end no file over 32 MiB: sent whole, a file
+  is one line, so one that large is refused by its size before it is
+  hashed or read, and nothing is said back. The node's log says it
+  once a file for as long as the link stands, with the file's size,
+  the most, and that an end asking in pieces is sent it. An end
+  pacing what it shares reads the file once
   all it was asked for before has gone, so what it sends is the file as
   it stands then, and nothing if it no longer shares it. A `Start` or
   a `Carry` such an end asks of the other keeps its place behind a
