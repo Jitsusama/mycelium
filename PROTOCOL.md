@@ -9203,7 +9203,19 @@ they did until it says its own; another session presenting there ends
 them, whether or not its own presence is then taken; and the hold's
 end or its park, which the node looks for as what it holds changes
 and each minute, lets them go, though a look that can't read what is
-held ends nothing. No timer does. A process below
+held ends nothing. No timer does. A park lets go only what says
+nothing of it: where the session's last presence said `state:
+"parked"` and no `ended`, the node keeps that presence while the hold
+stays parked, so the session reads as parked here, there to be woken,
+rather than as ended. Its leases go, since nothing of it runs. The
+program the hold wakes, presenting that session, takes the presence
+over as it stands; another session presenting there, or the hold's
+end, lets it go. The node writes which session it keeps so beside the
+hold, as `<id>.kept` in its own folder of holds, and takes the mark
+away as the presence is taken over or let go: a node started after it
+says each presence so marked again as its own, where it still says
+parked and names that hold's wake, and holds it the same way. A
+process below
 another hold, or below none, neither ends what stands nor may be that
 session, and a watch of a session that only stands is refused. One
 that closes while another connection from its hold still holds a
@@ -9226,7 +9238,8 @@ doesn't tell when a process began, as on a Mac, the number is taken
 at its word. The node's log says that a presence stands, and that
 one which stood is let go as another session presents, each once a
 minute at most, whatever the sessions, and counts the rest; one let
-go as its hold ends or parks is said each time.
+go as its hold ends or parks is said each time, as is one kept for a
+parked hold, once as it is kept and once as a node takes it up.
 Until the node lets it go the session is read as it wrote it, whatever file
 stands over the presence, and is no other machine's to take, whether
 a file of it reads or not. Only the node's own process knows what it

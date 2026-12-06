@@ -543,3 +543,79 @@ async fn another_session_presenting_in_the_hold_ends_the_one_that_stood() {
     let _ = stop.send(());
     node.await.expect("the node's task").expect("the node ends");
 }
+
+// A room's node let a worker's presence go as its hold parked, so a
+// session parked on a room read as ended everywhere: its home took
+// it for gone, and nothing sent to it after could wake it (what
+// packing a room asks of its node, 6 December 2026). A parked hold
+// starts no program until it is woken, but its session is there to
+// be woken: where the session's last word was that it parked, its
+// presence is kept and its leases let go, until the program its hold
+// wakes takes it over or the hold ends. The node marks which it kept
+// in its own folder, so one started after it takes that presence up.
+#[tokio::test]
+async fn a_session_that_parked_is_kept_until_its_hold_wakes_or_ends() {
+    let room = tempfile::tempdir().expect("a temporary folder");
+    let shared = super::reads::room(room.path(), None);
+    let holdings = Holdings::default();
+    let hold = shared.held.join("5e551011.json");
+    let mark = shared.held.join("5e551011.kept");
+    let kept = "is kept past its connection's close";
+    let says_it = |present: &Present<'_, Memory>, state: &str| {
+        let mut said = presence("05f6", "3WRKR5");
+        said["state"] = json!(state);
+        let answer = present.be(said);
+        assert!(answer.is_ok(), "it is present, {state}: {answer:?}");
+    };
+    let parking = connects(&shared, &holdings, Some(500));
+    says_it(&parking, "parked");
+    let leased = parking.lease(&json!([lease("mycelium:src/a.rs")]));
+    assert!(leased.is_ok(), "it holds a lease: {leased:?}");
+    records(&hold, "parked", json!(true));
+    parking.leave();
+    assert!(stands(&shared.store, "05f6"), "a parked session is let go");
+    assert_eq!(held_for(&shared.store, "05f6"), None, "its leases go");
+    holdings.let_go_ended(&shared);
+    holdings.let_go_ended(&shared);
+    assert!(stands(&shared.store, "05f6"), "a look lets it go");
+    assert_eq!(says(kept), 1, "and it is said once");
+
+    // A node started after this one holds nothing: it takes the
+    // presence up by its mark, and the program the hold wakes is that
+    // session again, on the new node's connection.
+    let after = Holdings::default();
+    after.let_go_ended(&shared);
+    assert!(
+        stands(&shared.store, "05f6"),
+        "a node started since let it go"
+    );
+    assert_eq!(says("stands again as this node starts"), 1);
+    records(&hold, "parked", json!(false));
+    let woken = connects(&shared, &after, Some(500));
+    says_it(&woken, "idle");
+    assert!(!mark.exists(), "woken, it is no presence kept for a park");
+
+    // One whose last word wasn't that it parked goes as its hold
+    // parks, as before: nothing says it is there to be woken.
+    records(&hold, "parked", json!(true));
+    woken.leave();
+    assert!(
+        !stands(&shared.store, "05f6"),
+        "one that never parked is kept"
+    );
+
+    // And one kept goes with its hold.
+    records(&hold, "parked", json!(false));
+    let again = connects(&shared, &after, Some(500));
+    says_it(&again, "parked");
+    records(&hold, "parked", json!(true));
+    again.leave();
+    assert!(stands(&shared.store, "05f6") && mark.exists(), "it is kept");
+    fs::remove_file(&hold).expect("its hold's record goes");
+    after.let_go_ended(&shared);
+    assert!(
+        !stands(&shared.store, "05f6"),
+        "its hold ended and it stands"
+    );
+    assert!(!mark.exists(), "and the mark goes with it");
+}
