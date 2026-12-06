@@ -2,9 +2,24 @@
 //! empty, which new work goes to only where no other machine takes it.
 //! It is the packer's own file and never the person's taints file
 //! (`taints.rs`), which it doesn't read, write or change.
+//!
+//! The node holds what the file gives to four bounds, whatever wrote
+//! it. Its taint only prefers not, so work that only the machine fits
+//! still goes there, and none is made in its place. A file naming more
+//! than one machine gives nothing. One that says it was written more
+//! than [`STANDS_FOR`] from now gives nothing, so a packer that stopped
+//! leaves no machine cordoned. And a machine that said nothing of itself
+//! is passed over, never held out of reach as the taints file holds it.
+//! A file refused, gone or unread fails toward work going on as before:
+//! nothing is held between reads, since a cordon lost for one placement
+//! costs one start on a machine that still takes work.
 
 use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError};
 
+use serde::Deserialize;
+
+use crate::declared::{Effect, Taint};
 use crate::facts;
 
 /// The key of the taint a cordon gives its machine, which work names to
@@ -15,32 +30,128 @@ pub const CORDONED: &str = "cordoned";
 /// stand, either way.
 pub const STANDS_FOR: jiff::SignedDuration = jiff::SignedDuration::from_mins(5);
 
+/// The most bytes a cordon file holds: one naming a machine is a line.
+const MOST_BYTES: u64 = 4096;
+
+/// What a cordon file says: its shape's version, the moment it was
+/// written, and the machines it names.
+#[derive(Deserialize)]
+struct Said {
+    v: u32,
+    at: jiff::Timestamp,
+    cordoned: Vec<String>,
+}
+
 /// The machine the cordon file names now, if it names one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Cordoned(Option<String>);
 
 impl Cordoned {
-    /// Stands in till the reader is written: gives `machine` nothing.
+    /// Gives `machine` the cordon's taint beside its own where the file
+    /// names it, unless it carries one by that key already. One that
+    /// said nothing of itself is passed over, as a taint rides on what a
+    /// machine says and a cordon keeps no machine from work.
     pub fn give(&self, machine: &mut facts::Machine) {
-        let _ = (&self.0, machine);
+        if self.0.as_deref() != Some(machine.name.as_str()) {
+            return;
+        }
+        let Some(declared) = machine.declared.as_mut() else {
+            return;
+        };
+        if !declared.taints.iter().any(|taint| taint.key == CORDONED) {
+            declared.taints.push(Taint {
+                key: CORDONED.to_owned(),
+                effect: Effect::PreferNot,
+                why: "the cordon file names it".to_owned(),
+            });
+        }
     }
 }
 
-/// The file `--cordon` names, if any.
+/// What `said`, a cordon file's text, names as of `now`.
+///
+/// # Errors
+///
+/// Why it names nothing, where it doesn't read as a cordon, was written
+/// more than [`STANDS_FOR`] from `now`, or names more than one machine.
+fn cordon_said(said: &str, now: jiff::Timestamp) -> Result<Cordoned, String> {
+    let said: Said =
+        serde_json::from_str(said).map_err(|error| format!("doesn't read as a cordon: {error}"))?;
+    if said.v != 1 {
+        return Err(format!(
+            "is of a shape this node doesn't read, v {}",
+            said.v
+        ));
+    }
+    if now.duration_since(said.at).abs() > STANDS_FOR {
+        return Err("says it was written more than five minutes from now".to_owned());
+    }
+    match said.cordoned.as_slice() {
+        [] => Ok(Cordoned(None)),
+        [one] => Ok(Cordoned(Some(one.clone()))),
+        many => Err(format!(
+            "names {} machines, where a cordon holds one",
+            many.len()
+        )),
+    }
+}
+
+/// The file `--cordon` names, if any, and why it last gave nothing, as
+/// the journal was told.
 pub(super) struct Cordon {
     file: Option<PathBuf>,
+    unread: Mutex<Option<String>>,
 }
 
 impl Cordon {
     /// What is held of `file`, before any read of it.
     pub(super) fn at(file: Option<PathBuf>) -> Self {
-        Self { file }
+        Self {
+            file,
+            unread: Mutex::default(),
+        }
     }
 
-    /// Stands in till the reader is written: names no machine.
+    /// The machine the file names as of `now` ([`cordon_said`]), read at
+    /// each ask; none where no file is given. The file is refused as the
+    /// taints file is, where it isn't a plain file, a user other than
+    /// the node's or root owns it, or its group or anyone may write it,
+    /// and one refused, gone, unread or naming nothing by its bounds
+    /// cordons no machine. Each change in why is said in the node's
+    /// journal once.
     pub(super) fn read(&self, now: jiff::Timestamp) -> Cordoned {
-        let _ = (&self.file, now);
-        Cordoned::default()
+        let Some(file) = &self.file else {
+            return Cordoned::default();
+        };
+        let gone = matches!(
+            std::fs::symlink_metadata(file),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound
+        );
+        let read = if gone {
+            Err("isn't there".to_owned())
+        } else {
+            crate::link::discovery::read_within(file, MOST_BYTES)
+                .map_err(|why| format!("can't be read: {why}"))
+                .and_then(|said| cordon_said(&said, now))
+        };
+        let (cordoned, unread) = match read {
+            Ok(cordoned) => (cordoned, None),
+            Err(why) => (Cordoned::default(), Some(why)),
+        };
+        // A panic while holding the lock leaves what was last said, so
+        // carrying on with it is sound.
+        let mut said = self.unread.lock().unwrap_or_else(PoisonError::into_inner);
+        if *said != unread {
+            match &unread {
+                Some(why) => said!(
+                    "the cordon file {} {why}, so it cordons no machine",
+                    file.display()
+                ),
+                None => said!("the cordon file {} is read", file.display()),
+            }
+            *said = unread;
+        }
+        cordoned
     }
 }
 

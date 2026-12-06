@@ -1138,6 +1138,14 @@ struct Node {
     /// nothing of itself takes no work.
     #[arg(long)]
     vias_taints: Option<PathBuf>,
+    /// A file naming the one machine a packer would empty, as JSON,
+    /// read at each placement, so new work goes to that machine only
+    /// where no other takes it. It refuses no work and has no machine
+    /// made. A file naming more than one machine, one written more than
+    /// five minutes from now, or one refused as `--vias-taints` is
+    /// cordons none. PROTOCOL.md says its shape.
+    #[arg(long)]
+    cordon: Option<PathBuf>,
     /// A provider's program to ask what machines it could make, by its
     /// path or as found on `PATH`; given again for each. PROTOCOL.md says
     /// what it is asked.
@@ -1467,18 +1475,22 @@ impl Node {
     }
 
     /// What it is given to make machines and keep work from them
-    /// ([`demand_given`]).
+    /// ([`demand_given`]), with the cordon file `--cordon` names.
     ///
     /// # Errors
     ///
     /// When a `--via-marks` names a place no `--via` dials.
     fn demand(&self) -> io::Result<node::demand::Given> {
-        demand_given(
+        let given = demand_given(
             &self.programs,
             self.via_marks.clone(),
             self.makes_within.clone(),
             self.vias_taints.clone(),
-        )
+        )?;
+        Ok(node::demand::Given {
+            cordon: self.cordon.clone(),
+            ..given
+        })
     }
 
     /// The ways its links are dialled: over SSH, then through programs.
@@ -4076,7 +4088,7 @@ fn worker_given(socket: Option<PathBuf>, uid: Option<u32>, senses: bool) -> Opti
 
 /// What the node is given of its makes' demand: each `--via-marks`, by
 /// the `--via` it marks, the budget file `--makes-within` names and the
-/// taints file `--vias-taints` names.
+/// taints file `--vias-taints` names, with no cordon file.
 ///
 /// # Errors
 ///
@@ -4091,6 +4103,7 @@ fn demand_given(
         via_marks: node::demand::via_marks(programs, via_marks).map_err(asked_wrongly_by)?,
         makes_within,
         taints,
+        cordon: None,
     })
 }
 

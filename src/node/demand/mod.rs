@@ -9,6 +9,10 @@
 //! in its make's line or written with `--via-marks`, so no machine draws
 //! the cells that need a network such as [`WORLD`] by saying it reaches
 //! it.
+//!
+//! Long because the budget makes are held to is two fifths of it and
+//! counts each `--via` machine by the costs its marks give here, so
+//! splitting it off would hand those marks across a module's edge.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -24,12 +28,11 @@ use crate::link::dial::Program;
 use crate::made::{Book, Doubt, Made, Marks, Via};
 use crate::offer::Costs;
 
-#[cfg(test)]
 mod cordon;
 mod taints;
 
-#[cfg(test)]
-pub use cordon::CORDONED;
+use cordon::Cordon;
+pub use cordon::{CORDONED, Cordoned};
 
 use taints::Taints;
 pub use taints::{Tainted, taint, taints_said};
@@ -75,6 +78,8 @@ pub struct Demand {
     pub makes: Arc<Makes>,
     /// The file `--vias-taints` names, if any, and what is held of it.
     taints: Taints,
+    /// The file `--cordon` names, if any, and what was last said of it.
+    cordon: Cordon,
 }
 
 /// The marks of each machine made, by name, with the place it was made
@@ -125,7 +130,6 @@ pub struct Given {
     /// The file `--vias-taints` names.
     pub taints: Option<PathBuf>,
     /// The file `--cordon` names.
-    #[cfg(test)]
     pub cordon: Option<PathBuf>,
 }
 
@@ -162,6 +166,7 @@ impl Demand {
             kept: Mutex::default(),
             makes: Arc::new(Makes::at(given.makes_within, realm).counting(costing)),
             taints: Taints::at(given.taints),
+            cordon: Cordon::at(given.cordon),
         }
     }
 
@@ -172,12 +177,11 @@ impl Demand {
         self.taints.read()
     }
 
-    /// Stands in till the cordon file's reader is written: names no
-    /// machine.
-    #[cfg(test)]
+    /// The machine the cordon file names as of `now`, read at each ask
+    /// and held to the bounds `cordon.rs` says.
     #[must_use]
-    pub fn cordoned(&self, now: jiff::Timestamp) -> cordon::Cordoned {
-        cordon::Cordon::at(None).read(now)
+    pub fn cordoned(&self, now: jiff::Timestamp) -> Cordoned {
+        self.cordon.read(now)
     }
 
     /// Why no machine may be made now, where the taints file has never

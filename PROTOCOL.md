@@ -7338,6 +7338,35 @@ as is a link left pointing nowhere. Each change in that, and a file not
 there, is said in the node's journal once. A node older than the flag
 refuses to start with it.
 
+A node started with `--cordon FILE` reads there the one machine a
+packer would empty, at each placement, and gives that machine a taint
+of the key `cordoned` beside its own, so new work goes to it only where
+no other machine takes the work; `--tolerate cordoned` on a start lets
+it go there as to any other. The file is one JSON object,
+`{"v": 1, "at": "2026-12-06T08:00:00Z", "cordoned": ["osprey"]}`: `v`
+is 1, `at` the moment it was written and `cordoned` the machines named,
+each by the name it says for itself. It is a packer's own file and
+never the taints file, whose taints it leaves as they were given, and
+the node holds it to four bounds whatever wrote it. Its taint is
+`prefer_not`, never `never`: it refuses nothing, so work only the
+cordoned machine fits goes to it, no machine is made in its place and
+no session is moved off it. A file naming more than one machine gives
+nothing. A file whose `at` is more than five minutes from the node's
+clock, either way, gives nothing, so whatever keeps a cordon writes it
+again within that, and one that stopped leaves no machine cordoned.
+And a machine that said nothing of itself is passed over, not held out
+of reach as the taints file holds it. The file is refused as the taints
+file is, where it isn't a plain file, a user other than the node's or
+root owns it, or its group or anyone may write it; one refused, not
+there, longer than 4096 bytes, of another `v` or not read as that
+object gives nothing either. Nothing is held between reads, so write it
+whole, by renaming a new file into its place: a read that caught it
+short lifts the cordon for that placement. Each change in why it gives
+nothing, and its being read again, is said in the node's journal once.
+It is given after the taints file's taints, to the machines the node
+links and never to its own. A node older than the flag refuses to start
+with it.
+
 The node holds its own makes to a budget it reads from a plain JSON
 file named by `--makes-within FILE`, read again at each make, so it may
 change as the node runs,
