@@ -93,6 +93,33 @@ a message, a presence, a holding or a folder is read as nothing there,
 and a write takes the link's place by rename rather than writing what it
 names.
 
+Inside such a folder a file's name, owner and words say nothing of who
+put it there: the other account can lay a file in `presence/`, or give
+one of the node's own another session's name. So where another account
+may write in `presence/`, whoever writes a presence as the node's
+account, the node or the end of a link that came in, makes its file in
+a folder of that account's alone, `presence-own/` beside the claims,
+under a name that says the file's inode, with its mode given as it is
+made, and links it into `presence/` from there before it takes its
+name. A presence is then read, vouched for and written over only where
+the file its name holds is the very file that link names, by device
+and inode: the shared name is only looked at, and what is read is read
+through the link. Any other file of the name is read as none from the
+first and named once in the log, as one the account may not open is.
+Every link kept for a name goes as the name is written again or let
+go, and a store sweeps as it opens those whose file no longer stands
+under its name, so a file the other account took out of the way is no
+presence once the node has said another or let it go. A presence
+written before this rule has no link, and reads as none until it is
+written again. The other account can still take a presence away, or
+give it a name the node reads nothing by: that ends what is read of a
+session and says nothing in its place. Where no link can be made into
+`presence/` from that folder, as across two file systems, the folder
+is read as it was before, and each store opened says once in the log
+that it isn't closed. Which of the two holds is judged as a store
+opens, so a folder shared later is closed from the node's next start.
+`messages/` and `leases/` are not closed so.
+
 The mesh moves a message out of the top of `messages/` once it is six
 hours old, into `messages/<YYYY-MM-DD>/`, the UTC day its id says it
 was sent on, and lets it go a week after it was sent, with its day's

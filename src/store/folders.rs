@@ -174,6 +174,11 @@ thread_local! {
 pub struct Folders {
     dir: Arc<PathBuf>,
     claims: Arc<PathBuf>,
+    /// The folder of this account's alone that closes the presence
+    /// folder ([`Folder::closed_by`]), where other accounts may write
+    /// in that one and a link can be made into it; none where the
+    /// presence folder is this account's own, or can't be closed.
+    closing: Option<Arc<Folder>>,
     /// This machine's processes said to have ended as their connections
     /// closed, whose sessions are judged ended whatever their process.
     ended: Arc<Mutex<BTreeSet<i32>>>,
@@ -483,9 +488,11 @@ impl Folders {
         fs::create_dir_all(claims)?;
         // Changes name the real path, so the folders are kept by it: a path
         // through a link, as macOS's temporary folders are, would match none.
+        let (dir, claims) = (dir.canonicalize()?, claims.canonicalize()?);
         Ok(Self {
-            dir: Arc::new(dir.canonicalize()?),
-            claims: Arc::new(claims.canonicalize()?),
+            closing: closing(&dir, &claims).map(Arc::new),
+            dir: Arc::new(dir),
+            claims: Arc::new(claims),
             ended: Arc::default(),
             told: Arc::default(),
             kept: Arc::default(),
@@ -1120,9 +1127,15 @@ impl Folders {
     }
 
     /// The mesh's folder `name`, opened never through a link inside the
-    /// mesh.
+    /// mesh: its presence folder closed by this account's own, where one
+    /// closes it, so a presence is read, vouched for and written over
+    /// only where this account wrote it.
     fn folder(&self, name: &str) -> io::Result<Folder> {
-        Folder::open(&self.dir, &[name])
+        let folder = Folder::open(&self.dir, &[name])?;
+        match &self.closing {
+            Some(own) if name == "presence" => folder.closed_by(own),
+            _ => Ok(folder),
+        }
     }
 
     fn messages(&self) -> PathBuf {
@@ -1157,11 +1170,48 @@ impl Folders {
     }
 }
 
+/// The name, among the claims, of the folder of this account's alone
+/// that closes a presence folder other accounts may write in.
+const PRESENCE_OWN: &str = "presence-own";
+
+/// The folder among `claims` that closes the presence folder of the
+/// mesh at `dir`, with the links no file stands for swept from it; none
+/// where that folder is this account's own and needs none. Where other
+/// accounts may write in it and it can't be closed, as where no link
+/// reaches it from the claims' file system, it is read as it was before
+/// and the log says so, once for each store opened: the work comes
+/// before the close. It is judged as a store opens, so a folder shared
+/// later is closed by the next one opened.
+fn closing(dir: &Path, claims: &Path) -> Option<Folder> {
+    let presence = Folder::open(dir, &["presence"]).ok()?;
+    if presence.own() {
+        return None;
+    }
+    let closed = || -> io::Result<Folder> {
+        #[cfg(test)]
+        if UNLINKED.get() {
+            return Err(io::Error::other("no link is made, as a test asks"));
+        }
+        let own = Folder::own_at(&claims.join(PRESENCE_OWN))?;
+        presence.links_from(&own)?;
+        Folder::open(dir, &["presence"])?.closed_by(&own)?.sweep()?;
+        Ok(own)
+    };
+    closed()
+        .inspect_err(|error| {
+            said!(
+                "other accounts may write in the presence folder and it isn't closed, so \
+                 a file one lays there is read as this node's own: {error}"
+            );
+        })
+        .ok()
+}
+
 /// Watches the process of each living session of this machine's whose
-/// presence is named among `names` in the mesh at `root`, or of every one
-/// there where none are named, so its end is told.
-fn watch_ends(ends: &Ends, root: &Path, names: Option<Vec<String>>) {
-    let Ok(presence) = Folder::open(root, &["presence"]) else {
+/// presence is named among `names` in the mesh `store` keeps, or of every
+/// one there where none are named, so its end is told.
+fn watch_ends(ends: &Ends, store: &Folders, names: Option<Vec<String>>) {
+    let Ok(presence) = store.folder("presence") else {
         return;
     };
     let names = names.unwrap_or_else(|| records_in(&presence).collect());
@@ -2076,9 +2126,9 @@ impl Store for Folders {
         let claims = Arc::clone(&self.claims);
         let ends = Arc::new(Ends::new(sender.clone(), Arc::clone(&self.judged.ends))?);
         let watching = {
-            let root = Arc::clone(&self.dir);
+            let store = self.clone();
             let ends = Arc::clone(&ends);
-            move |only: Option<Vec<String>>| watch_ends(&ends, &root, only)
+            move |only: Option<Vec<String>>| watch_ends(&ends, &store, only)
         };
         watching(None);
         let (reading, crossing) = (Arc::clone(&self.reading), Arc::clone(&self.leased));
