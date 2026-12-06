@@ -6,6 +6,11 @@
 //! A source the table doesn't name is silent, and so is every source when
 //! the file isn't sealed so. The sender never sets its own strength.
 //!
+//! The table also names the person's desks: the quests that are fed
+//! what is asked of the person and no cell claims, each for the
+//! authors it names, so which strangers' asks may reach a cell that
+//! acts on them is the person's word and no agent's.
+//!
 //! What is said is built from counts alone, since a receptor's record
 //! holds nothing else: the source's name and digits, never a message's
 //! text, its sender or its subject. It is always an fyi, so it starts no
@@ -21,6 +26,7 @@ use std::path::Path;
 use jiff::Timestamp;
 use serde::Deserialize;
 
+use crate::feed::{self, Reason};
 use crate::group::Group;
 use crate::receptor::{Record, Source};
 use crate::record::Intent;
@@ -34,6 +40,51 @@ pub const QUIET_FOR: i64 = 600;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Table {
     say: BTreeSet<Source>,
+    desks: Vec<Desk>,
+}
+
+/// A desk: a quest fed what is asked of the person for one reason and
+/// no cell claims, of the authors and in the repositories the person
+/// names for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Desk {
+    quest: String,
+    reason: Reason,
+    /// Its authors' logins, in lower case, of which it names one at
+    /// least.
+    by: BTreeSet<String>,
+    /// The repositories it keeps to, in lower case, where it names any.
+    within: Option<BTreeSet<String>>,
+}
+
+impl Desk {
+    /// The quest whose cells are its.
+    #[must_use]
+    pub fn quest(&self) -> &str {
+        &self.quest
+    }
+
+    /// Why an item is one of its.
+    #[must_use]
+    pub fn reason(&self) -> Reason {
+        self.reason
+    }
+
+    /// Whether `login` is an author it names, ASCII case aside, as
+    /// GitHub holds a login.
+    #[must_use]
+    pub fn by(&self, login: &str) -> bool {
+        self.by.contains(&login.to_ascii_lowercase())
+    }
+
+    /// Whether a change of `repo` is in what it keeps to, ASCII case
+    /// aside: any is, where it names no repository.
+    #[must_use]
+    pub fn within(&self, repo: &str) -> bool {
+        self.within
+            .as_ref()
+            .is_none_or(|within| within.contains(&repo.to_ascii_lowercase()))
+    }
 }
 
 /// The table as its file holds it.
@@ -42,6 +93,69 @@ pub struct Table {
 struct Written {
     #[serde(default)]
     say: BTreeSet<Source>,
+    #[serde(default)]
+    desks: Vec<WrittenDesk>,
+}
+
+/// A desk as the table's file holds it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WrittenDesk {
+    quest: String,
+    reason: Reason,
+    #[serde(default)]
+    by: Option<Vec<String>>,
+    #[serde(default, rename = "in")]
+    within: Option<Vec<String>>,
+}
+
+impl WrittenDesk {
+    /// The desk it writes, or why it is none, in words that name its
+    /// quest and never a login. A desk is for reviews asked, the one
+    /// reason a desk is fed for, and names at least one author, so
+    /// none takes every author's changes by leaving them out.
+    fn taken(self) -> Result<Desk, String> {
+        if !crate::forage::is_quest_id(&self.quest) {
+            return Err("a desk names its quest by what is no quest's id".to_owned());
+        }
+        let of = format!("the desk of {}", self.quest);
+        let lower = |names: Vec<String>| -> BTreeSet<String> {
+            names.iter().map(|name| name.to_ascii_lowercase()).collect()
+        };
+        let (by, within) = match self.reason {
+            Reason::ReviewAsked => {
+                let by = self.by.unwrap_or_default();
+                if by.is_empty() {
+                    return Err(format!(
+                        "{of} names no author, and a desk for reviews asked takes only the \
+                         changes of the authors it names"
+                    ));
+                }
+                if !by.iter().all(|login| feed::is_login(login)) {
+                    return Err(format!("{of} names an author that is no GitHub login"));
+                }
+                if self.within.as_ref().is_some_and(Vec::is_empty) {
+                    return Err(format!("{of} says `in` and names no repository"));
+                }
+                let within = self.within.unwrap_or_default();
+                if !within.iter().all(|repo| feed::is_repo(repo)) {
+                    return Err(format!("{of} names a repository that isn't owner/name"));
+                }
+                (lower(by), (!within.is_empty()).then(|| lower(within)))
+            }
+            Reason::SummaryWritten => {
+                return Err(format!(
+                    "{of} is for summaries written, and a desk is fed only reviews asked"
+                ));
+            }
+        };
+        Ok(Desk {
+            quest: self.quest,
+            reason: self.reason,
+            by,
+            within,
+        })
+    }
 }
 
 impl Table {
@@ -78,9 +192,20 @@ impl Table {
                     Some(source) => Err(format!("{} is no source that speaks", source.name())),
                     None => Ok(written),
                 }
+            })
+            .and_then(|written| {
+                let desks = written
+                    .desks
+                    .into_iter()
+                    .map(WrittenDesk::taken)
+                    .collect::<Result<_, _>>()?;
+                Ok(Self {
+                    say: written.say,
+                    desks,
+                })
             });
         match taken {
-            Ok(written) => (Self { say: written.say }, None),
+            Ok(table) => (table, None),
             Err(why) => (
                 Self::silent(),
                 Some(format!(
@@ -95,6 +220,21 @@ impl Table {
     #[must_use]
     pub fn says(&self, source: Source) -> bool {
         self.say.contains(&source)
+    }
+
+    /// The person's desks, in the table's order.
+    #[must_use]
+    pub fn desks(&self) -> &[Desk] {
+        &self.desks
+    }
+
+    /// A table saying `sources` and naming no desk.
+    #[cfg(test)]
+    pub(crate) fn saying(sources: &[Source]) -> Self {
+        Self {
+            say: sources.iter().copied().collect(),
+            desks: Vec::new(),
+        }
     }
 }
 
@@ -238,9 +378,7 @@ mod tests {
     }
 
     fn loud() -> Table {
-        Table {
-            say: BTreeSet::from([Source::Github]),
-        }
+        Table::saying(&[Source::Github])
     }
 
     #[test]

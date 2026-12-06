@@ -13535,6 +13535,23 @@ source a table of senses says among them, leaves every source
 silent. The node reads it once, as it starts, so a changed table takes
 its restart.
 
+The table may also name the person's desks, `"desks": [{"quest": ID,
+"reason": "review-asked", "by": [LOGIN, ...], "in": ["OWNER/NAME",
+...]}]`: a desk is a quest to be fed what is asked of the person and no
+cell claims, so which strangers' asks reach a cell that would act on
+them is the person's word and no agent's. A desk is for `review-asked`
+alone, the one reason a desk is fed for. It names at least one author
+in `by`, each a login GitHub could give, so none takes every author's
+changes by leaving them out, and may keep to the repositories in `in`,
+each `owner/name`, which it names at least one of where it says `in`
+at all. Logins and repositories are held blind to ASCII case, as
+GitHub holds them, and one quest may have several desks. A desk
+naming its quest by what is no quest's id, another reason, no author,
+what is no login or no repository, or a field it doesn't know, leaves
+every source silent as any table refused does, and the node's line
+says the desk's quest and never a login.
+Nothing is fed to a desk yet.
+
 Only the node speaks as a receptor, and a name reads as a receptor's
 when the part before its `@` is a name a receptor may be of once case,
 digits, punctuation and spaces are set aside: one of the seven
