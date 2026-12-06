@@ -8457,10 +8457,17 @@ of reach, one whose room is unheard or says no runs in hand, one whose
 cores taken can't be counted, as while a run there said none, and one
 that work may use fewer cores of in all than asked make no such
 refusal, however many there are. Only a refusal that opens with the
-words is read by them: a node from before them never says them, and a
-machine that refuses a run handed to it says so as that run's failure,
-which ends 255 whatever its words. A run whose first asking no node
-could be reached for fails as any command its node doesn't answer.
+words is read by them, and a node from before them never says them.
+The machine a run is handed to judges it again, by cores it knows
+later than the node that sent it there, and its refusal comes back as
+the run's failure, `osprey refused the run:` and its why. Where that
+why opens with the same words, `mycelium run` reads the machine as
+having turned the run away, as its queue would: the run is asked
+again of another machine where one turned away is, and ends 75 where
+it isn't or none is left. Any other refusal of a handed run ends 255,
+as does one said by another machine than the run was sent to. A run
+whose first asking no node could be reached for fails as any command
+its node doesn't answer.
 
 A watch sends the whole state first, `SessionsChanged` and
 `MessagesChanged`, then each change: `SessionChanged`, `SessionForgotten`

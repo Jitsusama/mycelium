@@ -6621,7 +6621,9 @@ enum Went {
 
 /// Asks for a run of `work` by `ask` until a machine takes it, and
 /// answers what `mycelium run` ends with, telling `say` each machine
-/// that turned it away. A run turned away ([`TURNED_AWAY`]) is asked
+/// that turned it away. A run turned away ([`TURNED_AWAY`]), by a
+/// machine's queue or by its node refusing it handed there only for
+/// cores taken now ([`failed_as`]), is asked
 /// again, needing another machine than each that did, only where its
 /// work needs cores, since only such a run was sent where they were
 /// free and goes on only to machines that say them free, and needs no
@@ -6727,10 +6729,22 @@ fn run_there(socket: &Path, asked: Running) -> io::Result<ExitCode> {
 }
 
 /// What a run sent to `machine` that failed there, saying `why`, ends
-/// with.
-#[cfg(test)]
-fn failed_as(_machine: &str, _why: &str) -> u8 {
-    DIDNT_RUN
+/// with: turned away ([`TURNED_AWAY`]) where `why` is that machine's
+/// node refusing the run handed to it, as a link says one (`osprey
+/// refused the run: ` and its why), in words that open by saying only
+/// the cores it needs are taken now ([`node::CORES_TAKEN_NOW`]). That
+/// node knows its cores later than the node that sent the run there,
+/// so its word is the machine's queue's, said sooner. Anything else,
+/// and a refusal said by another machine, is the run not running.
+fn failed_as(machine: &str, why: &str) -> u8 {
+    let refusal = why
+        .strip_prefix(machine)
+        .and_then(|rest| rest.strip_prefix(" refused the run: "));
+    if refusal.is_some_and(|why| why.starts_with(node::CORES_TAKEN_NOW)) {
+        TURNED_AWAY
+    } else {
+        DIDNT_RUN
+    }
 }
 
 /// Asks the node at `socket` for `run` once, writing what it writes as
@@ -6781,7 +6795,7 @@ fn run_once(socket: &Path, run: &Run) -> io::Result<Went> {
             }
             Some(Ran::Failed(why)) => {
                 tell!("mycelium: {why}");
-                return ended(DIDNT_RUN);
+                return ended(failed_as(&machine, &why));
             }
             None => {
                 tell!("mycelium: the node hung up before the run ended");
