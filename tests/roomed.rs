@@ -2,7 +2,8 @@
 //! no node's socket to open: each read asked of the worker socket its
 //! node named to it, and the cells of its own machine alone where that
 //! socket refuses it the realm's. And what it runs on a room beside its
-//! own, asked of that socket too where the run names the room alone.
+//! own, asked of that socket too where the run names the room alone,
+//! as is its carry of itself.
 
 use std::fs;
 use std::io::{BufRead as _, BufReader, Write as _};
@@ -100,6 +101,16 @@ fn answer(node: Node, line: &str) -> Option<String> {
             Node::Whole => RAN,
             Node::Breaks => RUNNING,
             _ => r#"{"Err":"this process runs in no hold here"}"#,
+        };
+        return Some(said.to_owned());
+    }
+    // A carry a seat asks of itself: the room its node carries it
+    // to, why the node took none, or a line that is neither.
+    if line.starts_with(r#"{"Carry":"#) && node != Node::Older {
+        let said = match node {
+            Node::Whole => r#"{"Ok":{"Carrying":{"to":"tern"}}}"#,
+            Node::Alone => r#"{"Err":"this process runs in no hold here"}"#,
+            Node::Older | Node::Breaks => "{}",
         };
         return Some(said.to_owned());
     }
@@ -628,6 +639,62 @@ fn a_session_with_no_node_socket_asks_its_run_of_the_worker_socket() {
         "the room and the command, and nothing else"
     );
     no_seats_run_asks_the_nodes_own_socket(home.path(), &worker, &asked);
+}
+
+// KP0L6A 97444cc9: a seat on a room carries itself to the room
+// beside. It has no node socket, so its carry of itself asks the
+// worker socket its node named to it, with the room and the reason
+// alone, since the node names the session and its quest; a refusal
+// fails in the node's words; and any other carry asks the node's own
+// socket as it did.
+#[test]
+fn a_seats_carry_of_itself_asks_its_worker_socket_with_the_room_and_the_reason_alone() {
+    let quest = "QEST-20261106-KP0L6A";
+    let carry = [
+        "carry", quest, "--to", "tern", "--itself", "--why", "memory",
+    ];
+    let home = tempfile::tempdir().expect("a home");
+    let (worker, asked) = worker(home.path(), true);
+    let (ran, printed) = read(home.path(), &worker, &carry);
+    assert!(ran.status.success(), "the node took it: {ran:?}");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&printed).expect("a line of JSON"),
+        serde_json::json!({"step": "handed", "state": "done", "machine": "tern", "sessions": []}),
+        "it says the node carries it on"
+    );
+    let heard = taken(&asked);
+    assert_eq!(
+        heard,
+        [r#">{"Carry":{"to":"tern","why":"memory"}}"#],
+        "the room and the reason, once, and nothing else"
+    );
+    let ordered = ["carry", quest, "--to", "tern", "--why", "memory"];
+    for other in [&carry[..4], &carry[..5], &ordered[..]] {
+        let (ran, _) = read(home.path(), &worker, other);
+        assert!(
+            !ran.status.success() && taken(&asked).is_empty(),
+            "{other:?} asks the worker socket nothing: {ran:?}"
+        );
+    }
+    let elsewhere = mycelium(home.path(), &worker, "home", &carry);
+    assert!(
+        !elsewhere.status.success() && taken(&asked).is_empty(),
+        "nor one held in another realm: {elsewhere:?}"
+    );
+    for (node, why) in [
+        (Node::Alone, "this process runs in no hold here"),
+        (Node::Older, "restart it on this build"),
+        (Node::Breaks, "answered neither"),
+    ] {
+        let home = tempfile::tempdir().expect("a home");
+        let (worker, _) = worker_of(home.path(), node);
+        let (ran, printed) = read(home.path(), &worker, &carry);
+        let said = String::from_utf8_lossy(&ran.stderr);
+        assert!(
+            !ran.status.success() && printed.is_empty() && said.contains(why),
+            "it fails saying {why:?} and prints nothing: {said}"
+        );
+    }
 }
 
 // Council 000034 (F10, F27): a run the node answered and that never

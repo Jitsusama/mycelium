@@ -96,6 +96,9 @@ enum Asked {
     EndStarted(sprout::EndStarted),
     /// A run on a room beside this one ([`run::Running`]).
     Run(run::Running),
+    /// A carry of the asking session itself to a room beside this one
+    /// ([`carry::Carrying`]).
+    Carry(carry::Carrying),
     /// A builder borrowed of the machine this one borrows from, for the
     /// quest the asking process's session says it works on, on a
     /// connection of its own: the kernel names its hold, its presence.
@@ -450,6 +453,7 @@ pub(super) async fn serve<S: Store>(
         }
         Ok(Asked::EndStarted(asked)) => sprout::ended(&shared, client, &asked, writing).await,
         Ok(Asked::Run(asked)) => run::run(&shared, client, asked, lines, writing).await,
+        Ok(Asked::Carry(asked)) => carry::carry(&shared, client, asked, writing).await,
         Ok(Asked::Cells(named)) => {
             let reply = cells::here(&shared, client, &named);
             let _ = write(&mut writing, &reply).await;
@@ -537,6 +541,7 @@ impl<S: Store> Present<'_, S> {
                         Asked::Sprout(_)
                         | Asked::EndStarted(_)
                         | Asked::Run(_)
+                        | Asked::Carry(_)
                         | Asked::Lend(_)
                         | Asked::AgainOwn(_)
                         | Asked::UnnameOwn {},
@@ -777,6 +782,7 @@ mod watch;
 use crate::record::Message;
 use watch::Watch;
 
+pub(super) mod carry;
 mod cells;
 mod hyphae;
 mod leases;
