@@ -80,6 +80,14 @@
 //! walks its `wanting` list whole but reads only the first 32 wants of
 //! the kind (`sense::asked`), so what one cell can cost a gathering is
 //! bounded by that file, and what it can hold by the grammar.
+//!
+//! What a room asks of stands in the cover beside what cells sense,
+//! for as long as the tray keeps it (`sensed::rooms`): a room's cells
+//! sense a source only through the machine that reads it, so its
+//! receptor is to read for them too. Those units are open to every
+//! cell by the table's own word, so no gathering judges them and
+//! none lowers them, and one watch lets the cover go of each as it
+//! is kept no longer.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -485,9 +493,13 @@ pub(super) struct Sensing {
 struct Held {
     /// Each sensing cell, by its session.
     cells: BTreeMap<String, Cell>,
-    /// The cover of every sense taken, each unit with when it was first
-    /// in it, in milliseconds since the epoch.
+    /// The cover of every sense taken and of what rooms ask of, each
+    /// unit with when it was first in it, in milliseconds since the
+    /// epoch.
     cover: BTreeMap<Unit, i64>,
+    /// Whether a watch runs that lets the cover go of what a room
+    /// asked of as it is kept no longer ([`Sensing::rooms_moved`]).
+    watched: bool,
     /// What each session's senses have added to the log of late. No
     /// more lines are held here than in `all`, which counts each too.
     paced: BTreeMap<String, Said>,
@@ -681,10 +693,11 @@ impl Sensing {
         if sensing {
             self.tray.stand(&held.cells, now);
         }
-        let covered = !held.cover.is_empty();
-        held.cover.clear();
+        let covered = covering(&held.cells, &self.tray.roomed().0, &held.cover, now);
+        let changed = covered != held.cover;
+        held.cover = covered;
         drop(held);
-        self.tell(covered, counted);
+        self.tell(changed, counted);
         if !sensing {
             return Vec::new();
         }
@@ -725,6 +738,7 @@ impl Sensing {
             behind,
             stopped,
             gathered,
+            ..
         } = &mut *held;
         *stopped = None;
         let first = !std::mem::replace(gathered, true);
@@ -736,8 +750,7 @@ impl Sensing {
         let mut lines = Vec::new();
         // Every lowering first, since none is held: what it says takes
         // room ahead of anything newly taken.
-        let (mut unsaid, mut unsaid_of) = (0, 0);
-        let mut raising = Vec::new();
+        let (mut unsaid, mut unsaid_of, mut raising) = (0, 0, Vec::new());
         for session in sessions {
             let Moved { lowered, raised } = moved(was.get(&session), cells.get(&session));
             if !lowered.is_empty() {
@@ -814,7 +827,7 @@ impl Sensing {
             ));
         }
         paced.retain(|_, said| !said.idle());
-        let covered = covering(&cells, cover, now);
+        let covered = covering(&cells, &self.tray.roomed().0, cover, now);
         let changed = covered != *cover;
         *cover = covered;
         *was = cells;
@@ -822,6 +835,26 @@ impl Sensing {
         drop(held);
         self.tell(changed, changed || first);
         lines
+    }
+
+    /// Takes into the cover what rooms ask of as it stands at `now`
+    /// (milliseconds since the epoch), letting go of what is kept no
+    /// longer and telling the cover's watchers where it changed; and
+    /// when the first of what they ask of is next let go, for the one
+    /// watch that waits for it. That is said to the watch itself,
+    /// which `watches`, and stops it where nothing is kept; to any
+    /// other only where no watch runs, and it then is to start one.
+    fn rooms_moved(&self, now: i64, watches: bool) -> Option<tokio::time::Instant> {
+        let mut held = self.lock();
+        let (roomed, until) = self.tray.roomed();
+        let covered = covering(&held.cells, &roomed, &held.cover, now);
+        let changed = covered != held.cover;
+        held.cover = covered;
+        let until = until.filter(|_| watches || !held.watched);
+        held.watched = until.is_some() || (held.watched && !watches);
+        drop(held);
+        self.tell(changed, changed);
+        until
     }
 
     /// Tells the cover's watchers where it `changed`, and those of
@@ -943,16 +976,19 @@ fn cut(word: &str, most: usize) -> String {
     said
 }
 
-/// The cover of every sense `cells` hold taken, each unit with when it
-/// was first in it: as `cover` held it, or `now`.
+/// The cover of every sense `cells` hold taken and of `roomed`, what
+/// rooms ask of, each unit with when it was first in it: as `cover`
+/// held it, or `now`.
 fn covering(
     cells: &BTreeMap<String, Cell>,
+    roomed: &BTreeSet<Unit>,
     cover: &BTreeMap<Unit, i64>,
     now: i64,
 ) -> BTreeMap<Unit, i64> {
     let units: Vec<&Unit> = cells
         .values()
         .flat_map(|cell| cell.taken.iter().map(|wanted| wanted.sense.unit()))
+        .chain(roomed)
         .collect();
     sense::cover(units)
         .into_iter()
@@ -1044,6 +1080,43 @@ fn stands_here(presence: &store::Presence) -> bool {
 }
 
 impl<S: Store + Clone + Send + Sync + 'static> Shared<S> {
+    /// Takes into the cover what rooms ask of as it now stands, a
+    /// room having asked ([`Sensing::rooms_moved`]), and starts the
+    /// one watch that lets the cover go of each unit as it is kept no
+    /// longer, where none runs: no ask and no gathering comes to say
+    /// that five minutes have passed.
+    pub(super) fn cover_rooms(&self) {
+        if let Some(until) = self.rooms_covered(false) {
+            tokio::spawn(self.clone().let_rooms_go(until));
+        }
+    }
+
+    /// Takes into the cover what rooms ask of as it now stands, for
+    /// the watch where `watches` and for an ask otherwise, telling
+    /// the watches of the receptors where what is wanted of one
+    /// moved; when what they ask of is next let go.
+    fn rooms_covered(&self, watches: bool) -> Option<tokio::time::Instant> {
+        let counted = self.sensing.counted();
+        let now = jiff::Timestamp::now().as_millisecond();
+        let until = self.sensing.rooms_moved(now, watches);
+        if counted.has_changed().unwrap_or(false) {
+            self.said.wanted_moved();
+        }
+        until
+    }
+
+    /// Lets the cover go of what rooms asked of as each is kept no
+    /// longer, first at `until`, for as long as any is kept.
+    async fn let_rooms_go(self, mut until: tokio::time::Instant) {
+        loop {
+            tokio::time::sleep_until(until).await;
+            let Some(next) = self.rooms_covered(true) else {
+                return;
+            };
+            until = next;
+        }
+    }
+
     /// Gathers what the cells of this machine sense as their presences
     /// change, at most once a [`GATHERED_EVERY`], until the node ends;
     /// and again each [`GATHERED_EVERY`] while a cell's change waits to

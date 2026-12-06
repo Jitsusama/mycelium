@@ -38,9 +38,11 @@
 //! A line a receptor says of it meanwhile is held though no cell of
 //! this machine senses it, and a unit the room didn't ask of last is
 //! told as it stands whatever count it moved at, the room never
-//! having been told it. Nothing of a room rests, so a node that
-//! starts again tells a room all it holds of what the room asks of.
-//! The ask is answered at once.
+//! having been told it. Each unit so kept stands in the cover a
+//! receptor reads ([`Tray::roomed`]), so what only a room senses is
+//! read for it. Nothing of a room rests, so a node that starts
+//! again tells a room all it holds of what the room asks of, and
+//! reads for it again once it asks. The ask is answered at once.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -94,6 +96,18 @@ impl Rooms {
         let now = Instant::now();
         self.0
             .retain(|_, asked| now.duration_since(asked.at) < KEPT_FOR);
+    }
+
+    /// Each unit some room asks of.
+    fn units(&self) -> BTreeSet<Unit> {
+        let asked = self.0.values().flat_map(|asked| &asked.units);
+        asked.cloned().collect()
+    }
+
+    /// When the first of what rooms asked of is let go, where any is
+    /// kept.
+    fn kept_until(&self) -> Option<Instant> {
+        self.0.values().map(|asked| asked.at + KEPT_FOR).min()
     }
 
     /// Whether some room asks of `unit`, or of one above it.
@@ -221,6 +235,14 @@ fn answered(moved: BTreeMap<u64, (&Unit, &Kept)>, shut: Vec<String>, seq: u64) -
 }
 
 impl Tray {
+    /// Each unit some room asks of still, which a receptor is to read
+    /// for it, and when the first of what they asked of is let go.
+    pub(in crate::node) fn roomed(&self) -> (BTreeSet<Unit>, Option<Instant>) {
+        let mut held = self.lock();
+        held.rooms.let_go();
+        (held.rooms.units(), held.rooms.kept_until())
+    }
+
     /// What `room` asking of `units` of `source` is told: each held
     /// unit beneath one of them the table opens to every cell that
     /// moved after the count `after`, lowest first, and all of them
@@ -289,7 +311,9 @@ impl<S: Store + Clone + Send + Sync + 'static> Shared<S> {
     /// socket: only by this node's own process, as a link it keeps in
     /// that process asks, never by another client, which could name
     /// a room and read what the table opens. The first refusal of a
-    /// run is said in the log, naming the process that asked.
+    /// run is said in the log, naming the process that asked. What
+    /// is kept of the ask joins the cover a receptor reads
+    /// ([`Shared::cover_rooms`]).
     pub(in crate::node) fn room_senses(
         &self,
         (room, source): (&str, &str),
@@ -318,6 +342,12 @@ impl<S: Store + Clone + Send + Sync + 'static> Shared<S> {
                     .to_owned(),
             );
         }
-        self.sensing.tray.told_a_room((room, source), units, after)
+        let told = self
+            .sensing
+            .tray
+            .told_a_room((room, source), units, after)?;
+        // What it asks of is read for it from here on.
+        self.cover_rooms();
+        Ok(told)
     }
 }

@@ -1748,10 +1748,13 @@ The lines are:
     cell; and a unit beneath one the room didn't ask of last is told
     as it stands whatever count it moved at, the room never having
     been told it. Nothing of a room rests, so a node that starts
-    again tells a room all it holds of what the room asks of. No
-    receptor is asked yet to read a unit only a room senses; and as
-    yet the node answers at once, holding no ask, so an asking end
-    is to wait before it asks again. Nothing
+    again tells a room all it holds of what the room asks of. Each
+    unit so kept stands in the cover its source's receptor reads
+    (Senses), beside what this machine's cells sense and naming no
+    room, and leaves it as it is kept no longer: so a unit only a
+    room senses is read for it, from its first ask and five minutes
+    past its last. As yet the node answers at once, holding no ask,
+    so an asking end is to wait before it asks again. Nothing
     of a source is sent a room unasked, and nothing is kept for a
     machine out of reach: while the machine that reads a source
     sleeps, or its link is down, a room is told nothing of that
@@ -12062,8 +12065,9 @@ of a receptor's file, so a file that says one is malformed and left
 out. A receptor whose `wanted` is 0 is one no cell of its machine
 wants anything of, which `mycelium cells` says as `wanted by no cell`,
 so a receptor that reads for nobody shows as that in its own record.
-The count is of what cells want, whether or not anything reads that
-cover, and says nothing of what the receptor feeds.
+The count is of what cells want and of what rooms ask this node of,
+whether or not anything reads that cover, and says nothing of what
+the receptor feeds.
 
 `wanted` is absent where the node knows no count, which isn't that no
 cell wants the source: of a receptor whose source no sense is read
@@ -12286,7 +12290,10 @@ reader that knows one of its readings answers another unit may skip
 that one itself. A receptor is told the cover alone, never which cell
 wants what. The cover is taken only over senses already judged open to
 their cells, as below: a sense of a shut unit is refused before it, so
-it adds no unit to what is read.
+it adds no unit to what is read. What a room asks this node of stands
+in the cover too for as long as the node keeps it (`RoomSenses`,
+above), each unit one the table opens to every cell; the cover says
+no more of a room than of a cell.
 
 A sense grants no reading: whether a cell may be told of a unit is its
 person's word, never its own, kept as the stimuli table is in a file
@@ -12416,7 +12423,8 @@ that and nothing of a fence.
 The cover of what is taken is held under the kind `wanted`, a record a
 unit, `{"key": "wanted:<unit>", "kind": "wanted", "heard", "unit"}`,
 `heard` being when the unit first stood in the cover. A record names
-no cell, and goes once no taken sense is of its unit. The kind is
+no cell and no room, and goes once no taken sense is of its unit and
+no room asks of it. The kind is
 the node's own socket's alone: the worker socket doesn't list it, so no
 agent in a fence reads what the machine's cells want, and a room's lane
 reads only the units, where its node was started to say them (The
