@@ -5769,8 +5769,8 @@ pub(crate) mod tests {
         let osprey = [with_runs(machine("osprey", "linux", 8, &[]), 2, None, None)];
         let work = needing(vec![cores(7)]);
         let late = now() + ROOM_HEARD_WITHIN + jiff::SignedDuration::from_mins(1);
-        let decides: [Decides; 2] = [decide_run_as_of, decide_newest_as_of];
-        for decide in decides {
+        let both: [Decides; 2] = [decide_run_as_of, decide_newest_as_of];
+        for decide in both {
             let why = |at: jiff::Timestamp| {
                 let decided = decide(&work, &osprey, &Loads::new(), &[], &Kits::default(), at);
                 match decided.placement {
