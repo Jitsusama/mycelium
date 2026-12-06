@@ -263,13 +263,33 @@ impl Folder {
     }
 
     /// What the plain file `name` in this folder holds, and whether it
-    /// is this account's own; none where it isn't there. Until it is
-    /// judged, every file there reads as its own.
+    /// is this account's own ([`Self::own_file`]), both of the one file
+    /// opened, so no file put in its place between the two is read
+    /// under the other's standing; none where it isn't there.
     pub fn read_own(&self, name: &str) -> io::Result<Option<(Vec<u8>, bool)>> {
         let Some(file) = self.file(name)? else {
             return Ok(None);
         };
-        Ok(Some((whole(file, name)?, true)))
+        let own = rustix::fs::fstat(&file).is_ok_and(|found| self.own_file(&found));
+        Ok(Some((whole(file, name)?, own)))
+    }
+
+    /// Whether the file `found` describes, in this folder, is this
+    /// account's own: of its own uid, and, unless the folder is this
+    /// account's alone to write in ([`Self::own`]), a file none but
+    /// its account may write. Where others may write in the folder
+    /// that is all a file's word of who wrote it can rest on: one
+    /// another account wrote or put there isn't this account's, and
+    /// neither is one of this account's that another may write in
+    /// place, whatever either says. In a folder this account alone
+    /// may write, its file is its own whatever mode its own programs
+    /// write by. It says who could have written the bytes, never that
+    /// the file belongs under the name or in the folder it was found
+    /// by: where others may write in a folder they may move a file of
+    /// this account's into it, or give it another name there.
+    fn own_file(&self, found: &rustix::fs::Stat) -> bool {
+        let others_write = Mode::from_raw_mode(found.st_mode).intersects(Mode::WGRP | Mode::WOTH);
+        found.st_uid == rustix::process::geteuid().as_raw() && (self.own() || !others_write)
     }
 
     /// Whether `name` is a plain file in this folder.
@@ -313,7 +333,8 @@ impl Folder {
 
     /// Writes `bytes` as `name` in this folder, whole: staged under a name
     /// no other write shares, made new so nothing there is written
-    /// through, then renamed into place over whatever had the name.
+    /// through, then renamed into place over whatever had the name. It
+    /// is made for its account alone to write, and any to read.
     pub fn write_whole(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
         let staged = format!(
             ".{name}.{}.{}.mycelium.tmp",
@@ -324,7 +345,13 @@ impl Folder {
             &self.0,
             staged.as_str(),
             OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-            Mode::from_raw_mode(0o666),
+            // Never its group's or anyone's to write, from the first
+            // instant, whatever the umask or the folder's default
+            // entries would give: where another account may write in
+            // the folder, a file it could write in place would say
+            // whatever that account wrote, as this account's own, and
+            // could be given a second name elsewhere.
+            Mode::from_raw_mode(0o644),
         )
         .map_err(io::Error::from)
         .and_then(|file| fs::File::from(file).write_all(bytes))
@@ -693,7 +720,11 @@ mod tests {
             .expect("there")
             .permissions()
             .mode();
-        assert_eq!(mode & 0o022, 0, "none but its account may write it: {mode:o}");
+        assert_eq!(
+            mode & 0o022,
+            0,
+            "none but its account may write it: {mode:o}"
+        );
         assert_eq!(mode & 0o444, 0o440, "its group still reads it: {mode:o}");
         assert_eq!(
             shared.read_own("kept.json").expect("read"),
