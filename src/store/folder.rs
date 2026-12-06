@@ -262,6 +262,16 @@ impl Folder {
         })
     }
 
+    /// What the plain file `name` in this folder holds, and whether it
+    /// is this account's own; none where it isn't there. Until it is
+    /// judged, every file there reads as its own.
+    pub fn read_own(&self, name: &str) -> io::Result<Option<(Vec<u8>, bool)>> {
+        let Some(file) = self.file(name)? else {
+            return Ok(None);
+        };
+        Ok(Some((whole(file, name)?, true)))
+    }
+
     /// Whether `name` is a plain file in this folder.
     pub fn holds(&self, name: &str) -> bool {
         self.kind(name) == Kind::File
@@ -590,5 +600,105 @@ mod tests {
 
         assert!(folder.read("planted.json").is_err());
         assert_eq!(folder.read("absent.json").expect("nothing there"), None);
+    }
+
+    /// A folder at `path` of the mode `mode`, in a folder of this
+    /// account's alone, so it opens whoever may write in it.
+    fn moded(path: &Path, mode: u32) -> Folder {
+        fs::create_dir_all(path).expect("a folder");
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("its mode");
+        Folder::open(path, &[]).expect("the folder opens")
+    }
+
+    // On a room every seat is one account in the group that may write
+    // in the node's folders. A file there says who wrote it only where
+    // none but this account could have: one of its own that its group
+    // may write says whatever the group wrote in place.
+    #[test]
+    fn a_file_others_may_write_where_others_may_write_isnt_its_accounts_own() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let shared = moded(&dir.path().join("shared"), 0o770);
+        let own = |folder: &Folder, root: &str, name: &str, mode: u32| {
+            let path = dir.path().join(root).join(name);
+            fs::write(&path, b"ahoy").expect("written");
+            fs::set_permissions(&path, fs::Permissions::from_mode(mode)).expect("its mode");
+            let (bytes, own) = (folder.read_own(name).expect("read")).expect("there");
+            assert_eq!(bytes, b"ahoy", "{name} is read whole");
+            own
+        };
+        assert!(
+            !own(&shared, "shared", "group.json", 0o660),
+            "one its group may write, where its group may put files, isn't its own"
+        );
+        assert!(
+            !own(&shared, "shared", "anyone.json", 0o646),
+            "nor is one anyone may write"
+        );
+        assert!(
+            own(&shared, "shared", "alone.json", 0o640),
+            "one this account alone may write is"
+        );
+        assert_eq!(
+            shared.read_own("absent.json").expect("nothing there"),
+            None,
+            "one that isn't there is none"
+        );
+        // Where this account alone may write in the folder, whatever
+        // mode its own programs write their files by is no other's way
+        // in: a machine whose sessions run as its node does stays whole
+        // under any umask.
+        let alone = moded(&dir.path().join("alone"), 0o755);
+        assert!(
+            own(&alone, "alone", "group.json", 0o666),
+            "a file in a folder this account alone may write is its own"
+        );
+    }
+
+    /// Gives the folder at `path` the default entries a room's folders
+    /// carry, its group's to read and write, which a file made there
+    /// takes in place of the umask. False where its filesystem keeps
+    /// none.
+    #[cfg(target_os = "linux")]
+    fn shared_by_default(path: &Path) -> bool {
+        // The entries as the kernel keeps them: a version, then each
+        // entry's tag, what it may do and whose it is, here nobody's by
+        // name. The owner, the owning group, the mask and the rest.
+        let mut entries = 2u32.to_le_bytes().to_vec();
+        for (tag, may) in [(0x01u16, 7u16), (0x04, 7), (0x10, 7), (0x20, 0)] {
+            entries.extend(tag.to_le_bytes());
+            entries.extend(may.to_le_bytes());
+            entries.extend(u32::MAX.to_le_bytes());
+        }
+        let name = "system.posix_acl_default";
+        rustix::fs::setxattr(path, name, &entries, rustix::fs::XattrFlags::empty()).is_ok()
+    }
+
+    // HBZALA (9a1baed4): a room's folders carry default entries giving
+    // their group every right, and a file made asking for more than its
+    // account's own right to write takes the group's from them, whatever
+    // the umask: so the node's own files were a seat's to write in
+    // place, and to link elsewhere.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_file_written_whole_is_its_accounts_alone_to_write_whatever_its_folder_gives() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let shared = moded(&dir.path().join("shared"), 0o770);
+        if !shared_by_default(&dir.path().join("shared")) {
+            eprintln!("this filesystem keeps no default entries, so nothing is asked of it");
+            return;
+        }
+        shared.write_whole("kept.json", b"ahoy").expect("written");
+
+        let mode = fs::metadata(dir.path().join("shared/kept.json"))
+            .expect("there")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o022, 0, "none but its account may write it: {mode:o}");
+        assert_eq!(mode & 0o444, 0o440, "its group still reads it: {mode:o}");
+        assert_eq!(
+            shared.read_own("kept.json").expect("read"),
+            Some((b"ahoy".to_vec(), true)),
+            "so where others may write, what this account wrote whole reads as its own"
+        );
     }
 }
