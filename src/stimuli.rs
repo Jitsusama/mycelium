@@ -230,10 +230,12 @@ fn reason_of(said: &Said) -> Option<Reason> {
 }
 
 /// The desk `said` writes, the list's `place`th, or why it is none, in
-/// words that say its place and its quest, once that is a quest's id
-/// by its shape, and nothing else it wrote: never a login written as
-/// an author, though one written as the quest is said where it has a
-/// quest id's shape, as most have. A field said twice is refused, so
+/// words that say its place and nothing else it wrote but its quest,
+/// which they say of a desk refused past these three: one that is no
+/// set of fields, says a field twice, or names its quest by what has
+/// no quest id's shape. So never a login written as an author, though
+/// one written as the quest is said, since a login has a quest id's
+/// shape. A field said twice is refused, so
 /// no desk is taken as other than a person reads it at the first. A
 /// desk is for reviews asked, the one reason a desk is fed for, and
 /// names at least one author, so none takes every author's changes by
@@ -777,8 +779,8 @@ mod tests {
                     .to_owned(),
                 "desk 1 names its quest by what is no quest's id".to_owned(),
             ),
-            // A login that is no quest's id by its shape, written where
-            // the quest goes.
+            // Words of no quest id's shape, written where the quest
+            // goes, which the line doesn't say back.
             (
                 r#"{"say": ["github"], "desks": [{"quest": "osprey dev",
                     "reason": "review-asked", "by": ["wren"]}]}"#
@@ -920,7 +922,8 @@ mod tests {
                 twice,
             ),
             // Which desk is refused is said by its place, counted from
-            // one: a quest may have several, and two refusals name none.
+            // one: a quest may have several, and three refusals name
+            // none.
             (
                 table(&format!("{good}, {good}, {}", desk(asked))),
                 "desk 3, of QEST-20261118-KESTRL, names no author, and a desk for reviews \

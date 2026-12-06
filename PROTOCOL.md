@@ -13554,10 +13554,12 @@ author, what is no login or no repository, a `by` or an `in` that is
 no list of names, a field no desk has, or any field twice, leaves
 every source silent as any table refused does, and so does a `desks`
 that is no list. The node's line is in its own words: it says which
-desk by its place in the list, counted from one, and the desk's quest
-once that has a quest id's shape, and nothing else the desk wrote. So
-it never says a login written as an author; one written where the
-quest goes is said, where it has a quest id's shape, as most have. A
+desk by its place in the list, counted from one, and nothing else the
+desk wrote but its quest, which it says of a desk refused for anything
+but these three: being no set of fields, saying a field twice, or
+naming its quest by what has no quest id's shape. So it never says a
+login written as an author; one written where the quest goes is said,
+since a login has a quest id's shape. A
 node from before desks takes no table that names them, so it leaves
 every source silent and says at its start that the table holds a
 field it doesn't know: a machine's node takes this before its table
