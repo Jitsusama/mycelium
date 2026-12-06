@@ -3,6 +3,10 @@
 The store's tests past those in `../tests.rs`, one file to an area, each a
 module of its `tests` that shares its helpers:
 
+- `beat.rs`: the beat a reader of the store's changes wakes for
+  presence on. A change of presence is handed on at once where none was
+  just before, and once more as the beat ends however many came within
+  it, while a message or a rescan goes as it is told.
 - `laid.rs`: messages in a folder other accounts may write in. What
   the node's account wrote is read from its own copy, and a file with
   no copy speaks only by a message's mark and, another account's, only

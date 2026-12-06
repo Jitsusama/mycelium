@@ -2,6 +2,7 @@
 
 use super::*;
 
+mod beat;
 mod laid;
 mod reached;
 mod stopped;
@@ -13,7 +14,7 @@ const PATIENCE: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Changes waiting behind the next are taken with it, each once and
 /// in the order first seen, and the next waits for what comes after.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn waiting_changes_are_told_once_each() {
     let (telling, told) = mpsc::unbounded_channel();
     let mut changes = Changes {
