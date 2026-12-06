@@ -20,6 +20,10 @@ use std::time::SystemTime;
 
 use rustix::fs::{AtFlags, FileType, Mode, OFlags};
 
+mod closed;
+
+use closed::{locked, unlink_others};
+
 /// The most a file of the mesh's is read to: a message or a presence is a
 /// few kilobytes, so one past this was put there to be read, not written by
 /// the mesh.
@@ -42,9 +46,19 @@ pub enum Kind {
     Other,
 }
 
-/// A folder of the mesh's, opened.
+/// A folder of the mesh's, opened, and the folder of this account's own
+/// that closes it, where one does ([`Folder::closed_by`]).
 #[derive(Debug)]
-pub struct Folder(OwnedFd);
+pub struct Folder(OwnedFd, Option<OwnedFd>);
+
+/// A name no other staged write shares, for one of `name`.
+fn staged_as(name: &str) -> String {
+    format!(
+        ".{name}.{}.{}.mycelium.tmp",
+        std::process::id(),
+        STAGED.fetch_add(1, Ordering::Relaxed)
+    )
+}
 
 /// What moves whenever a plain file is written or its standing changes:
 /// written whole by rename, a file is a new inode; written in place, its
@@ -193,11 +207,12 @@ impl Folder {
     /// below it opened from the one above, never through a link.
     pub fn open(root: &Path, inside: &[&str]) -> io::Result<Self> {
         reached_safely(root)?;
-        let mut folder = Self(rustix::fs::open(
+        let opened = rustix::fs::open(
             root,
             OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
             Mode::empty(),
-        )?);
+        )?;
+        let mut folder = Self(opened, None);
         for name in inside {
             folder = folder.folder(name)?;
         }
@@ -206,12 +221,13 @@ impl Folder {
 
     /// The folder `name` in this one, opened never through a link.
     pub fn folder(&self, name: &str) -> io::Result<Self> {
-        Ok(Self(rustix::fs::openat(
+        let opened = rustix::fs::openat(
             &self.0,
             name,
             OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
             Mode::empty(),
-        )?))
+        )?;
+        Ok(Self(opened, None))
     }
 
     /// Each name in this folder and what it is, without following any.
@@ -281,6 +297,9 @@ impl Folder {
     /// a link nor waiting on a pipe's writer; none where it isn't there.
     /// Anything else of that name is refused.
     pub fn file(&self, name: &str) -> io::Result<Option<fs::File>> {
+        if let Some(own) = &self.1 {
+            return self.linked(own, name, OFlags::RDONLY);
+        }
         let file = match rustix::fs::openat(
             &self.0,
             name,
@@ -305,11 +324,10 @@ impl Folder {
     /// no other write shares, made new so nothing there is written
     /// through, then renamed into place over whatever had the name.
     pub fn write_whole(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
-        let staged = format!(
-            ".{name}.{}.{}.mycelium.tmp",
-            std::process::id(),
-            STAGED.fetch_add(1, Ordering::Relaxed)
-        );
+        if let Some(own) = &self.1 {
+            return self.write_linked(own, name, bytes);
+        }
+        let staged = staged_as(name);
         let written = rustix::fs::openat(
             &self.0,
             staged.as_str(),
@@ -333,6 +351,13 @@ impl Folder {
     /// Sets when the plain file `name` in this folder was last written to
     /// `at`, as the mesh reads when a session was last vouched for.
     pub fn touch(&self, name: &str, at: SystemTime) -> io::Result<()> {
+        if let Some(own) = &self.1 {
+            let flags = OFlags::WRONLY | OFlags::APPEND;
+            let Some(file) = self.linked(own, name, flags)? else {
+                return Err(io::Error::from(io::ErrorKind::NotFound));
+            };
+            return file.set_modified(at);
+        }
         let file = fs::File::from(rustix::fs::openat(
             &self.0,
             name,
@@ -346,10 +371,21 @@ impl Folder {
     /// Takes `name` out of this folder, whatever it is but a folder; one
     /// already gone is no error.
     pub fn remove(&self, name: &str) -> io::Result<()> {
+        let held = match &self.1 {
+            Some(own) => Some((locked(own)?, own)),
+            None => None,
+        };
         match rustix::fs::unlinkat(&self.0, name, AtFlags::empty()) {
-            Ok(()) | Err(rustix::io::Errno::NOENT) => Ok(()),
-            Err(error) => Err(error.into()),
+            Ok(()) | Err(rustix::io::Errno::NOENT) => {}
+            Err(error) => return Err(error.into()),
         }
+        // Every link kept for the name goes with it, where a folder of
+        // this account's closes this one, so none outlasts the file it
+        // vouched for, nor one another account took out of the way.
+        if let Some((_held, own)) = held {
+            unlink_others(own, name, None);
+        }
+        Ok(())
     }
 
     /// Makes the folder `name` in this one, as this folder's own rules

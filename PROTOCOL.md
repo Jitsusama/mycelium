@@ -93,6 +93,54 @@ a message, a presence, a holding or a folder is read as nothing there,
 and a write takes the link's place by rename rather than writing what it
 names.
 
+Inside such a folder a file's name, owner and words say nothing of who
+put it there: the other account can lay a file in `presence/`, or give
+one of the node's own another session's name. So where another account
+may write in `presence/`, whoever writes a presence as the node's
+account, the node or the end of a link that came in, makes its file in
+a folder of that account's alone, `presence-own/` beside the claims,
+under a name that says the file's inode, with its mode given as it is
+made, and links it into `presence/` from there before it takes its
+name. A presence is then read, vouched for and written over only where
+the file its name holds is the very file that link names, by device
+and inode: the shared name is only looked at, and what is read is read
+through the link. Any other file of the name is read as none from the
+first and named once in the log, as one the account may not open is.
+Every link kept for a name goes as the name is written again or let
+go, whether or not a file of the name reads then, and a store sweeps
+as it first closes the folder those whose file no longer stands under
+its name, so a file the other account took out of the way is no
+presence once the node has said another or let it go. A file laid
+over a presence the node itself holds for a worker's session, as that
+session's harness lays one a moment before each word it says to the
+node, takes nothing from it: what the node holds stands until it
+writes over the file, or lets the session go. The other account can
+still take a presence away, or give it a name the node reads nothing
+by: that ends what is read of a session and says nothing in its
+place.
+
+Whether `presence/` is one another account may write in is judged
+each time it is opened, since an account that may write in the mesh's
+root can put another folder in its place at any time. Only where no
+link can reach it from that folder, across two file systems or on one
+that keeps no second name, is it read as it was before, each store
+saying once in the log that it isn't closed. Nothing the other
+account can bring about answers so: the trial link goes under a name
+it can't tell beforehand, and any other failure leaves `presence/`
+read as nothing, and written by nobody, until it passes.
+
+So a folder closed this way carries no session that writes its own
+file and nothing else: a machine of one account keeps `presence/`
+writable by that account alone. A presence written before this rule
+has no link and reads as none until it is written again, as a link's
+next dial and a worker's next word do; one nothing writes again, as
+of a machine out of reach since, stays in the folder, read as none by
+the node and as there by whatever reads the folder itself, until a
+hand takes it out. A file with a link has two names, which a build
+from before this rule refuses, so a node set back to one reads none
+of them until each is written again. `messages/` and `leases/` are
+not closed so.
+
 The mesh moves a message out of the top of `messages/` once it is six
 hours old, into `messages/<YYYY-MM-DD>/`, the UTC day its id says it
 was sent on, and lets it go a week after it was sent, with its day's
