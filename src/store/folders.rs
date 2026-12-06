@@ -6601,7 +6601,7 @@ mod tests {
         let again = Folders::open(&dir.path().join("mesh"), &dir.path().join("claims"))
             .expect("the folders open again");
         assert_eq!(names_in(&own), 0, "no link outlasts its file past a start");
-        assert!(read_of_store(&again).is_empty());
+        assert_eq!(read_of_store(&again), [""; 0], "and none is read");
     }
 
     // The switch to it: a presence a build from before wrote has no
