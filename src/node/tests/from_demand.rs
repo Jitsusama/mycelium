@@ -686,7 +686,7 @@ fn a_via_machine_is_marked_only_by_its_via_marks() {
         demand::Given {
             via_marks: given,
             makes_within: None,
-            taints: None,
+            ..demand::Given::default()
         },
         "work",
     );
@@ -765,7 +765,7 @@ async fn a_via_machine_given_a_cost_is_counted_by_the_budget_once_it_links() {
         demand::Given {
             via_marks: demand::via_marks(&programs, said).expect("each marks a --via"),
             makes_within: Some(dir.path().join("budget.json")),
-            taints: None,
+            ..demand::Given::default()
         },
         "work",
     );
@@ -821,7 +821,7 @@ fn a_node_started_again_keeps_world_machines_off_ground_work() {
         via_marks: demand::via_marks(std::slice::from_ref(&harbour), vec![via])
             .expect("it marks a --via"),
         makes_within: None,
-        taints: None,
+        ..demand::Given::default()
     };
     let membership = Realm {
         name: "work".to_owned(),
@@ -928,6 +928,140 @@ fn the_taints_file_keeps_work_off_a_machine_till_its_line_goes() {
         placed(&on_it),
         "read again unchanged, it takes work again with no restart"
     );
+}
+
+/// A node of the realm `work` on skiff given the cordon file `cordon`,
+/// its book kept in `dir`, that heard harbour and tern each say it
+/// reaches basin.
+fn given_a_cordon(dir: &Path, cordon: &Path) -> Shared<Memory> {
+    let mut given = bare("/nowhere/steer".into(), None);
+    given.book = Book::at(dir.join("made.jsonl")).of_realm("work");
+    given.demand = demand::Given {
+        cordon: Some(cordon.to_owned()),
+        ..demand::Given::default()
+    };
+    let membership = Realm {
+        name: "work".to_owned(),
+        machine: "skiff".to_owned(),
+    };
+    let (to_dial, _) = mpsc::unbounded_channel();
+    let (shared, _) = Shared::of(
+        Memory::default(),
+        (membership.hello(), "/nowhere/node".into()),
+        given,
+        to_dial,
+    );
+    for name in ["harbour", "tern"] {
+        shared
+            .store
+            .put_machine(&claiming(name, &["basin"]))
+            .expect("what it says is kept");
+    }
+    shared
+}
+
+/// Writes `file` as a packer does: whole, as written now, naming
+/// `machines`, with no write bit but its owner's.
+fn cordon_naming(file: &Path, machines: &[&str]) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let at = jiff::Timestamp::now().to_string();
+    let said = serde_json::json!({"v": 1, "at": at, "cordoned": machines});
+    fs::write(file, said.to_string()).expect("written");
+    fs::set_permissions(file, fs::Permissions::from_mode(0o644)).expect("set");
+}
+
+// KP0L6A's ruling on the packer's acting loop (2026-12-06): the machine
+// a held verdict names is cordoned, so nothing new lands there while
+// another machine fits, and no session is moved.
+#[test]
+fn a_cordoned_machine_takes_no_new_work_while_another_fits() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let cordon = dir.path().join("cordon.json");
+    let shared = given_a_cordon(dir.path(), &cordon);
+    let person = Admits::Asker(made::PERSON.to_owned());
+    let basin = work(vec![Need::Reach("basin".to_owned())]);
+    let lands = |work: &Work| match shared.place(work, Counts::Never, None, Screen::Ground, &person)
+    {
+        Placement::Placed { machine, .. } => Some(machine),
+        _ => None,
+    };
+
+    for (cordoned, other) in [("harbour", "tern"), ("tern", "harbour")] {
+        cordon_naming(&cordon, &[cordoned]);
+        assert_eq!(
+            lands(&basin).as_deref(),
+            Some(other),
+            "with {cordoned} cordoned, work both fit goes to {other}"
+        );
+        let mut on_it = basin.clone();
+        on_it.needs.push(Need::Machine(cordoned.to_owned()));
+        assert_eq!(
+            lands(&on_it).as_deref(),
+            Some(cordoned),
+            "and work naming {cordoned} still goes to it"
+        );
+    }
+}
+
+// KP0L6A's second bound: a cordon never causes a make. A machine is made
+// only for work no machine takes ([`Shared::placed`]), and a start goes
+// to the cloud instead only where it is placed past a machine's room, so
+// work only the cordoned machine fits must be placed there, neither
+// pending nor refused nor past its room.
+#[test]
+fn work_only_a_cordoned_machine_fits_goes_to_it_with_no_make_and_no_refusal() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let cordon = dir.path().join("cordon.json");
+    let shared = given_a_cordon(dir.path(), &cordon);
+    cordon_naming(&cordon, &["harbour"]);
+    let weighed = shared.others();
+    let effects: Vec<_> = weighed
+        .iter()
+        .filter(|one| one.name == "harbour")
+        .filter_map(|one| one.declared.as_ref())
+        .flat_map(|declared| declared.taints.iter())
+        .filter(|taint| taint.key == demand::CORDONED)
+        .map(|taint| taint.effect)
+        .collect();
+    assert_eq!(
+        effects,
+        [Effect::PreferNot],
+        "harbour is weighed as cordoned, which only prefers not"
+    );
+
+    // Tern refuses the work outright, so only harbour fits it.
+    let mut tern = claiming("tern", &["basin"]);
+    tern.declared.as_mut().expect("declared").taints = vec![Taint {
+        key: "fleets".to_owned(),
+        effect: Effect::Never,
+        why: "no fleets here".to_owned(),
+    }];
+    shared.store.put_machine(&tern).expect("its word is kept");
+    let person = Admits::Asker(made::PERSON.to_owned());
+    for needs in [
+        vec![Need::Reach("basin".to_owned())],
+        vec![Need::Machine("harbour".to_owned())],
+    ] {
+        let (decision, _) = shared.decided(
+            &work(needs.clone()),
+            Counts::Never,
+            None,
+            Screen::Ground,
+            &person,
+        );
+        assert!(
+            matches!(
+                &decision.placement,
+                Placement::Placed { machine, .. } if machine == "harbour"
+            ),
+            "work needing {needs:?} is placed on harbour, so none is made: {:?}",
+            decision.placement
+        );
+        assert!(
+            !placement::placed_past_room(&decision),
+            "and not as past its room, so it is asked of no cloud machine instead"
+        );
+    }
 }
 
 // A taints file refused as the node started keeps work off every machine,
