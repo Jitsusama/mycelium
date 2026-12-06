@@ -105,3 +105,38 @@ async fn a_wait_dropped_within_the_beat_loses_no_change_held() {
         "by the beat it came in, not the wait's"
     );
 }
+
+/// Nothing waits where nothing was handed on just before, so a lone
+/// write, as a session's first is, is acted on as it is told; nor does
+/// one told a beat after the last.
+#[tokio::test(start_paused = true)]
+async fn a_lone_change_of_presence_is_handed_on_at_once() {
+    let store = memory::Memory::default();
+    let mut changes = store.changes().expect("a memory store tells its changes");
+    let began = Instant::now();
+    present(&store, "s0");
+    let first = timeout(BEAT * 4, changes.gathered()).await;
+    assert_eq!(first, Ok(Some(vec![Change::Presence])));
+    assert_eq!(
+        began.elapsed(),
+        Duration::ZERO,
+        "the first waits on nothing"
+    );
+    tokio::time::advance(BEAT).await;
+    let later = Instant::now();
+    present(&store, "s1");
+    let next = timeout(BEAT * 4, changes.gathered()).await;
+    assert_eq!(next, Ok(Some(vec![Change::Presence])));
+    assert_eq!(later.elapsed(), Duration::ZERO, "nor one a beat after");
+}
+
+/// A reader ends as its store stops telling, and must not end owed a
+/// change it was never handed.
+#[tokio::test(start_paused = true)]
+async fn a_change_of_presence_held_as_the_store_stops_telling_is_the_last_told() {
+    let (store, mut changes) = handed_one().await;
+    present(&store, "s1");
+    drop(store);
+    assert_eq!(changes.gathered().await, Some(vec![Change::Presence]));
+    assert_eq!(changes.gathered().await, None);
+}
