@@ -4213,6 +4213,45 @@ mod tests {
         );
     }
 
+    // An end a machine serves runs apart from its node, over the same
+    // folders, and holds nothing of what the node holds in memory. On
+    // 6 December 2026 each such end on a room read a fenced session's
+    // file in the few milliseconds between its harness's write and the
+    // node's, and told home and every sibling dialled in that the
+    // session had ended, and of it again at the node's write: 129
+    // times in 34 minutes by home's journal.
+    #[test]
+    fn an_end_apart_reads_through_a_file_written_over_a_session_it_read_as_living() {
+        let (dir, node) = store();
+        let (mesh, claims) = (dir.path().join("mesh"), dir.path().join("claims"));
+        let apart = Folders::open(&mesh, &claims).expect("the end's own store opens");
+        let presence = mesh.join("presence");
+        let said = json!({"session": "s-w", "title": "a worker's"});
+        node.put_own_presence("s-w", &said).expect("kept");
+        let found = || apart.presences().into_iter().find(|p| p.session == "s-w");
+        let held = found().expect("the end reads it");
+        assert!(held.lives, "the node wrote it, and the node runs");
+
+        let over = json!({"session": "s-w", "title": "its harness's", "owner": {
+            // Past any machine's highest process id, so never running.
+            "pid": 0x3fff_fff0, "bootId": boot_id(), "startTicks": 7,
+        }});
+        write_over(&presence, "s-w", &over);
+        let read = found().expect("it still stands");
+        assert!(
+            read.lives,
+            "a session its node holds reads as ended at an end apart"
+        );
+        assert_eq!(read.body, held.body, "it is read as the node wrote it");
+
+        // The node's next write is read as it stands.
+        let later = json!({"session": "s-w", "title": "a worker's, later"});
+        node.put_own_presence("s-w", &later).expect("kept again");
+        let next = found().expect("it stands");
+        assert!(next.lives, "the node's own write reads as ended");
+        assert_eq!(next.body["title"], json!("a worker's, later"));
+    }
+
     // The node's own stands in only for a file that stands for no
     // session. One whose owner runs here, one parked and another
     // machine's are each read as they are, and the node's is read again
