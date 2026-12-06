@@ -4,7 +4,8 @@
 //! it would run the build it began with for as long as the link lasts,
 //! and a newer build's facts or frames would never reach the other end.
 //! So a far end watches what its search path names, and once that is
-//! another build, it ends, for its dialler to start the new one.
+//! another build than it named as the end began, it ends, for its
+//! dialler to start the new one.
 
 use std::env;
 use std::ffi::OsStr;
@@ -25,11 +26,11 @@ pub fn installed(path: Option<&OsStr>) -> Option<PathBuf> {
         .and_then(|found| fs::canonicalize(found).ok())
 }
 
-/// The build installed now, if it isn't `running`, the one this process
-/// began as.
+/// The build installed now, if it isn't `held`, the one this process
+/// holds its search path against ([`began`]).
 #[must_use]
-pub fn newer(running: &Path, installed: Option<PathBuf>) -> Option<PathBuf> {
-    installed.filter(|found| found != running)
+pub fn newer(held: &Path, installed: Option<PathBuf>) -> Option<PathBuf> {
+    installed.filter(|found| found != held)
 }
 
 /// The build this process began as, with every link resolved, read once
@@ -39,25 +40,40 @@ pub fn running() -> Option<PathBuf> {
     env::current_exe().and_then(fs::canonicalize).ok()
 }
 
-/// What a far end holds its search path against, of the build it
-/// `running` began as and the one its search path `named` then.
+/// What a far end holds its search path against: the build that path
+/// `named` as this end began, and only where it named none, the build
+/// it `running` began as. The two differ on a machine whose search
+/// path names one build that starts another, as a room's does once it
+/// takes a build: held against the one it runs, such an end would read
+/// the path's as newer at its first look and end, and so would each
+/// end dialled after it, a minute in. A path moved between this
+/// process's start and its first read of it is held as it reads then,
+/// so that one move is missed; the node such an end serves is started
+/// again by what moved it, and the link ends with that.
 #[must_use]
 pub fn began(running: Option<PathBuf>, named: Option<PathBuf>) -> Option<PathBuf> {
-    drop(named);
-    running
+    named.or(running)
 }
 
-/// Waits until the search path names another build than `running`, and
-/// says which. Never, where this process can't say what it runs.
-pub async fn replaced(running: Option<PathBuf>) -> PathBuf {
-    let Some(running) = running else {
+/// The build this process holds its search path against
+/// ([`began`]), read once at its start.
+#[must_use]
+pub fn held() -> Option<PathBuf> {
+    began(running(), installed(env::var_os("PATH").as_deref()))
+}
+
+/// Waits until the search path names another build than `held`, and
+/// says which. Never, where this process could say neither what its
+/// path named nor what it runs.
+pub async fn replaced(held: Option<PathBuf>) -> PathBuf {
+    let Some(held) = held else {
         return std::future::pending().await;
     };
     let mut looking =
         tokio::time::interval_at(tokio::time::Instant::now() + LOOK_EVERY, LOOK_EVERY);
     loop {
         looking.tick().await;
-        if let Some(newer) = newer(&running, installed(env::var_os("PATH").as_deref())) {
+        if let Some(newer) = newer(&held, installed(env::var_os("PATH").as_deref())) {
             return newer;
         }
     }

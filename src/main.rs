@@ -4968,7 +4968,7 @@ fn serve_link(
     shares: Option<Places>,
     starting: link::starts::Starting,
 ) -> io::Result<()> {
-    let running = install::running();
+    let held = install::held();
     let runtime = runtime()?;
     let ended = runtime.block_on(async {
         let connection = Connection {
@@ -4993,7 +4993,7 @@ fn serve_link(
                     .map(|_| ())
                     .map_err(|error| io::Error::new(error.kind(), link::failure_said(&error)))
             }
-            newer = install::replaced(running) => {
+            newer = install::replaced(held) => {
                 tell!("{} is installed now, so this link ends for it", newer.display());
                 Ok(())
             }
