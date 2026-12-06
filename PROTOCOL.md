@@ -13548,12 +13548,16 @@ out; and it may keep to the repositories in `in`, each `owner/name`,
 which it names at least one of where it says `in` at all, a null
 included. Logins and repositories are held blind to ASCII case, as
 GitHub holds them, and one quest may have several desks. A desk
-naming its quest by what is no quest's id, another reason or none, no
+that is no set of fields, or one naming its quest by what is no
+quest's id, a reason said any way but as the word `review-asked`, no
 author, what is no login or no repository, a `by` or an `in` that is
-no list of names, or a field no desk has, leaves every source silent
-as any table refused does, and so does a `desks` that is no list. The
-node's line is in its own words: it says the desk's quest once that
-is a quest's id, and nothing else the desk wrote, so never a login. A
+no list of names, a field no desk has, or any field twice, leaves
+every source silent as any table refused does, and so does a `desks`
+that is no list. The node's line is in its own words: it says which
+desk by its place in the list, counted from one, and the desk's quest
+once that has a quest id's shape, and nothing else the desk wrote. So
+it never says a login written as an author; one written where the
+quest goes is said, where it has a quest id's shape, as most have. A
 node from before desks takes no table that names them, so it leaves
 every source silent and says at its start that the table holds a
 field it doesn't know: a machine's node takes this before its table

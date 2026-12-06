@@ -24,12 +24,13 @@
 //! read as a receptor's.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::fs;
 use std::path::Path;
 
 use jiff::Timestamp;
 use serde::Deserialize;
-use serde_json::Value;
+use serde::de::{self, IntoDeserializer, MapAccess, SeqAccess, Visitor};
 
 use crate::feed::{self, Reason};
 use crate::group::Group;
@@ -102,62 +103,177 @@ struct Written {
     /// wrong one is refused in this file's words and never in a
     /// reader's, which say back what was written.
     #[serde(default, deserialize_with = "written")]
-    desks: Option<Value>,
+    desks: Option<Said>,
 }
 
 /// What a field holds where the file says it at all, a null included,
 /// so one said as nothing isn't read as one left out.
-fn written<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<Value>, D::Error> {
-    Value::deserialize(from).map(Some)
+fn written<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<Said>, D::Error> {
+    Said::deserialize(from).map(Some)
+}
+
+/// What the file says at one place, read by its shape alone and kept
+/// as written: a set of fields keeps every field it says, one said
+/// twice included, which a reader that keeps the last would hide.
+enum Said {
+    /// A set of fields, each by its name, in the file's order.
+    Fields(Vec<(String, Self)>),
+    /// A list.
+    List(Vec<Self>),
+    /// Words.
+    Text(String),
+    /// A number, a yes or no, or nothing.
+    Other,
+}
+
+impl Said {
+    /// Its words, where it is words.
+    fn text(&self) -> Option<&str> {
+        match self {
+            Self::Text(text) => Some(text),
+            _ => None,
+        }
+    }
+
+    /// The names it lists, where it is a list of nothing but words.
+    fn names(&self) -> Option<Vec<&str>> {
+        match self {
+            Self::List(each) => each.iter().map(Self::text).collect(),
+            _ => None,
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Said {
+    fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        from.deserialize_any(Shapes)
+    }
+}
+
+/// Reads a [`Said`] of whatever a file of JSON holds.
+struct Shapes;
+
+impl<'de> Visitor<'de> for Shapes {
+    type Value = Said;
+
+    fn expecting(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        to.write_str("anything a file of JSON may say")
+    }
+
+    fn visit_bool<E: de::Error>(self, _: bool) -> Result<Said, E> {
+        Ok(Said::Other)
+    }
+
+    fn visit_i64<E: de::Error>(self, _: i64) -> Result<Said, E> {
+        Ok(Said::Other)
+    }
+
+    fn visit_u64<E: de::Error>(self, _: u64) -> Result<Said, E> {
+        Ok(Said::Other)
+    }
+
+    fn visit_f64<E: de::Error>(self, _: f64) -> Result<Said, E> {
+        Ok(Said::Other)
+    }
+
+    fn visit_unit<E: de::Error>(self) -> Result<Said, E> {
+        Ok(Said::Other)
+    }
+
+    fn visit_str<E: de::Error>(self, text: &str) -> Result<Said, E> {
+        Ok(Said::Text(text.to_owned()))
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut list: A) -> Result<Said, A::Error> {
+        let mut each = Vec::new();
+        while let Some(one) = list.next_element()? {
+            each.push(one);
+        }
+        Ok(Said::List(each))
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut fields: A) -> Result<Said, A::Error> {
+        let mut each = Vec::new();
+        while let Some(field) = fields.next_entry()? {
+            each.push(field);
+        }
+        Ok(Said::Fields(each))
+    }
 }
 
 /// The fields a desk may hold.
 const DESK_FIELDS: [&str; 4] = ["quest", "reason", "by", "in"];
 
 /// The desks `said` lists, or why the table isn't taken: none where the
-/// file says nothing of desks.
-fn desks_of(said: Option<&Value>) -> Result<Vec<Desk>, String> {
+/// file says nothing of desks. A desk refused is said by its place in
+/// the list, counted from one, which is the node's own word for it:
+/// one quest may have several.
+fn desks_of(said: Option<&Said>) -> Result<Vec<Desk>, String> {
     match said {
         None => Ok(Vec::new()),
-        Some(Value::Array(desks)) => desks.iter().map(desk_of).collect(),
+        Some(Said::List(desks)) => desks
+            .iter()
+            .enumerate()
+            .map(|(before, desk)| desk_of(before + 1, desk))
+            .collect(),
         Some(_) => Err("`desks` is no list of desks".to_owned()),
     }
 }
 
-/// The names `said` lists, where it is a list of nothing but names.
-fn listed(said: &Value) -> Option<Vec<&str>> {
-    said.as_array()?.iter().map(Value::as_str).collect()
+/// The reason `said` words, where it is a word and a reason's: read
+/// of words alone, so of no other shape a reader would take a reason
+/// from.
+fn reason_of(said: &Said) -> Option<Reason> {
+    let worded: Result<Reason, de::value::Error> =
+        Reason::deserialize(said.text()?.into_deserializer());
+    worded.ok()
 }
 
-/// The desk `said` writes, or why it is none, in words that name its
-/// quest, once that is known for a quest's id, and nothing else it
-/// wrote: never a login, wherever one was written. A desk is for
-/// reviews asked, the one reason a desk is fed for, and names at least
-/// one author, so none takes every author's changes by leaving them
-/// out; and one that says `in` names a repository, so none keeps to
-/// every repository by naming none.
-fn desk_of(said: &Value) -> Result<Desk, String> {
-    let Some(fields) = said.as_object() else {
-        return Err("a desk is no set of fields".to_owned());
+/// The desk `said` writes, the list's `place`th, or why it is none, in
+/// words that say its place and its quest, once that is a quest's id
+/// by its shape, and nothing else it wrote: never a login written as
+/// an author, though one written as the quest is said where it has a
+/// quest id's shape, as most have. A field said twice is refused, so
+/// no desk is taken as other than a person reads it at the first. A
+/// desk is for reviews asked, the one reason a desk is fed for, and
+/// names at least one author, so none takes every author's changes by
+/// leaving them out; and one that says `in` names a repository, so
+/// none keeps to every repository by naming none.
+fn desk_of(place: usize, said: &Said) -> Result<Desk, String> {
+    let Said::Fields(fields) = said else {
+        return Err(format!("desk {place} is no set of fields"));
     };
-    let Some(quest) = fields
-        .get("quest")
-        .and_then(Value::as_str)
+    let twice = fields.iter().enumerate().any(|(before, (field, _))| {
+        fields
+            .iter()
+            .take(before)
+            .any(|(earlier, _)| earlier == field)
+    });
+    if twice {
+        return Err(format!("desk {place} says a field twice"));
+    }
+    let field = |name: &str| {
+        fields
+            .iter()
+            .find(|(field, _)| field == name)
+            .map(|(_, said)| said)
+    };
+    let Some(quest) = field("quest")
+        .and_then(Said::text)
         .filter(|quest| crate::forage::is_quest_id(quest))
     else {
-        return Err("a desk names its quest by what is no quest's id".to_owned());
+        return Err(format!(
+            "desk {place} names its quest by what is no quest's id"
+        ));
     };
-    let of = format!("the desk of {quest}");
+    let of = format!("desk {place}, of {quest},");
     if fields
-        .keys()
-        .any(|field| !DESK_FIELDS.contains(&field.as_str()))
+        .iter()
+        .any(|(field, _)| !DESK_FIELDS.contains(&field.as_str()))
     {
         return Err(format!("{of} holds a field no desk has"));
     }
-    let reason = fields
-        .get("reason")
-        .and_then(|reason| Reason::deserialize(reason).ok());
-    match reason {
+    match field("reason").and_then(reason_of) {
         Some(Reason::ReviewAsked) => {}
         Some(Reason::SummaryWritten) => {
             return Err(format!(
@@ -169,11 +285,11 @@ fn desk_of(said: &Value) -> Result<Desk, String> {
     let lower = |names: &[&str]| -> BTreeSet<String> {
         names.iter().map(|name| name.to_ascii_lowercase()).collect()
     };
-    let by = match fields.get("by") {
+    let by = match field("by") {
         None => Vec::new(),
-        Some(by) => {
-            listed(by).ok_or_else(|| format!("{of} says `by` as what is no list of logins"))?
-        }
+        Some(by) => by
+            .names()
+            .ok_or_else(|| format!("{of} says `by` as what is no list of logins"))?,
     };
     if by.is_empty() {
         return Err(format!(
@@ -184,10 +300,11 @@ fn desk_of(said: &Value) -> Result<Desk, String> {
     if !by.iter().all(|login| feed::is_login(login)) {
         return Err(format!("{of} names an author that is no GitHub login"));
     }
-    let within = match fields.get("in") {
+    let within = match field("in") {
         None => None,
         Some(within) => {
-            let within = listed(within)
+            let within = within
+                .names()
                 .ok_or_else(|| format!("{of} says `in` as what is no list of repositories"))?;
             if within.is_empty() {
                 return Err(format!("{of} says `in` and names no repository"));
