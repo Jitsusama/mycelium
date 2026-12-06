@@ -536,7 +536,8 @@ async fn the_worker_socket_takes_a_run_as_a_connections_first_ask_with_nothing_a
         );
         assert_eq!(
             present.ask(&json!({"Run": on("skiff")})),
-            json!({"Err": "a sprout, its end, a lend, a run or naming opens a connection"}),
+            json!({"Err": "a sprout, its end, a lend, a run, a carry or naming opens a \
+                           connection"}),
             "and on a connection holding a presence it is refused"
         );
     })

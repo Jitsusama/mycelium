@@ -4156,6 +4156,11 @@ struct Shared<S> {
     /// The holds carried sessions left parked that are being let go, or
     /// couldn't be, by their ids: a look starts no second end of one.
     letting_go: Arc<Mutex<HashSet<String>>>,
+    /// The room beside this one that a carry its seat asked of itself
+    /// goes to, where this is the node carrying that carry on, with
+    /// what that room said of its start ([`worker::carry::Beside`]);
+    /// none for every client and every other carry.
+    beside: Option<Arc<worker::carry::Beside>>,
     /// Whether the messages the store holds are being read apart.
     reads: Arc<Reads>,
     /// Where it says what each sprout's seed left out: its stderr, where
@@ -6356,6 +6361,7 @@ impl<S: Store> Shared<S> {
             reads: Arc::default(),
             log: Arc::new(Mutex::new(crate::lines::Log::default())),
             letting_go: Arc::default(),
+            beside: None,
             starts,
             rejudge: Arc::default(),
             onces: Arc::default(),
@@ -6778,6 +6784,7 @@ impl<S: Store> Shared<S> {
     /// for `settle_moved`.
     fn settle_carries(&self) {
         self.let_go_carried();
+        self.ask_beside_again();
         let Some(settler) = &self.settles else {
             return;
         };
@@ -6815,27 +6822,28 @@ impl<S: Store> Shared<S> {
     /// the machine it went to holds it: a room's session marks its own
     /// hold parked as it leaves on a carry, so its holder keeps it, and
     /// this machine holds the session until the other does. Only where
-    /// no person works, each session's newest carry alone, as its line
-    /// names the hold (`held`). The other machine holds it once the
-    /// session wrote here that it left and the one presence the node
-    /// keeps of it is that machine's, its node saying a holder there
-    /// keeps it ([`held_on`]); one refused or back keeps its hold. So
+    /// no person works, or of a carry a room's seat asked of itself to
+    /// the room beside, which its line says by the hold the kernel
+    /// named ([`worker::carry::beside`]); each session's newest carry
+    /// alone, as its line names the hold (`held`). The other machine
+    /// holds it once the session wrote here that it left and the one
+    /// presence the node keeps of it is that machine's, its node
+    /// saying a holder there keeps it ([`held_on`]); one refused or
+    /// back keeps its hold. So
     /// does a hold another session stands in here, since a hold
     /// outlives a conversation and the line names it as it was when
     /// the carry was ordered; for the same reason the newest carry
     /// naming a hold judges it alone, so a session carried on from it
     /// later and held nowhere yet keeps it. So does one whose program
-    /// runs: the look
-    /// passes it over, and the end, run off the node's loop, reads it
-    /// again and keeps one that no longer says parked or has a wake
-    /// beside it (`hold::end::end_parked`). A look says each hold it
+    /// runs: the look passes it over, and the end, run off the node's
+    /// loop, reads it again and keeps one that no longer says parked
+    /// or has a wake beside it (`hold::end::end_parked`). A look says
+    /// each hold it
     /// lets go, and starts no second end of one being let go, nor of
     /// one that couldn't be, which is said once and left to `holds
     /// <id> end`.
     fn let_go_carried(&self) {
-        if !self.processes.is_unattended() {
-            return;
-        }
+        let unattended = self.processes.is_unattended();
         let holds = hold::held(&self.held);
         if !holds.iter().any(|one| one.parked) {
             return;
@@ -6852,7 +6860,8 @@ impl<S: Store> Shared<S> {
             let stood_in = sessions.iter().any(|one| {
                 stands(one) && one.machine == self.machine && one.held.as_deref() == Some(id)
             });
-            if !parked || stood_in || carry.said("from") != self.machine {
+            let ours = unattended || worker::carry::beside(&carry);
+            if !ours || !parked || stood_in || carry.said("from") != self.machine {
                 continue;
             }
             let mut seen = self.handed(&carry);
@@ -8617,7 +8626,7 @@ impl<S: Store> Shared<S> {
                 // Held as the node names it, set both ways, so a carry
                 // takes a room as placement does and nothing a machine
                 // says of itself counts.
-                one.held_for = if rooms.contains(&one.name) {
+                one.held_for = if rooms.contains(&one.name) || self.goes_beside(&one.name) {
                     facts::HeldFor::Agents
                 } else {
                     facts::HeldFor::AsBooked
@@ -12216,6 +12225,9 @@ impl<S: Store> Shared<S> {
         );
         let by = ordered.by.clone();
         let timings = self.timings.clone();
+        // A seat's carry of itself to the room beside, which this node
+        // is then the one carrying on.
+        let seat = self.beside.as_ref().map(|_| self.clone());
         let runtime = tokio::runtime::Handle::current();
         let asking: through::Asking = Box::new(move |request| {
             if node.stopped.load(std::sync::atomic::Ordering::Relaxed) {
@@ -12251,6 +12263,9 @@ impl<S: Store> Shared<S> {
             );
             if carried.is_err() {
                 said!("{names} carried by {by} to {to} failed");
+            }
+            if let Some(seat) = &seat {
+                seat.seat_carried(&mut hands, &sessions, &to, carried.is_ok());
             }
             // Timed from when it was told, as the command that told it
             // keeps none of a carry it handed here; on this blocking
@@ -12325,16 +12340,27 @@ impl<S: Store> Shared<S> {
             .and_then(|kind| serde_json::from_value::<crate::declared::Kind>(kind.clone()).ok());
         // Never looser than any it was seen in, since what a process
         // shows comes and goes.
-        let shown = self
-            .shown_fence(session)
-            .await?
-            .max(self.fences.strictest(session)?);
-        let kind = ground::as_shown(claimed, shown, &address)?.map(|kind| kind.max(floor));
+        // A seat's own process is another account's, which this node
+        // can't read, so its fence is the one this node's own word says
+        // it started its hold in, which stands where its presence
+        // claims none.
+        let started = self.beside.as_ref().map(|seat| seat.started);
+        let shown = match started {
+            Some(started) => started,
+            None => self.shown_fence(session).await?,
+        }
+        .max(self.fences.strictest(session)?);
+        let kind =
+            ground::as_shown(claimed.or(started), shown, &address)?.map(|kind| kind.max(floor));
         let there = self
             .as_carried(self.others())
             .into_iter()
             .find(|machine| machine.name == to);
-        if there.as_ref().is_some_and(ground::kept_as_lent) {
+        // A seat's carry of itself goes to the room beside, which a
+        // carry counts as the person's own unless it reaches what only
+        // a lent machine reaches; no other carry goes to a room.
+        let nowhere = |one: &facts::Machine| self.starts_nowhere(to, one);
+        if there.as_ref().is_some_and(nowhere) {
             return Err(carried_starts_nowhere(to));
         }
         // An unfenced one bound where its node says no person works
@@ -12402,12 +12428,13 @@ impl<S: Store> Shared<S> {
             // ([`Self::carried_declaring`]).
             "fence": kind,
         });
-        // Its hold here where no person works, which its session marks
+        // Its hold here where no person works, or where its seat
+        // carries itself to the room beside, which its session marks
         // parked as it leaves ([`Self::let_go_carried`]).
         let held = target
             .held
             .as_ref()
-            .filter(|_| self.processes.is_unattended());
+            .filter(|_| self.processes.is_unattended() || self.goes_beside(to));
         if let Some(kept) = kept.as_object_mut() {
             kept.extend(extra.as_object().cloned().unwrap_or_default());
             kept.extend(held.map(|held| ("held".to_owned(), held.as_str().into())));
@@ -13305,9 +13332,10 @@ impl<S: Store> Shared<S> {
     /// was seen in or claims since, so nothing told lowers what the
     /// node saw later: strict where what it was seen in can't be told,
     /// or where one still listed claims no fence that can be read, as
-    /// [`Self::carried_in`] reads them. With none told, it
-    /// is the fence it runs in while it is still listed here, and
-    /// strict once it is gone.
+    /// [`Self::carried_in`] reads them, but for a seat this node
+    /// carries to the room beside, whose presence may say none. With
+    /// none told, it is the fence it runs in while it is still listed
+    /// here, and strict once it is gone.
     fn arrives_in(&self, session: &str, ahead: bool) -> crate::declared::Kind {
         use crate::declared::Kind;
         let sessions = self.lock().state.sessions();
@@ -13319,10 +13347,15 @@ impl<S: Store> Shared<S> {
             return self.carried_in(here);
         };
         let seen = self.fences.strictest(session).unwrap_or(Kind::Strict);
-        let claims = here.map(|one| {
-            let said = one.presence.get("fence").cloned();
-            said.and_then(|said| serde_json::from_value(said).ok())
-                .unwrap_or(Kind::Strict)
+        // A seat carried to the room beside whose presence says no
+        // fence claims the one this node's own word started its hold
+        // in; one it says and that can't be read is strict as ever.
+        let started = self.beside.as_ref().map(|seat| seat.started);
+        let claims = here.map(|one| match (one.presence.get("fence"), started) {
+            (None, Some(started)) => started,
+            (said, _) => said
+                .and_then(|said| serde_json::from_value(said.clone()).ok())
+                .unwrap_or(Kind::Strict),
         });
         told.max(seen).max(claims.unwrap_or(told))
     }
@@ -16044,6 +16077,13 @@ impl<S: Store> Shared<S> {
         } else {
             self.asks.ask_within(machine, asked, within).await
         };
+        // That room's own word on a seat's carry to it, which alone
+        // wakes the seat's hold here ([`Self::seat_carried`]).
+        if let (Some(beside), Ok(said)) = (&self.beside, &answered)
+            && beside.room == machine
+        {
+            beside.answered(said.as_ref().map(|_| ()).map_err(String::as_str));
+        }
         answered.unwrap_or_else(|unsent| {
             if let Some(there) = there {
                 self.onces.unanswered(&there, machine, unsent.sent, reopens);

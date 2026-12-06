@@ -479,7 +479,9 @@ impl<S: Store> Present<'_, S> {
                         | Asked::AgainOwn(_)
                         | Asked::UnnameOwn {},
                     ) => Err(
-                        "a sprout, its end, a lend, a run or naming opens a connection".to_owned(),
+                        "a sprout, its end, a lend, a run, a carry or naming opens a \
+                         connection"
+                            .to_owned(),
                     ),
                     Err(_) if reads::First::of(&line).is_some() => {
                         Err("a watch or a read is asked on a connection of its own".to_owned())

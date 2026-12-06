@@ -3670,6 +3670,11 @@ fn run(realm: Option<String>, socket: Option<PathBuf>, action: Action) -> io::Re
             why,
             itself,
         } => {
+            // A room's session can't open the node's own socket, so its
+            // carry of itself asks the worker socket its node named.
+            if let (Some(worker), true, Some(why)) = (roomed, itself, why.as_deref()) {
+                return carry_below(worker, &quest, &to, why).map(|()| ExitCode::SUCCESS);
+            }
             let timings = timings_kept(&here);
             let (_, membership, shares) = open(here, realm)?;
             let carrying = (quest.as_str(), membership.machine.as_str(), to.as_str());
@@ -5750,12 +5755,13 @@ fn worker_socket_past_own(node: &Path, worker: Option<std::ffi::OsString>) -> Op
 
 /// Whether `action` is one that asks the worker socket this process
 /// was told, where it asks one: a read of the realm or of what cells
-/// sense, a machine's cells, a sprout below its own hold, or a run on
-/// a room beside its own.
+/// sense, a machine's cells, a sprout below its own hold, a run on a
+/// room beside its own, or a session's carry of itself.
 fn asks_worker(action: &Action) -> bool {
     let begins = match action {
         Action::Sprout(_) => true,
         Action::Run(asked) => seats_room(asked).is_some(),
+        Action::Carry { itself, why, .. } => *itself && why.is_some(),
         _ => false,
     };
     read_roomed(action) || begins || matches!(action, Action::Cells(_))
@@ -6478,6 +6484,50 @@ fn carry(
             "{quest} wasn't carried to {to}: its {:?} failed, as it said",
             failed.step
         ))),
+    }
+}
+
+/// Asks the worker socket at `worker` to carry the session asking to
+/// `room` for `why`, as a room's session does of itself to the room
+/// beside its own: the node names the session by the hold it runs in
+/// and the quest by that session's presence, so `quest` isn't sent,
+/// and that is said. It prints a JSON line once the node took the
+/// carry, which it carries on, as a carry handed to a node ends, and
+/// fails with the node's own why where it took none.
+fn carry_below(worker: &Path, quest: &str, room: &str, why: &str) -> io::Result<()> {
+    use std::io::BufRead as _;
+    let ask = serde_json::json!({"Carry": {"to": room, "why": why}});
+    let mut stream = std::os::unix::net::UnixStream::connect(worker).map_err(|error| {
+        let why = format!("no node answers at {}: {error}", worker.display());
+        io::Error::new(error.kind(), why)
+    })?;
+    stream.write_all(format!("{ask}\n").as_bytes())?;
+    let mut answer = String::new();
+    if io::BufReader::new(&stream).read_line(&mut answer)? == 0 {
+        return Err(io::Error::other(
+            "the node hung up with no answer, so whether it carries this session isn't known",
+        ));
+    }
+    let answer: serde_json::Value = serde_json::from_str(&answer).map_err(io::Error::other)?;
+    let taken = answer.pointer("/Ok/Carrying/to").and_then(|to| to.as_str());
+    match (answer.get("Err").and_then(|why| why.as_str()), taken) {
+        (Some(why), _) if why.starts_with(NO_SUCH_ASK) => Err(io::Error::other(format!(
+            "the node here was started before it took a carry through its worker socket: \
+             restart it on this build ({why})"
+        ))),
+        (Some(why), _) => Err(io::Error::other(why.to_owned())),
+        (None, Some(to)) => {
+            tell!(
+                "mycelium: the node carries this session to {to}, for the quest its presence \
+                 names; {quest} wasn't sent"
+            );
+            print_line(&serde_json::json!({
+                "step": "handed", "state": "done", "machine": to, "sessions": [],
+            }))
+        }
+        (None, None) => Err(io::Error::other(
+            "the worker socket answered neither that it carries this session nor why not",
+        )),
     }
 }
 

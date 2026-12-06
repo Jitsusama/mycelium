@@ -12072,6 +12072,87 @@ a node from before it took a run there, it says to restart it. Where
 the worker socket can't be reached, or hangs up with no answer, it
 fails as it does where no node's socket answers.
 
+A connection may open with `{"Carry": {"to", "why"}}`, a carry the
+session asking makes of itself to a room beside this one.
+`mycelium carry QUEST --to ROOM --itself --why WHY` asks it where no
+socket is named with `--socket`, the node's own isn't there and
+`MYCELIUM_WORKER_SOCKET` is told for the realm asked; the quest the
+command names isn't sent, since the node names it, and the command
+says so. Any other field refuses the ask, so it names no session,
+quest, fence or folder. It is refused, in one line, with no session
+told, nothing kept and no machine asked, where `why` is blank or
+longer than 1 KiB; where the process runs in no hold here or in more
+than one or can't be told from one that took its number; where the
+hold is none this node itself says it started looser than strict, as a
+run's asker is judged, above, and such a hold is told nothing of the
+machines beside this one; where this machine keeps none as having made
+it, so is no room; where the node lists no session or more than one in
+that hold; where that session's presence names no quest, or what is no
+quest's id; where `to` names this machine, the machine kept as having
+made it, or any other that is no room beside this one as a sprout may
+name one, above; where that hold has a carry going already, which
+lasts until its session arrived, came back or refused it, and an hour
+where it did none of them; or where a session's carry of itself is
+refused wherever it goes
+([A Session Carrying Itself](#a-session-carrying-itself)): one whose
+fence is looser than the room takes, a room that reaches what only a
+lent machine reaches, and the rest. The session is judged in
+the fence this node's own word says it started that hold in, since
+its process is another account's and shows this node none: a presence
+that claims a looser one is refused, and one that claims a stricter
+is carried as that. Otherwise the node tells that one session to
+carry, as carried by itself for `why`, keeps the carry in its record
+with `"itself": true`, `"beside": true`, the quest that session's
+presence names and the hold the kernel named as `"held"`, and carries
+it on as it carries on any session's carry of itself: the session's
+work goes into its quest's handover here, the quest is given to that
+room to write, and the room is asked to start it, as an agent in the
+agent fence, its start charged to the session carried and declaring a
+fence no looser than the one it was judged in here. Only that session
+goes: the quest's other sessions and its own trees stay. It answers
+`{"Ok": {"Carrying": {"to"}}}` once the session is told, or
+`{"Err": "why"}`, one line, and the connection ends. The node's log
+says who asked, in which hold, to which room and for which quest. A
+carry on a connection holding a presence is refused. `mycelium carry`
+asked so prints `{"step": "handed", "state": "done", "machine",
+"sessions": []}` once the node took it and fails with the node's why
+where it took none; of a node from before it took a carry there, it
+says to restart it.
+
+What binds is the room asked, as for a run: its node takes the start
+as it takes any arrival from the machine that asks, by what its link
+proved, and begins it as a session of its own there, under a name of
+its own, or refuses it in its own words. Every other carry to a room
+is refused as before, the person's and an orchestrator's among them:
+only the carry this ask keeps, on the node carrying it on, reads that
+one room as ground a carried session starts on.
+
+No session is lost by it. The session's harness parks its hold as it
+leaves, its done file written last, so its holder keeps the session
+here, asleep. The node acts on that hold by the carry's own line, as
+it acts on an unattended room's (`let_go_carried`), whether or not
+this node was started `--unattended`, and on no other hold:
+
+- Once that room's node says a holder there keeps the session, and
+  the session wrote here that it left, the hold here is let go.
+- Where that room's node refuses the start in its own words, the
+  session's done file is marked started, so no later carry starts it
+  anywhere, and the hold is woken: the same session runs on here. The
+  log says so, and why. A hold that isn't parked, or is gone, is said
+  in the log, and what the session carried waits in the handover.
+- Where nothing answers, or the carry fails here once the session
+  left, the hold stays parked and nothing reopens the session. At
+  each minute's look, and as sessions move, the node asks that room
+  again under the name it first asked under, so a start that landed
+  unanswered is joined and never made twice while that room's node
+  holds the name, an hour. The carry is read from the record, so a
+  node started after the one that was asked carries it on, while it
+  still lists the session that left. `carries` shows it as `carrying`
+  until then, and stuck after half an hour.
+
+A room that never answers leaves the session parked until a steer or a
+key wakes it; nothing here gives up for it.
+
 ### A Worker's Gate
 
 A worker may ask one start of the machine that made it: a merge
