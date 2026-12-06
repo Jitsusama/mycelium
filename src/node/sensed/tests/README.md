@@ -36,7 +36,10 @@ a module of `tests.rs` that shares its helpers:
   units over every room: a line said of it is held though no cell
   here senses it, a full tray lets it go no sooner than what a cell
   senses, and a unit the room newly asks of is told as it stands
-  whatever count it moved at.
+  whatever count it moved at. It stands in the cover a receptor
+  reads for as long as it is kept, naming no room, whatever cells
+  come to sense and though gatherings stop, and leaves it as it is
+  kept no longer, the cover's watchers told.
 - `sources.rs`: a source the machine's table says. A line is held to
   the table's kinds, one outside them refused whole and said once with
   a count; what rested is taken up again only under a table that

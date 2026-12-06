@@ -3,7 +3,8 @@
 //! cell, each that moved after the room's count, cut to what one
 //! answer holds. And what the node keeps of an ask: the units asked
 //! of, five minutes on, so what is said of them meanwhile is held
-//! for the room though no cell here senses them.
+//! for the room though no cell here senses them, and they stand in
+//! the cover a receptor reads.
 
 use std::time::Duration;
 
@@ -627,5 +628,108 @@ async fn a_unit_a_room_asks_of_stays_where_a_full_tray_lets_go_what_no_cell_sens
         told(&shared, &[TERN], 0).0,
         [tells(7, json!({"draft": "no"}), false)],
         "what went to make it is what neither a cell nor a room senses"
+    );
+}
+
+/// The units of the cover `shared` holds, as a receptor is told
+/// them.
+fn covered(shared: &Shared<Memory>) -> Vec<String> {
+    let records = shared.sensing.records().into_values();
+    let unit = |record: Value| record["unit"].as_str().map(str::to_owned);
+    records
+        .map(|record| unit(record).expect("a unit"))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_unit_a_room_asks_of_joins_the_cover_a_receptor_reads_naming_no_room() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let shared = asked_by_its_link(dir.path());
+    let told_of = shared.sensing.told();
+
+    told(&shared, &[TERN, SKIFF], 0);
+
+    assert_eq!(
+        covered(&shared),
+        [TERN],
+        "what the table opens to a room is read for it, and what it shuts isn't"
+    );
+    assert!(
+        told_of.has_changed().expect("the cover is watched"),
+        "whoever watches the cover is told it moved"
+    );
+    let record = shared.sensing.records()[&format!("wanted:{TERN}")].to_string();
+    assert!(
+        !record.contains("wren"),
+        "a record of the cover names no room: {record}"
+    );
+}
+
+#[tokio::test]
+async fn a_unit_a_room_asks_of_stays_in_the_cover_whatever_cells_come_to_sense() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let shared = asked_by_its_link(dir.path());
+    shared.sensing.keep(one(&[TERN, SKIFF]), 1_000);
+    told(&shared, &[TERN], 0);
+    assert_eq!(
+        covered(&shared),
+        [SKIFF, TERN],
+        "a unit a cell and a room both want is read once"
+    );
+
+    shared.sensing.keep(BTreeMap::new(), 2_000);
+
+    assert_eq!(
+        covered(&shared),
+        [TERN],
+        "a gathering that finds no cell sensing it leaves what a room asks of"
+    );
+    shared.sensing.keep(one(&[SKIFF]), 3_000);
+    shared.sensing.stopped("the store was read short", 4_000);
+    shared.sensing.stopped("the store was read short", 64_000);
+    assert_eq!(
+        covered(&shared),
+        [TERN],
+        "gatherings stopped a minute lower what cells sense, and nothing a room asks of"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_a_room_asked_of_leaves_the_cover_once_it_is_kept_no_longer() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let shared = asked_by_its_link(dir.path());
+    told(&shared, &[TERN], 0);
+    tokio::time::sleep(Duration::from_secs(200)).await;
+    told(&shared, &[TERN], 0);
+    let mut told_of = shared.sensing.told();
+
+    tokio::time::sleep(Duration::from_secs(299)).await;
+    assert_eq!(
+        covered(&shared),
+        [TERN],
+        "a second short of five minutes past its later ask it is read still"
+    );
+    assert!(
+        !told_of.has_changed().expect("the cover is watched"),
+        "and the cover hasn't moved, the earlier ask's five minutes passing unsaid"
+    );
+    tokio::time::sleep(Duration::from_secs(2)).await;
+
+    assert_eq!(
+        covered(&shared),
+        Vec::<String>::new(),
+        "past them a unit no room asks of and no cell senses is read no more"
+    );
+    assert!(
+        told_of.has_changed().expect("the cover is watched"),
+        "and whoever watches the cover is told so, with no ask or gathering to say it"
+    );
+    told_of.mark_unchanged();
+    told(&shared, &[TERN], 0);
+    tokio::time::sleep(Duration::from_secs(301)).await;
+    assert_eq!(
+        (covered(&shared), told_of.has_changed().ok()),
+        (Vec::new(), Some(true)),
+        "a unit asked of anew after all were let go is let go in its turn"
     );
 }
