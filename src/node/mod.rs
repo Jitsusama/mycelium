@@ -48574,7 +48574,7 @@ exec sleep 30 >/dev/null 2>&1
     /// `facts` names, whose node is a stand-in in `dir` answering the starts
     /// relayed to it with `answers` in turn ([`stand_in_node`]), once
     /// skiff's node may ask it and knows what it is.
-    async fn linked_to_one_answering(
+    pub(super) async fn linked_to_one_answering(
         (skiff, store): (&Shared<Memory>, &Memory),
         dir: &Path,
         facts: facts::Machine,
@@ -52555,7 +52555,7 @@ esac
 
     /// `name`, reaching basin, over its room where `over` says, its room
     /// said just now, or long ago where `now` doesn't say.
-    fn reaching_basin(name: &str, over: bool, now: bool) -> facts::Machine {
+    pub(super) fn reaching_basin(name: &str, over: bool, now: bool) -> facts::Machine {
         use crate::placement::tests::{machine, pressed};
         let mut one = pressed(machine(name, "linux", 60, &["basin"]), 20.0);
         let room = one.room.as_mut().expect("a room");
@@ -53330,7 +53330,7 @@ esac
     /// Skiff's node in the work realm, sharing as `sharing` says, judging
     /// its askers by `processes`, and holding what it starts with a
     /// stand-in holder in `dir`.
-    fn holding_skiff(
+    pub(super) fn holding_skiff(
         dir: &Path,
         store: Memory,
         sharing: Option<Places>,
