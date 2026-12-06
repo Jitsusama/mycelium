@@ -2828,7 +2828,15 @@ mod tests {
     }
 
     fn store() -> (tempfile::TempDir, Folders) {
+        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().expect("a temporary folder");
+        // This account's alone to write in, whatever this run's mask:
+        // one its group may write in is another kind of folder.
+        let presence = dir.path().join("mesh").join("presence");
+        fs::create_dir_all(&presence).expect("the presence folder");
+        for own in [presence.as_path(), &dir.path().join("mesh")] {
+            fs::set_permissions(own, fs::Permissions::from_mode(0o755)).expect("its own");
+        }
         let folders = Folders::open(&dir.path().join("mesh"), &dir.path().join("claims"))
             .expect("the folders open");
         (dir, folders)
@@ -6489,5 +6497,436 @@ mod tests {
             (tern.state, tern.stopped),
             "and read back the same"
         );
+    }
+
+    /// A store whose presence folder its group may write in, as a worker
+    /// machine's is, with that folder and the one of the account's own
+    /// that keeps a copy of each presence it writes there.
+    fn shared() -> (tempfile::TempDir, Folders, PathBuf, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let presence = dir.path().join("mesh").join("presence");
+        fs::create_dir_all(&presence).expect("the presence folder");
+        fs::set_permissions(&presence, fs::Permissions::from_mode(0o770)).expect("shared");
+        // The claims are the account's alone, whatever this run's mask:
+        // what closes the folder is reached through none another
+        // account may write in.
+        let claims = dir.path().join("claims");
+        fs::create_dir_all(&claims).expect("the claims");
+        fs::set_permissions(&claims, fs::Permissions::from_mode(0o700)).expect("its own");
+        let folders = Folders::open(&dir.path().join("mesh"), &claims).expect("the folders open");
+        (dir, folders, presence, claims.join("presence-own"))
+    }
+
+    /// The sessions `store` reads a presence of, in order.
+    fn read_of_store(store: &Folders) -> Vec<String> {
+        let mut sessions: Vec<String> = (store.presences().into_iter())
+            .map(|one| one.session)
+            .collect();
+        sessions.sort();
+        sessions
+    }
+
+    /// How many lines this thread's log holds that say `what`.
+    fn lines_saying(what: &str) -> usize {
+        let said = crate::lines::said();
+        said.iter().filter(|line| line.contains(what)).count()
+    }
+
+    /// Lays `body` as the presence file of `session` in the `presence`
+    /// folder, staged and renamed in, with no copy kept of it: as the
+    /// node's account's own, the way an end from before the copies
+    /// writes one, or as `anothers`. A test runs as one account, so
+    /// another's is a file any may execute, which no presence is and
+    /// a test's build reads so.
+    fn lay(presence: &Path, session: &str, body: &Value, anothers: bool) {
+        use std::os::unix::fs::PermissionsExt;
+        let staged = presence.join(format!(".{session}.json.tmp"));
+        fs::write(&staged, body.to_string()).expect("staged");
+        let mode = if anothers { 0o645 } else { 0o644 };
+        fs::set_permissions(&staged, fs::Permissions::from_mode(mode)).expect("its mode");
+        fs::rename(&staged, presence.join(format!("{session}.json"))).expect("laid");
+    }
+
+    /// A time long gone, which no write here gives a file.
+    fn aged() -> SystemTime {
+        SystemTime::UNIX_EPOCH + Duration::from_secs(86_400)
+    }
+
+    /// Sets when `file` was last written back to [`aged`].
+    fn age(file: &Path) {
+        (fs::File::options().append(true).open(file))
+            .and_then(|file| file.set_modified(aged()))
+            .expect("its time is set back");
+    }
+
+    /// When `file` was last written, where it is there.
+    fn time(file: &Path) -> Option<SystemTime> {
+        fs::metadata(file).and_then(|meta| meta.modified()).ok()
+    }
+
+    // The security desk's row of 5 December 2026: a worker machine's
+    // presence folder is one every seat's account may write in, so a
+    // seat could lay a file there, give one of the node's own another
+    // session's name or write over it, and the node read it as its own
+    // word of that session: who holds it, where it is held, whether it
+    // parked. Every build to date reads a file of one name only, and
+    // older ends stay on rooms, so the folder's files stay as they
+    // are: whoever writes a presence as the node's account keeps a
+    // copy in a folder of the account's alone and reads that back (the
+    // owner's ruling of 6 December 2026).
+    #[test]
+    fn a_presence_in_a_shared_folder_is_read_from_the_nodes_own_copy() {
+        let (_dir, store, presence, own) = shared();
+        let put = |session: &str| {
+            store
+                .put_presence(session, "tern", &json!({"session": session}))
+                .expect("kept");
+        };
+        put("s-near");
+        put("s-far");
+        assert_eq!(read_of_store(&store), ["s-far", "s-near"], "its own read");
+        let copy = |session: &str| own.join(format!("{session}.json")).exists();
+        assert!(copy("s-near") && copy("s-far"), "each with a copy");
+
+        // A seat lays one, saying what the node's own would.
+        let says = json!({"session": "s-laid", "machine": "tern", "heldAs": "5e551011"});
+        lay(&presence, "s-laid", &says, true);
+        let read = store.reading();
+        let held: Vec<&str> = (read.presences.iter().map(|one| one.session.as_str())).collect();
+        assert!(!held.contains(&"s-laid"), "a laid file is no presence");
+        assert!(read.whole, "and the reading without it is whole");
+        assert!(!read.left_out, "with nothing left out of it");
+        assert_eq!(lines_saying("s-laid.json"), 1, "it is said by its file");
+        let more = json!({"session": "s-more", "machine": "tern"});
+        lay(&presence, "s-more", &more, true);
+        assert_eq!(read_of_store(&store), ["s-far", "s-near"]);
+        assert_eq!(lines_saying("s-more.json"), 0, "once, whichever it is");
+        let closed = lines_saying("read only from this node's own copy");
+        assert_eq!(closed, 1, "as is, once, that the folder is closed");
+        // Nor does the node vouch for it: its time stands as laid.
+        age(&presence.join("s-laid.json"));
+        store.keep_presence("s-laid", "tern").expect("nothing kept");
+        let laid = time(&presence.join("s-laid.json"));
+        assert_eq!(laid, Some(aged()), "a laid file is never touched");
+        // Its own is, where an end that keeps no copies reads the time.
+        age(&presence.join("s-near.json"));
+        store.keep_presence("s-near", "tern").expect("kept");
+        let near = time(&presence.join("s-near.json"));
+        assert_ne!(near, Some(aged()), "its own file is vouched for");
+
+        // One of the node's own given another session's name, taken
+        // out of the folder, or with a file laid over it, changes
+        // nothing the node reads.
+        fs::rename(presence.join("s-far.json"), presence.join("s-near.json")).expect("renamed");
+        let both = ["s-far", "s-near"];
+        assert_eq!(read_of_store(&store), both, "with nothing under its name");
+        let gulls = json!({"session": "s-far", "machine": "gull"});
+        lay(&presence, "s-far", &gulls, true);
+        let read = store.reading();
+        let whose = |session: &str| {
+            let one = read.presences.iter().find(|one| one.session == session);
+            one.and_then(|one| one.elsewhere.clone())
+        };
+        assert_eq!(whose("s-near").as_deref(), Some("tern"), "its copy reads");
+        assert_eq!(whose("s-far").as_deref(), Some("tern"), "whatever is laid");
+
+        // Let go, the copy goes, and the file with it where it is the
+        // account's still: another's is left where it lies, unread.
+        store.remove_presence("s-near", "tern").expect("let go");
+        store.remove_presence("s-far", "tern").expect("let go");
+        assert!(!presence.join("s-near.json").exists(), "its own file goes");
+        assert!(presence.join("s-far.json").exists(), "another's is left");
+        assert_eq!(read_of_store(&store), [""; 0], "and neither reads");
+        assert!(!copy("s-near") && !copy("s-far"), "no copy is left");
+    }
+
+    // An end from before the copies keeps none, and stays on rooms
+    // until each is built again, so a file with no copy still reads
+    // where it is the node's account's and says what a presence does:
+    // its session is its name's, and it says no list of leases, as a
+    // holding does. What a harness says of its background runs under
+    // that word is an object, and a presence's own. Another account's
+    // never reads, whatever it says.
+    #[test]
+    fn a_file_with_no_copy_reads_only_as_the_accounts_own_presence() {
+        let (_dir, store, presence, own) = shared();
+        let says = |session: &str| json!({"session": session, "machine": "tern"});
+        lay(&presence, "s-old", &says("s-old"), false);
+        assert_eq!(read_of_store(&store), ["s-old"], "an older end's reads");
+        let mut holding = says("s-held");
+        holding["leases"] = json!([]);
+        lay(&presence, "s-held", &holding, false);
+        lay(&presence, "s-other", &says("s-old"), false);
+        lay(&presence, "s-seat", &says("s-seat"), true);
+        assert_eq!(read_of_store(&store), ["s-old"], "and no other does");
+        let said = lines_saying("is read as none, as each such file");
+        assert_eq!(said, 1, "said once for them all");
+        let mut eased = says("s-eased");
+        eased["leases"] = json!({"background": true});
+        lay(&presence, "s-eased", &eased, false);
+        let reads = ["s-eased", "s-old"];
+        assert_eq!(read_of_store(&store), reads, "a presence's own word");
+        // Vouched for as its own, where every end reads the time.
+        let old = presence.join("s-old.json");
+        age(&old);
+        store.keep_presence("s-old", "tern").expect("kept");
+        assert_ne!(time(&old), Some(aged()), "one it reads is vouched for");
+
+        // Written again by this build, one has a copy and reads; and a
+        // presence put with a list of leases says none.
+        (store.put_presence("s-held", "tern", &holding)).expect("written again");
+        assert!(own.join("s-held.json").exists(), "with a copy");
+        let read = store.reading();
+        let held = (read.presences.iter()).find(|one| one.session == "s-held");
+        let held = held.expect("written again, it stands");
+        assert_eq!(held.body.get("leases"), None, "written with no list");
+        // Let go, an older end's file goes as the account's own.
+        store.remove_presence("s-old", "tern").expect("let go");
+        assert!(!old.exists(), "its file goes");
+    }
+
+    // A list of leases is a holding's to say, so no presence is
+    // written with one, whoever writes it and wherever: it would read
+    // as a holding where no copy is kept of it. What a harness says
+    // of its background runs under the same word is an object, which
+    // the easing of a machine reads from the presence, and is kept.
+    #[test]
+    fn a_presence_is_written_with_no_list_of_leases() {
+        let (_dir, store) = store();
+        let said = json!({"session": "s-own", "leases": [{"kind": "change"}]});
+        store.put_own_presence("s-own", &said).expect("kept");
+        let runs = json!({"background": true});
+        let eased = |session: &str| json!({"session": session, "leases": runs});
+        (store.put_own_presence("s-run", &eased("s-run"))).expect("kept");
+        (store.put_presence("s-far", "tern", &eased("s-far"))).expect("kept");
+        let read = store.presences();
+        let leases = |session: &str| {
+            let one = read.iter().find(|one| one.session == session);
+            one.expect("it stands").body.get("leases").cloned()
+        };
+        assert_eq!(leases("s-own"), None, "a holding's list is left out");
+        assert_eq!(leases("s-run"), Some(runs.clone()), "its own word is kept");
+        assert_eq!(leases("s-far"), Some(runs.clone()), "whoever writes it");
+    }
+
+    // Whether the folder is one other accounts may write in is judged
+    // each time it is opened: an account that may write in the mesh's
+    // root can put another folder in its place, and a hand can give a
+    // group leave to write, under a store that opened it as its own.
+    // What was read as it stood is not kept once it is closed, and a
+    // presence folder of the account's own under a shared root is
+    // closed too, or one put aside while the node made its own, and
+    // put back after, would be read as it stands.
+    #[test]
+    fn a_folder_found_shared_after_the_store_opened_is_closed() {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, store) = store();
+        let (root, presence) = (dir.path().join("mesh"), dir.path().join("mesh/presence"));
+        let mode = |path: &Path, mode: u32| {
+            fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("its mode");
+        };
+        let seats = json!({"session": "s-seat", "machine": "tern"});
+        lay(&presence, "s-seat", &seats, true);
+        assert_eq!(
+            read_of_store(&store),
+            ["s-seat"],
+            "its own, read as it stands"
+        );
+        mode(&presence, 0o775);
+        assert_eq!(read_of_store(&store), [""; 0], "shared, it isn't kept");
+        let closed = || lines_saying("read only from this node's own copy");
+        assert_eq!(closed(), 1, "and the log says it is closed");
+        mode(&presence, 0o755);
+        assert_eq!(read_of_store(&store), ["s-seat"], "its own again, it reads");
+        mode(&root, 0o775);
+        assert_eq!(read_of_store(&store), [""; 0], "a shared root closes it");
+        assert_eq!(closed(), 2, "said each time it turns");
+
+        // What the node wrote while the folder was its own has no
+        // copy, and reads on as its account's; written again, it has.
+        mode(&root, 0o755);
+        (store.put_presence("s-near", "tern", &json!({"session": "s-near"}))).expect("kept");
+        mode(&root, 0o775);
+        assert_eq!(read_of_store(&store), ["s-near"], "its own reads on");
+        (store.put_presence("s-near", "tern", &json!({"session": "s-near"}))).expect("kept");
+        let own = dir.path().join("claims/presence-own");
+        assert!(own.join("s-near.json").exists(), "with a copy now");
+        let kept = fs::metadata(&own).expect("its folder").permissions().mode();
+        assert_eq!(kept & 0o777, 0o700, "in a folder of the account's alone");
+
+        // Its own again, the copies go: one left would stand again,
+        // were the folder shared once more, for a session let go since.
+        mode(&root, 0o755);
+        assert_eq!(read_of_store(&store), ["s-near", "s-seat"], "as it stands");
+        assert!(!own.join("s-near.json").exists(), "its copy is let go");
+        store.remove_presence("s-near", "tern").expect("let go");
+        mode(&root, 0o775);
+        assert_eq!(read_of_store(&store), [""; 0], "and none stands again");
+    }
+
+    // With a copy kept, what stands in the shared folder under its
+    // name is vouched for only where it is the account's still. A
+    // file laid over it is another's, and its time stands as laid:
+    // an end that reads the time there would else take the node's
+    // word for a file the node never wrote.
+    #[test]
+    fn a_file_laid_over_a_copy_is_never_vouched_for() {
+        let (_dir, store, presence, _own) = shared();
+        (store.put_presence("s-far", "tern", &json!({"session": "s-far"}))).expect("kept");
+        let laid = json!({"session": "s-far", "machine": "tern", "heldAs": "5e551011"});
+        lay(&presence, "s-far", &laid, true);
+        let file = presence.join("s-far.json");
+        age(&file);
+        store
+            .keep_presence("s-far", "tern")
+            .expect("its copy is kept");
+        assert_eq!(time(&file), Some(aged()), "a laid file is never touched");
+    }
+
+    // When a carried session was last vouched for is its copy's time:
+    // a mark of out of reach written over the presence keeps that
+    // time, never the time of a file laid over it, which is another
+    // account's to choose.
+    #[test]
+    fn a_mark_written_over_a_copy_keeps_the_copys_time() {
+        let (_dir, store, presence, own) = shared();
+        (store.put_presence("s-far", "tern", &json!({"session": "s-far"}))).expect("kept");
+        let copy = own.join("s-far.json");
+        let vouched = time(&copy);
+        assert!(vouched.is_some(), "a copy is kept");
+        let laid = json!({"session": "s-far", "machine": "tern"});
+        lay(&presence, "s-far", &laid, true);
+        age(&presence.join("s-far.json"));
+        (store.mark_unreachable("s-far", "tern", 1_796_000_000, None)).expect("marked");
+        assert_eq!(time(&copy), vouched, "its copy's time is kept");
+        let read = store.presences();
+        let far = read.iter().find(|one| one.session == "s-far");
+        let since = far.and_then(|one| one.body.get("unreachableSince").cloned());
+        assert_eq!(since, Some(json!(1_796_000_000)), "with its mark");
+    }
+
+    // A node started again reads the copies the last one kept, and a
+    // store that first finds the folder its account's alone lets them
+    // go, as one that saw it turn does: left, one stood again for a
+    // session let go since, were the folder shared once more.
+    #[test]
+    fn copies_kept_are_read_by_a_store_opened_after() {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, store, presence, own) = shared();
+        (store.put_presence("s-far", "tern", &json!({"session": "s-far"}))).expect("kept");
+        drop(store);
+        fs::remove_file(presence.join("s-far.json")).expect("taken out by a seat");
+        let (mesh, claims) = (dir.path().join("mesh"), dir.path().join("claims"));
+        let again = Folders::open(&mesh, &claims).expect("opened again");
+        assert_eq!(read_of_store(&again), ["s-far"], "its copy is read");
+        drop(again);
+        for folder in [&mesh, &presence] {
+            fs::set_permissions(folder, fs::Permissions::from_mode(0o755)).expect("its own");
+        }
+        let alone = Folders::open(&mesh, &claims).expect("opened as its own");
+        assert_eq!(read_of_store(&alone), [""; 0], "read as it stands");
+        let copies = fs::read_dir(&own).expect("its folder").count();
+        assert_eq!(copies, 0, "and the copies are let go");
+    }
+
+    // Where the folder of the account's own can't be had, nothing
+    // closes the shared one, so it is read as nothing and written by
+    // nobody: never as it stands. One made before with more than the
+    // account's own bits is given its own alone.
+    #[test]
+    fn a_shared_folder_nothing_closes_is_neither_read_nor_written() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_dir, store, presence, own) = shared();
+        fs::write(&own, "").expect("a file in its place");
+        let olds = json!({"session": "s-old", "machine": "tern"});
+        lay(&presence, "s-old", &olds, false);
+        let read = store.reading();
+        assert_eq!(read.presences.len(), 0, "nothing is read unclosed");
+        assert!(!read.whole, "and the reading says it fell short");
+        let refused = store.put_presence("s-near", "tern", &json!({"session": "s-near"}));
+        assert!(refused.is_err(), "nor is one written there");
+        assert!(!presence.join("s-near.json").exists(), "by any name");
+        // Nor does another account's folder close it.
+        fs::remove_file(&own).expect("out of the way");
+        fs::create_dir(&own).expect("made by a hand");
+        fs::set_permissions(&own, fs::Permissions::from_mode(0o701)).expect("as another's");
+        let refused = store.put_presence("s-near", "tern", &json!({"session": "s-near"}));
+        let why = refused.expect_err("another's closes nothing").to_string();
+        assert!(why.contains("presence-own"), "told by its name: {why}");
+        fs::set_permissions(&own, fs::Permissions::from_mode(0o750)).expect("too wide");
+        (store.put_presence("s-near", "tern", &json!({"session": "s-near"}))).expect("kept");
+        assert_eq!(
+            read_of_store(&store),
+            ["s-near", "s-old"],
+            "closed, it reads"
+        );
+        let kept = fs::metadata(&own).expect("its folder").permissions().mode();
+        assert_eq!(kept & 0o777, 0o700, "and its folder is its own alone");
+    }
+
+    // The copy is written once the write in the shared folder has
+    // landed, so no copy stands for a presence the node was told it
+    // didn't write: one would read as a living session that no hold
+    // keeps and nothing lets go. A write that fails in either folder
+    // leaves what the node read before, and nothing more.
+    #[test]
+    fn a_write_the_shared_folder_refuses_keeps_no_copy() {
+        let (_dir, store, presence, own) = shared();
+        let put = |session: &str, title: &str| {
+            let said = json!({"session": session, "title": title});
+            store.put_presence(session, "tern", &said)
+        };
+        let title = || {
+            let read = store.presences();
+            let near = read.iter().find(|one| one.session == "s-near");
+            near.and_then(|one| one.body.get("title").cloned())
+        };
+        // A folder under the name, which no write takes the place of.
+        let (file, copy) = (presence.join("s-near.json"), own.join("s-near.json"));
+        fs::create_dir_all(file.join("kept")).expect("in the way");
+        assert!(put("s-near", "a").is_err(), "a write that fails is told");
+        assert!(!copy.exists(), "and keeps no copy");
+        assert_eq!(read_of_store(&store), [""; 0], "so none is read");
+        fs::remove_dir_all(&file).expect("out of the way");
+        put("s-near", "a").expect("kept");
+        assert!(copy.exists(), "landed, it has its copy");
+        // In the way again, the copy stands as it was written.
+        fs::remove_file(&file).expect("taken out");
+        fs::create_dir_all(file.join("kept")).expect("in the way again");
+        assert!(put("s-near", "b").is_err(), "told again");
+        assert_eq!(title(), Some(json!("a")), "its last word stands");
+        // A copy that can't be written takes the file back out, so
+        // it isn't read as the account's own with no copy.
+        fs::create_dir_all(own.join("s-far.json").join("kept")).expect("in the copy's way");
+        assert!(put("s-far", "a").is_err(), "told as failed");
+        assert!(!presence.join("s-far.json").exists(), "and not left");
+        assert_eq!(read_of_store(&store), ["s-near"], "nor read");
+    }
+
+    // A file laid over a session the node holds takes nothing from it:
+    // the node's hold says whose the session is, and in a closed
+    // folder a file its account doesn't vouch for is no presence. It
+    // says so even of one the node wrote while the folder was its own.
+    #[test]
+    fn a_file_laid_over_a_session_the_node_holds_takes_no_lease_from_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, store) = store();
+        let presence = dir.path().join("mesh/presence");
+        (store.put_own_presence("s-l", &json!({"session": "s-l"}))).expect("kept");
+        fs::set_permissions(&presence, fs::Permissions::from_mode(0o775)).expect("shared");
+        // A park of this boot stands for its session where it is read.
+        let parked = json!({"session": "s-l", "state": "parked"});
+        lay(&presence, "s-l", &parked, true);
+        let change = json!({"kind": "change", "subject": "a"});
+        (store.put_own_leases("s-l", &[change])).expect("its hold keeps its leases");
+        let holding = dir.path().join("mesh/leases/s-l.json");
+        assert!(holding.exists(), "written as its holding");
+        // Nor does it end the node's hold, which a park of another
+        // process's does where the folder is read as it stands: the
+        // node's next word is written over it, with a copy.
+        (store.put_own_presence("s-l", &json!({"session": "s-l"}))).expect("its hold stands");
+        let copy = dir.path().join("claims/presence-own/s-l.json");
+        assert!(copy.exists(), "written again with its copy");
     }
 }
