@@ -22,8 +22,9 @@ const PATIENCE: Duration = Duration::from_secs(30);
 const NO_LINK: &str = "keeps no link in its own process to the machine";
 
 /// A link another process carries to `shared`'s node, reaching
-/// `machine`, as any client of the node's socket that says `Carry`
-/// makes one, once the node's asks of `machine` go through it: the
+/// `machine`, as the end of a link with it that says `Carry` to the
+/// node's socket makes one, once the node's asks of `machine` go
+/// through it: the
 /// client's end, which hangs up as it is dropped, and the carrying,
 /// which ends then.
 async fn carried_to(
