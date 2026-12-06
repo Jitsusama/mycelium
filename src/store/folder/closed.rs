@@ -8,6 +8,7 @@
 //! folder holds the link to that very file under its name. The shared
 //! name is only looked at: what is read is read through the link.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Write};
 use std::os::fd::OwnedFd;
@@ -16,7 +17,7 @@ use std::path::Path;
 use rustix::fs::{AtFlags, FileType, FlockOperation, Mode, OFlags};
 use rustix::io::Errno;
 
-use super::{Folder, staged_as};
+use super::{Folder, moment, staged_as, whole};
 
 /// How often a file in a shared folder is looked at again where a write
 /// lands between the look at it and the look at its link.
@@ -218,6 +219,55 @@ impl Folder {
             io::ErrorKind::Interrupted,
             format!("{name:?} was written over each time it was looked at"),
         ))
+    }
+
+    /// What this account last wrote under each name in this folder, by
+    /// name: read through the links the folder that closes this one
+    /// keeps, never through the names here. So a file another account
+    /// wrote over, renamed or took away reads as it was written, until
+    /// this account writes its name again or lets it go. With `only`,
+    /// that name's alone. It holds the lock every writer takes, so no
+    /// write is under way while it reads; where a write cut short left
+    /// two links of a name, the one written later is read. A link that
+    /// can't be read is left out; nothing where no folder closes this
+    /// one. A folder read so is never swept ([`Self::sweep`]), which
+    /// takes out each link whose file no longer has its name.
+    pub fn kept(&self, only: Option<&str>) -> io::Result<BTreeMap<String, Vec<u8>>> {
+        let Some(own) = &self.1 else {
+            return Ok(BTreeMap::new());
+        };
+        let _held = locked(own)?;
+        let mut newest: BTreeMap<String, ((i128, u64), String)> = BTreeMap::new();
+        for (link, _) in Self(own.try_clone()?, None).names()? {
+            let Some((name, inode)) = link.rsplit_once('@') else {
+                continue;
+            };
+            let Ok(inode) = inode.parse::<u64>() else {
+                continue;
+            };
+            if only.is_some_and(|only| only != name) {
+                continue;
+            }
+            let Ok(found) = rustix::fs::statat(own, link.as_str(), AtFlags::SYMLINK_NOFOLLOW)
+            else {
+                continue;
+            };
+            let written = (moment(found.st_mtime, found.st_mtime_nsec), inode);
+            if newest.get(name).is_none_or(|(at, _)| *at < written) {
+                newest.insert(name.to_owned(), (written, link));
+            }
+        }
+        let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        let read = |(name, (_, link)): (String, (_, String))| {
+            let file = rustix::fs::openat(own, link.as_str(), flags, Mode::empty()).ok()?;
+            let found = rustix::fs::fstat(&file).ok()?;
+            if FileType::from_raw_mode(found.st_mode) != FileType::RegularFile {
+                return None;
+            }
+            let bytes = whole(fs::File::from(file), &name).ok()?;
+            Some((name, bytes))
+        };
+        Ok(newest.into_iter().filter_map(read).collect())
     }
 
     /// Writes `bytes` as `name` in this folder, whole, from `own`, which

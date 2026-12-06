@@ -187,6 +187,15 @@ pub struct Folders {
     /// link reaches it: judged the first time it is found so
     /// ([`Folders::closes`]), and kept for every clone of this store.
     closing: Arc<OnceLock<Option<Arc<Folder>>>>,
+    /// The folder of this account's alone that closes the leases
+    /// folder, judged as `closing` is. A holding there is read by the
+    /// link kept as it was written ([`Folder::kept`]), whatever its
+    /// name holds now.
+    closing_leases: Arc<OnceLock<Option<Arc<Folder>>>>,
+    /// Until when a file in a closed leases folder that no link is
+    /// kept for reads as its session at work: [`NOT_KNOWN_FOR`] from
+    /// this store's opening.
+    not_known_until: jiff::Timestamp,
     /// This machine's processes said to have ended as their connections
     /// closed, whose sessions are judged ended whatever their process.
     ended: Arc<Mutex<BTreeSet<i32>>>,
@@ -265,6 +274,10 @@ struct Leased {
     /// How many watches of the folder stand. While none does nothing
     /// moves the generation, so nothing read is kept.
     watching: AtomicUsize,
+    /// What the log has said of the leases folder for this store and
+    /// its clones, at most [`LAID_NAMED_MOST`]: each file of a closed
+    /// one named as none of this account's, so each is said once.
+    laid: Mutex<BTreeSet<String>>,
     /// What was last read, the generation it was read at, and when. Held
     /// while the folder is read, so whoever asks beside waits and takes
     /// that reading: a link asks away from the node's one thread.
@@ -483,8 +496,92 @@ impl Folders {
         let stamp = stamp_at(&path).ok().flatten();
         if stamp != was {
             self.leased.moved.saw(file, stamp);
+        } else if holding.is_none() && holdings.closed() {
+            // A holding read by its link may go while its name holds
+            // nothing, or another's file that stays gone or as it was.
+            self.leased.moved.moved();
         }
         put
+    }
+
+    /// The holding that stands as `file` in `holdings`, the leases
+    /// folder: what the name holds, or, where a folder of this
+    /// account's closes it, what this account last wrote under the
+    /// name, read by its link whatever the name holds now.
+    fn standing(holdings: &Folder, file: &str) -> Option<Value> {
+        if !holdings.closed() {
+            return read_in(holdings, file);
+        }
+        let bytes = holdings.kept(Some(file)).ok()?.remove(file)?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
+    /// Every holding in `holdings`, a leases folder one of this
+    /// account's closes: each as this account last wrote it, read by
+    /// its link ([`Folder::kept`]), so one written over, renamed or
+    /// taken away reads as written. A file there this account didn't
+    /// write is only looked at and named once in the log
+    /// ([`Self::says_laid`]). One no link is kept for, as a build from
+    /// before the link wrote, is read until [`NOT_KNOWN_FOR`] from
+    /// this store's opening as its session at work ([`not_known`]),
+    /// whatever it says, and as none from then.
+    fn holdings_closed(&self, holdings: &Folder) -> Vec<Value> {
+        let kept = holdings.kept(None).unwrap_or_default();
+        let until = self.not_known_until;
+        let waits = jiff::Timestamp::now() < until;
+        let mut read = Vec::new();
+        for name in records_in(holdings).filter(|name| laid_in(holdings, name)) {
+            let linked = kept.contains_key(&name);
+            self.says_laid(&name, linked, waits.then_some(until));
+            if !linked && waits {
+                read.extend(not_known(&name, until));
+            }
+        }
+        let own = kept.into_iter().filter(|(name, _)| is_record_name(name));
+        read.extend(own.filter_map(|(_, bytes)| serde_json::from_slice::<Value>(&bytes).ok()));
+        read
+    }
+
+    /// Whether `what` of the leases folder is yet to be said in the
+    /// log by this store and its clones, and whether it is the last
+    /// that will be: the first [`LAID_NAMED_MOST`] are, so an account
+    /// that lays files there can't fill the log.
+    fn says_first(&self, what: &str) -> Option<bool> {
+        let mut named = (self.leased.laid.lock()).unwrap_or_else(PoisonError::into_inner);
+        if named.len() >= LAID_NAMED_MOST || !named.insert(what.to_owned()) {
+            return None;
+        }
+        Some(named.len() == LAID_NAMED_MOST)
+    }
+
+    /// Says once in the log, for this store and its clones, that the
+    /// file `name` in a closed leases folder is none this account
+    /// wrote, and what is read in its place: the holding last written
+    /// where it is `linked`, else its session at work until `waits`,
+    /// or none where that time has passed.
+    fn says_laid(&self, name: &str, linked: bool, waits: Option<jiff::Timestamp>) {
+        let Some(last) = self.says_first(name) else {
+            return;
+        };
+        let name = name.escape_debug();
+        match (linked, waits) {
+            (true, _) => said!(
+                "the file {name} in the leases folder isn't the one this node's account \
+                 wrote, so its holding is read as the node last wrote it"
+            ),
+            (false, Some(until)) => said!(
+                "the file {name} in the leases folder isn't one this node's account wrote, \
+                 so what it says isn't read: its session reads as at work until {until}, \
+                 and from then as holding none, unless it says its leases"
+            ),
+            (false, None) => said!(
+                "the file {name} in the leases folder isn't one this node's account wrote, \
+                 so it is read as none: a session that never says its leases holds none here"
+            ),
+        }
+        if last {
+            said!("{LAID_NAMED_MOST} such files in the leases folder are named, and no more are");
+        }
     }
 
     /// The mesh kept in `dir`, its two folders made if they are missing,
@@ -499,6 +596,8 @@ impl Folders {
         let (dir, claims) = (dir.canonicalize()?, claims.canonicalize()?);
         let store = Self {
             closing: Arc::default(),
+            closing_leases: Arc::default(),
+            not_known_until: opened() + NOT_KNOWN_FOR,
             dir: Arc::new(dir),
             claims: Arc::new(claims),
             ended: Arc::default(),
@@ -521,10 +620,12 @@ impl Folders {
             counted: Arc::default(),
         };
         // A presence folder other accounts may write in is closed, and
-        // swept, as the store opens. What fails that is no cause to
-        // open nothing: it is said at each reading until it passes,
-        // and no presence is read or written there meanwhile.
+        // swept, as the store opens, and a leases folder closed. What
+        // fails that is no cause to open nothing: it is said, and no
+        // presence or holding is read or written there until it
+        // passes.
         drop(store.folder("presence"));
+        drop(store.folder("leases"));
         Ok(store)
     }
 
@@ -1167,42 +1268,57 @@ impl Folders {
     }
 
     /// The mesh's folder `name`, opened never through a link inside the
-    /// mesh. Its presence folder is judged at each opening, since an
-    /// account that may write in the mesh's root can put another in its
-    /// place at any time: one other accounts may write in is closed by
-    /// this account's own, so a presence is read, vouched for and
-    /// written over only where this account wrote it, and is refused
-    /// where it can't be closed for any cause but that no link reaches
-    /// it ([`Self::closes`]).
+    /// mesh. Its presence folder and its leases folder are each judged
+    /// at each opening, since an account that may write in the mesh's
+    /// root can put another in its place at any time: one other
+    /// accounts may write in is closed by this account's own, so a
+    /// presence or a holding is read, vouched for and written over
+    /// only where this account wrote it, and is refused where it can't
+    /// be closed for any cause but that no link reaches it
+    /// ([`Self::closes`]).
     fn folder(&self, name: &str) -> io::Result<Folder> {
         let folder = Folder::open(&self.dir, &[name])?;
-        if name != "presence" || folder.own() {
+        let judged = match name {
+            "presence" => &self.closing,
+            "leases" => &self.closing_leases,
+            _ => return Ok(folder),
+        };
+        if folder.own() {
             return Ok(folder);
         }
-        self.closes(folder)
+        self.closes(folder, name, judged)
     }
 
-    /// `presence`, a presence folder other accounts may write in,
-    /// closed by the folder among the claims that closes it, or as it
-    /// is where no link reaches it. What closes it is judged once for
-    /// this store and its clones, the first time it can be, and the
-    /// links no file stands for are swept then: so what fails it is
-    /// tried again at the next opening, and nothing is read unclosed
-    /// meanwhile.
-    fn closes(&self, presence: Folder) -> io::Result<Folder> {
-        if let Some(judged) = self.closing.get() {
+    /// `shared`, the presence or the leases folder, as `kind` names
+    /// it, where other accounts may write in it: closed by the folder
+    /// among the claims that closes it, or as it is where no link
+    /// reaches it. What closes it is `judged` once for this store and
+    /// its clones, the first time it can be, so what fails it is tried
+    /// again at the next opening, and nothing is read unclosed
+    /// meanwhile. A presence folder's links no file stands for are
+    /// swept then; a leases folder's are kept, since a holding is read
+    /// by its link whatever stands under its name ([`Folder::kept`]).
+    fn closes(
+        &self,
+        shared: Folder,
+        kind: &str,
+        judged: &OnceLock<Option<Arc<Folder>>>,
+    ) -> io::Result<Folder> {
+        if let Some(judged) = judged.get() {
             return match judged {
-                Some(own) => presence.closed_by(own),
-                None => Ok(presence),
+                Some(own) => shared.closed_by(own),
+                None => Ok(shared),
             };
         }
-        let Some(own) = closing(&presence, &self.claims)? else {
-            self.closing.get_or_init(|| None);
-            return Ok(presence);
+        let Some(own) = closing(&shared, &self.claims, kind)? else {
+            judged.get_or_init(|| None);
+            return Ok(shared);
         };
-        let closed = presence.closed_by(&own)?;
-        closed.sweep()?;
-        self.closing.get_or_init(|| Some(Arc::new(own)));
+        let closed = shared.closed_by(&own)?;
+        if kind == "presence" {
+            closed.sweep()?;
+        }
+        judged.get_or_init(|| Some(Arc::new(own)));
         Ok(closed)
     }
 
@@ -1252,25 +1368,67 @@ impl Folders {
     }
 }
 
-/// The name, among the claims, of the folder of this account's alone
-/// that closes a presence folder other accounts may write in.
-const PRESENCE_OWN: &str = "presence-own";
+/// How long from a store's opening a file in a closed leases folder
+/// that no link is kept for reads as its session at work: ten minutes,
+/// as long as a harness lets a run's lease stand unrenewed, and far
+/// past the five seconds, or sixty where refused, at which it opens its
+/// connection again and says every lease it holds.
+const NOT_KNOWN_FOR: jiff::SignedDuration = jiff::SignedDuration::from_mins(10);
 
-/// The folder among `claims` that closes `presence`, a presence folder
-/// other accounts may write in. None where no link reaches it from the claims, as across
+/// The subject of the lease such a file is read as: a background
+/// command's, which every reader of the holdings takes as its session
+/// waiting on work of its own.
+const NOT_KNOWN: &str = "background command not known";
+
+/// How many things the log says of a leases folder, a file of a
+/// closed one that is none of this account's each, for each store
+/// opened.
+const LAID_NAMED_MOST: usize = 64;
+
+/// When a store opened now is taken to have opened: now, or as long
+/// before it as a test asks.
+fn opened() -> jiff::Timestamp {
+    let now = jiff::Timestamp::now();
+    #[cfg(test)]
+    let now = now - OPENED_AGO.get();
+    now
+}
+
+/// Whether the file `name` in `holdings`, a leases folder one of this
+/// account's closes, is none this account wrote there: the name is
+/// only looked at, and nothing of the file is read.
+fn laid_in(holdings: &Folder, name: &str) -> bool {
+    matches!(holdings.file(name), Err(error) if error.kind() == io::ErrorKind::PermissionDenied)
+}
+
+/// What the file `name` of a closed leases folder, which no link is
+/// kept for, is read as until `until`: the session its name says
+/// holding one heavy lease for a background command, so no reader
+/// takes it as idle on the word of a file that says nothing. None
+/// where its name is no session's.
+fn not_known(name: &str, until: jiff::Timestamp) -> Option<Value> {
+    let session = safe(name.strip_suffix(".json")?).ok()?;
+    let lease = serde_json::json!({"kind": "heavy", "subject": NOT_KNOWN, "until": until});
+    Some(serde_json::json!({"session": session, "leases": [lease]}))
+}
+
+/// The folder among `claims`, `<kind>-own`, that closes `shared`, the
+/// presence or the leases folder as `kind` names it, which other
+/// accounts may write in. None where no link reaches it from the
+/// claims, as across
 /// two file systems or on one that keeps no second name: it is then
 /// read as it was before and the log says so, once for each store,
 /// since the work comes before the close. Nothing an account that may
 /// write in it can bring about answers so ([`Folder::links_from`]):
 /// any other failure is refused, and the folder with it.
-fn closing(presence: &Folder, claims: &Path) -> io::Result<Option<Folder>> {
-    let own = Folder::own_at(&claims.join(PRESENCE_OWN))?;
-    let links = presence.links_from(&own)?;
+fn closing(shared: &Folder, claims: &Path, kind: &str) -> io::Result<Option<Folder>> {
+    let own = Folder::own_at(&claims.join(format!("{kind}-own")))?;
+    let links = shared.links_from(&own)?;
     #[cfg(test)]
     let links = links && !UNLINKED.get();
     if !links {
         said!(
-            "other accounts may write in the presence folder and no link reaches it from \
+            "other accounts may write in the {kind} folder and no link reaches it from \
              {}, so it isn't closed and a file one lays there is read as this node's own: \
              keep both on one file system, then start this node again",
             claims.display()
@@ -1893,9 +2051,22 @@ impl Store for Folders {
     }
 
     fn holdings(&self) -> Vec<Value> {
-        let Ok(holdings) = self.folder("leases") else {
-            return Vec::new();
+        let holdings = match self.folder("leases") {
+            Ok(holdings) => holdings,
+            Err(error) => {
+                // No file's name, so it is said once among them.
+                if self.says_first("").is_some() {
+                    said!(
+                        "the leases folder can't be read, so every session reads as holding \
+                         none: {error}"
+                    );
+                }
+                return Vec::new();
+            }
         };
+        if holdings.closed() {
+            return self.holdings_closed(&holdings);
+        }
         records_in(&holdings)
             .filter_map(|name| read_in::<Value>(&holdings, &name))
             .collect()
@@ -1927,7 +2098,7 @@ impl Store for Folders {
         let holdings = self.folder("leases")?;
         // A holding of this machine's goes with its session, once that is
         // carried here from `machine`.
-        if let Some(held) = read_in::<Value>(&holdings, &file)
+        if let Some(held) = Self::standing(&holdings, &file)
             && held.get(MACHINE).and_then(Value::as_str) != Some(machine)
             && (held.get(MACHINE).is_some() || self.carried(session, machine)?.is_none())
         {
@@ -1981,10 +2152,17 @@ impl Store for Folders {
         }
         let holdings = self.folder("leases")?;
         // One that doesn't read is no holding anyone reads: written
-        // over, but never taken away as the session's own.
-        let standing = read_in::<Value>(&holdings, &file);
+        // over, but never taken away as the session's own; unless the
+        // folder is closed and it is a file this account didn't write
+        // and keeps no word under the name of, which stands for
+        // nothing but would read as the session at work.
+        let standing = Self::standing(&holdings, &file);
         if leases.is_empty() {
-            if standing.is_some_and(|standing| super::own_holding(session, &standing)) {
+            let goes = match &standing {
+                Some(standing) => super::own_holding(session, standing),
+                None => holdings.closed() && laid_in(&holdings, &file),
+            };
+            if goes {
                 return self.put_holding(&holdings, &file, None);
             }
             return Ok(());
@@ -2001,7 +2179,7 @@ impl Store for Folders {
     fn let_go_own_leases(&self, session: &str, wrote: &[Value]) -> io::Result<()> {
         let file = format!("{}.json", safe(session)?);
         let holdings = self.folder("leases")?;
-        let stands = read_in::<Value>(&holdings, &file).is_some_and(|standing| {
+        let stands = Self::standing(&holdings, &file).is_some_and(|standing| {
             super::own_holding(session, &standing)
                 && standing.get("leases").and_then(Value::as_array) == Some(&wrote.to_vec())
         });

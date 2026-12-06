@@ -703,7 +703,13 @@ pub trait Store: Clone + Send + Sync + 'static {
     fn gone(&self) -> Vec<Presence>;
 
     /// Every holding of leases kept here, as the mesh writes them: one per
-    /// session, this machine's and those carried from others.
+    /// session, this machine's and those carried from others. Where
+    /// another account may write among them, each is what this store's
+    /// account last wrote, whatever stands there now; and a file it
+    /// didn't write, which may be a session's from before that rule,
+    /// reads for ten minutes from the store's opening as that session
+    /// holding one heavy lease for a background command, and as none
+    /// from then.
     fn holdings(&self) -> Vec<Value>;
 
     /// The leases each of this machine's sessions holds that another
