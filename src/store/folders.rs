@@ -7046,6 +7046,14 @@ mod tests {
             json!({"session": "s-own", "leases": [change]}),
         ];
         assert_eq!(held(&store), kept, "what the node wrote is read");
+        // A write cut short may leave a second link of a name.
+        let older = dir.path().join("claims/leases-own/s-own.json@1");
+        let none = json!({"session": "s-own", "leases": []});
+        fs::write(&older, none.to_string()).expect("a link left");
+        (fs::File::options().write(true).open(&older))
+            .and_then(|link| link.set_modified(std::time::UNIX_EPOCH))
+            .expect("written long before");
+        assert_eq!(held(&store), kept, "the link written later is read");
 
         let until = "2999-01-01T00:00:00Z";
         let heavy = json!({"kind": "heavy", "subject": "background sleep 1", "until": until});
@@ -7080,8 +7088,10 @@ mod tests {
         assert_eq!(held(&store), kept, "written over or gone, as written");
         assert_eq!(held(&store), kept, "at each reading");
         assert_eq!(lines_saying("s-own.json"), 1, "the name is said, once");
+        OPENED_AGO.set(TEN_MINUTES);
         let again = Folders::open(&dir.path().join("mesh"), &dir.path().join("claims"))
             .expect("the folders open again");
+        OPENED_AGO.set(Duration::ZERO);
         assert_eq!(held(&again), kept, "and by a store opened after");
 
         store
@@ -7090,6 +7100,29 @@ mod tests {
         store.put_leases("s-far", "osprey", &[]).expect("nor it");
         assert_eq!(held(&store), [json!(null); 0], "let go, each is gone");
         assert!(!leases.join("s-own.json").exists(), "with its name");
+    }
+
+    // What crosses a link is read once and kept while nothing moves
+    // it. A holding read by its link may be let go while its name
+    // holds nothing, which changes no file a watch sees: it is moved
+    // all the same, so a lease let go crosses no more.
+    #[tokio::test]
+    async fn a_holding_let_go_while_its_name_holds_nothing_crosses_no_more() {
+        let (_dir, store, leases) = room();
+        let change = json!({"kind": "change", "subject": "core.nix:flake.nix"});
+        let own = json!({"session": "s-own"});
+        store.put_own_presence("s-own", &own).expect("kept");
+        (store.put_own_leases("s-own", std::slice::from_ref(&change))).expect("its leases kept");
+        fs::remove_file(leases.join("s-own.json")).expect("taken away");
+        let _watch = store.changes().expect("the store tells its changes");
+        assert_eq!(
+            store.carried_leases().get("s-own"),
+            Some(&vec![change]),
+            "its name gone, what the node wrote crosses"
+        );
+        (store.put_own_leases("s-own", &[])).expect("it holds nothing");
+        let crossing = store.carried_leases();
+        assert!(crossing.is_empty(), "let go, it crosses no more");
     }
 
     // A file another account laid under a session's name stands for
