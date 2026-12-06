@@ -13766,8 +13766,16 @@ impl<S: Store> Shared<S> {
     /// the person hears the carry failed rather than seeing its session
     /// stand as a cell nobody knows. `proven` is the link's end's word
     /// that its key proved `from`, which only a room takes
-    /// ([`Self::relayed_start`]).
-    async fn relayed_over(&self, from: &str, asked: Start, proven: bool) -> Reply {
+    /// ([`Self::relayed_start`]), and `made` its word that `from` is
+    /// the machine that made this one, by which a room takes the relay
+    /// as a machine a person works at takes any
+    /// ([`Self::is_its_makers`]).
+    async fn relayed_marked(
+        &self,
+        from: &str,
+        asked: Start,
+        (proven, made): (bool, bool),
+    ) -> Reply {
         if asked.command.is_empty() {
             return Err("nothing to start: name a program".to_owned());
         }
@@ -13804,14 +13812,15 @@ impl<S: Store> Shared<S> {
             },
         };
         if sessions.is_empty() {
-            return self.relayed_start((from, proven), asked).await;
+            return self.relayed_start((from, proven, made), asked).await;
         }
         // A resend under the name of a start that landed, or is landing,
         // is answered that start, which starts nothing more, rather than
         // refused for the session it started being live. Joined here, not
         // led: one under no such name is judged below before it leads.
         if let Some(said) = asked.once.as_deref() {
-            let (by, _) = self.judged().await?;
+            // Under the name its start leads by ([`Self::relayed_start`]).
+            let (_, (by, ..)) = self.judged_relaying(proven && made, &asked).await?;
             let name = once::Name::of(by, None, said)?;
             let now = jiff::Timestamp::now().as_millisecond();
             match self.onces.joins(&name, now) {
@@ -13845,9 +13854,16 @@ impl<S: Store> Shared<S> {
         }
         // Held only across its start: once that answers, its holder's
         // record says it is held, or it failed and may be asked again.
-        let started = self.relayed_start((from, proven), asked).await;
+        let started = self.relayed_start((from, proven, made), asked).await;
         self.let_reopenings_go(&holds);
         started
+    }
+
+    /// As [`Self::relayed_marked`], by an end that says nothing of the
+    /// machine that made this one.
+    #[cfg(test)]
+    async fn relayed_over(&self, from: &str, asked: Start, proven: bool) -> Reply {
+        self.relayed_marked(from, asked, (proven, false)).await
     }
 
     /// As [`Self::relayed_over`], over a link whose key proved nothing.
@@ -14099,13 +14115,64 @@ impl<S: Store> Shared<S> {
         asker::relays(self.client, by) && !(proven && self.processes.is_unattended())
     }
 
-    /// Starts what `from` relayed here, once any reopening in it is
-    /// judged ([`Self::relayed_over`]), where `proven` says the link's
-    /// key proved `from`, or, of a sibling room, that this node's own
-    /// dial reached it.
-    async fn relayed_start(&self, (from, proven): (&str, bool), asked: Start) -> Reply {
+    /// Whether a relay or a run that came said `made`, the word of this
+    /// machine's end of a link that its key proved the other end and
+    /// that this machine's record of its making names it
+    /// ([`Request::Relayed`]), is taken as that machine's: only where no
+    /// person works, where this node tells every asker an agent's and
+    /// so can't tell what the machine that made it sends from a room
+    /// beside it's; only of an asker that speaks for a link
+    /// ([`link_end::speaks_for_a_link`]), under `claims`, which no
+    /// session or fenced process here is; and only where sessions run
+    /// as an account of their own, so none of them opens this socket
+    /// to say the word. That machine's node judged, counted and booked
+    /// what it sends, its person's and its agents' alike, so it is
+    /// taken as a machine a person works at takes what any link's end
+    /// relays. Where a person works the word changes nothing.
+    fn is_its_makers(&self, made: bool, claims: &[String]) -> bool {
+        let (client, began) = (self.client, self.client_started);
+        made && self.processes.is_unattended()
+            && self.starts_apart
+            && link_end::speaks_for_a_link(client, began, claims, &self.processes)
+    }
+
+    /// Whether `asked`, relayed here and said `made` or not by its
+    /// link's end, is its maker's ([`Self::is_its_makers`]), and who
+    /// relays it, the sessions claiming that asker and the session it
+    /// counts toward, as [`Self::judged_charging`] tells them: the
+    /// person where it is its maker's, as a link's end is told where a
+    /// person works. A carry's arrival is no maker's by this word: the
+    /// look before it is judged as its asker's still, so its start is
+    /// too.
+    async fn judged_relaying(
+        &self,
+        made: bool,
+        asked: &Start,
+    ) -> Result<(bool, (By, Vec<String>, Option<String>)), String> {
         let (by, claims, charged) = self.judged_charging().await?;
-        if !self.relays_as_the_persons(by, proven) {
+        let makers = !asked.carries && self.is_its_makers(made, &claims);
+        let by = if makers { By::Person } else { by };
+        Ok((makers, (by, claims, charged)))
+    }
+
+    /// Starts what `from` relayed here, once any reopening in it is
+    /// judged ([`Self::relayed_marked`]), where `proven` says the link's
+    /// key proved `from`, or, of a sibling room, that this node's own
+    /// dial reached it, and `made` that `from` is the machine that made
+    /// this one, whose relay a room takes as the person's
+    /// ([`Self::is_its_makers`]): in the fence it declares and no
+    /// other, one declaring none as the person's own start begins
+    /// here, and booked as relayed from `from`.
+    async fn relayed_start(&self, (from, proven, made): (&str, bool, bool), asked: Start) -> Reply {
+        let (makers, (by, claims, charged)) =
+            self.judged_relaying(proven && made, &asked).await?;
+        if makers {
+            // Quoted, since its asker names it.
+            said!(
+                "a start relayed from {from:?} is taken as the person's: this machine's \
+                 end of a link says its key proved the machine that made this one"
+            );
+        } else if !self.relays_as_the_persons(by, proven) {
             return self
                 .relayed_as_an_agents((from, proven), (by, &claims, charged), asked)
                 .await;
@@ -15824,6 +15891,11 @@ impl<S: Store> Shared<S> {
             return Err("nothing to run: name a command".to_owned());
         }
         let (judged, sessions) = self.judged().await?;
+        // What the machine that made this one asked, as its link's end
+        // says, runs as where a person works: that machine's node
+        // judged who asked it, and says so in `by`.
+        let makers = asked.from.is_some() && self.is_its_makers(asked.made, &sessions);
+        let judged = if makers { By::Person } else { judged };
         // Only this node's link to another machine says a run came from
         // there, and it asks as no agent, so an agent here saying so is refused:
         // a run from elsewhere may stand in a tree shared with that machine.
@@ -15832,7 +15904,8 @@ impl<S: Store> Shared<S> {
                 // A link's end runs here as any process does, so it is
                 // told as an agent too: nothing here is the person's.
                 "no person works on this machine, so its node takes whoever asks it, a link's \
-                 end too, for an agent, and runs nothing asked from another machine"
+                 end too, for an agent, and runs nothing asked from another machine but the \
+                 one its link's end says made it"
                     .to_owned()
             } else {
                 format!(
@@ -16727,8 +16800,11 @@ async fn answered<S: Store>(shared: &Shared<S>, request: Result<Request, String>
             from,
             start,
             proven,
-            ..
-        }) => shared.relayed_over(&from, start, proven).await.into(),
+            made,
+        }) => shared
+            .relayed_marked(&from, start, (proven, made))
+            .await
+            .into(),
         Ok(Request::Sprout(asked)) => shared.sprout(asked).await,
         Ok(Request::Fork(asked)) => shared.fork(asked).await.into(),
         Ok(Request::Places {}) => shared.places().await.into(),
@@ -39090,7 +39166,8 @@ esac
             run_through(socket.clone(), far).await.err(),
             Some(
                 "no person works on this machine, so its node takes whoever asks it, a \
-                 link's end too, for an agent, and runs nothing asked from another machine"
+                 link's end too, for an agent, and runs nothing asked from another machine \
+                 but the one its link's end says made it"
                     .to_owned()
             ),
             "a run handed on from another machine is refused, saying why"
@@ -46085,6 +46162,194 @@ exec sleep 30 >/dev/null 2>&1
         );
     }
 
+    // KP0L6A's 93b90d67, 6 December 2026: a room started where no person
+    // works took what the machine that made it relays as it takes a
+    // room beside it's, an agent's start: strict where it declares no
+    // fence, which a room's launcher refuses, held to an agent's limits
+    // and stopped by the person's stop on agents. Its link's end says
+    // which relay its maker sent (`made`), and by that word the room
+    // takes it as a machine a person works at takes any relay.
+    #[tokio::test]
+    async fn a_room_takes_what_its_maker_relays_as_the_persons() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let (mut link, fenced) = a_room_opening_nothing(dir.path());
+        let given = dir.path().join("given");
+        let declaring_none = Start {
+            work: work(vec![Need::Machine("skiff".to_owned())]),
+            ..fenced.clone()
+        };
+        let mut strict = fenced.clone();
+        strict.work.fence = Some(DeclaredFence {
+            kind: FenceKind::Strict,
+            from: FenceFrom::Spawn,
+        });
+        assert_eq!(
+            made_as(&link, &given, (true, true), declaring_none.clone()).await,
+            Some("FENCED=fence"),
+            "one declaring no fence begins at the room's own level, its agent fence"
+        );
+        let book = fs::read_to_string(dir.path().join("starts.jsonl")).expect("a book");
+        let line: Value = serde_json::from_str(book.lines().last().expect("a line"))
+            .expect("the line is the book's");
+        assert_eq!(
+            (&line["by"], &line["relayed_from"], &line["refused"]),
+            (&json!("Person"), &json!("tern"), &Value::Null),
+            "booked as the person's, relayed from its maker: {line}"
+        );
+        assert_eq!(
+            made_as(&link, &given, (true, true), strict).await,
+            Some("FENCED=strict"),
+            "one declaring strict, as its maker judged it, strict and no other"
+        );
+        // A room beside it is key-proved too, and its end says no such
+        // word of it: an agent's start, as before.
+        assert_eq!(
+            made_as(&link, &given, (true, false), declaring_none.clone()).await,
+            Some("FENCED=strict"),
+            "a sibling's key-proved relay, said by no end to be its maker's, strict"
+        );
+        assert_eq!(
+            made_as(&link, &given, (false, true), declaring_none.clone()).await,
+            Some("FENCED=strict"),
+            "nor is the word taken of a link no key proved"
+        );
+        // A carry's arrival is judged as its look was, an agent's still.
+        let arriving = Start {
+            carries: true,
+            ..declaring_none.clone()
+        };
+        assert_eq!(
+            made_as(&link, &given, (true, true), arriving).await,
+            Some("FENCED=strict"),
+            "a carry's arrival isn't its maker's by this word"
+        );
+        // The person's stop on agents' starts was weighed by the node
+        // that relayed it, so it stops a sibling's here and not its
+        // maker's.
+        fs::write(dir.path().join("starts.stopped"), "").expect("the person's stop");
+        let stopped = link
+            .relayed_over("tern", declaring_none.clone(), true)
+            .await;
+        assert!(
+            stopped
+                .as_ref()
+                .is_err_and(|why| why.contains("the person stopped agents")),
+            "a sibling's is stopped: {stopped:?}"
+        );
+        assert_eq!(
+            made_as(&link, &given, (true, true), declaring_none.clone()).await,
+            Some("FENCED=fence"),
+            "its maker's isn't, as on a machine a person works at"
+        );
+        fs::remove_file(dir.path().join("starts.stopped")).expect("the stop is lifted");
+        // Where sessions run as the node's own account any of them
+        // opens this socket and says the word.
+        link.starts_apart = false;
+        assert_eq!(
+            made_as(&link, &given, (true, true), declaring_none.clone()).await,
+            Some("FENCED=strict"),
+            "where sessions run as its node's account the word is no proof"
+        );
+        link.starts_apart = true;
+        // A session's process forked from the pi that fenced it.
+        link.client = Some(50);
+        link.client_started = Some(500);
+        assert_eq!(
+            made_as(&link, &given, (true, true), declaring_none).await,
+            Some("FENCED=strict"),
+            "a fenced process saying its relay is its maker's, strict"
+        );
+    }
+
+    /// The fence `link` starts `start` in, relayed from tern by an end
+    /// that says `proven` and `made` as given, asked as its socket is,
+    /// by the words its holder's stand-in keeps in `given`.
+    async fn made_as(
+        link: &Shared<Memory>,
+        given: &Path,
+        (proven, made): (bool, bool),
+        start: Start,
+    ) -> Option<&'static str> {
+        let relayed = Request::Relayed {
+            from: "tern".to_owned(),
+            start,
+            proven,
+            made,
+        };
+        match answered(link, Ok(relayed)).await {
+            Answer::Ok(_) => fence_given(given),
+            Answer::Err(why) => panic!("it starts here: {why}"),
+            Answer::Refused(refused) => panic!("it starts here: {}", refused.why),
+        }
+    }
+
+    // The same ruling, of a run: a room ran nothing asked from another
+    // machine, its maker's packing among it. What its link's end says
+    // its maker asked runs as on a machine a person works at: the
+    // person's as theirs, an agent's in the fence its maker's node
+    // judged it in.
+    #[tokio::test]
+    async fn a_room_runs_what_its_maker_asks_and_nothing_a_room_beside_does() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let (mut link, _fenced) = a_room_opening_nothing(dir.path());
+        let from_tern = |by: By, made: bool| Run {
+            from: Some("tern".to_owned()),
+            by: Some(by),
+            made,
+            ..run_of("skiff", SAYS_ITS_FENCE)
+        };
+        let nothing = "runs nothing asked from another machine but the one its link's end \
+                       says made it";
+        let persons = ran_on(&link, from_tern(By::Person, true)).await;
+        assert_eq!(
+            persons.as_deref().map(String::from_utf8_lossy),
+            Ok("unfenced\n".into()),
+            "the person's run its maker hands on runs as theirs"
+        );
+        let agent = By::Agent(crate::declared::Kind::Strict);
+        let agents = ran_on(&link, from_tern(agent, true)).await;
+        assert_eq!(
+            agents.as_deref().map(String::from_utf8_lossy),
+            Ok("strict\n".into()),
+            "an agent's, through the launcher of the fence its maker judged it in"
+        );
+        let siblings = ran_on(&link, from_tern(By::Person, false)).await;
+        assert!(
+            matches!(&siblings, Err(why) if why.contains(nothing)),
+            "a room beside's, which no end says made this one, runs nothing: {siblings:?}"
+        );
+        link.starts_apart = false;
+        let shared = ran_on(&link, from_tern(By::Person, true)).await;
+        assert!(
+            matches!(&shared, Err(why) if why.contains(nothing)),
+            "where sessions run as its node's account the word is no proof: {shared:?}"
+        );
+        link.starts_apart = true;
+        link.client = Some(50);
+        link.client_started = Some(500);
+        let forged = ran_on(&link, from_tern(By::Person, true)).await;
+        assert!(
+            matches!(&forged, Err(why) if why.contains(nothing)),
+            "a fenced process saying its run is its maker's runs nothing: {forged:?}"
+        );
+    }
+
+    /// What the run `asked` of `link` wrote as it ran, or why it ran
+    /// nothing.
+    async fn ran_on(link: &Shared<Memory>, asked: Run) -> Result<Vec<u8>, String> {
+        let (_, mut said) = link.run(asked).await?;
+        let mut out = Vec::new();
+        loop {
+            let ran = tokio::time::timeout(PATIENCE, said.recv()).await;
+            match ran.expect("the run ends in time") {
+                Some(Ran::Out(piece)) => out.extend(run::bytes(&piece).expect("base64")),
+                Some(Ran::Err(_)) => {}
+                Some(Ran::Exited(_)) | None => return Ok(out),
+                Some(Ran::Failed(why)) => return Err(why),
+            }
+        }
+    }
+
     // A room keeps the fence a proven relay declares only where the
     // session it opens is told: a new one, or one pi reopens as a bare
     // `--session` reads. One pi picks itself, or any program but pi,
@@ -46885,6 +47150,12 @@ exec sleep 30 >/dev/null 2>&1
         link.relayed_over("tern", start, proven)
             .await
             .expect("it starts here");
+        fence_given(given)
+    }
+
+    /// The fence the words a holder's stand-in keeps in `given` say it
+    /// was started in.
+    fn fence_given(given: &Path) -> Option<&'static str> {
         let words = fs::read_to_string(given).expect("the holder was given its words");
         [
             "FENCED=fence",

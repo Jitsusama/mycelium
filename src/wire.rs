@@ -89,9 +89,9 @@ pub enum Request {
         /// agents' alike, so by this word a node that takes no asker
         /// for the person may tell it from any other machine's relay.
         /// Left out when not, so an older node still reads the start.
-        /// Only a link's end says it. No node believes it of any asker
-        /// yet; one that does must take it only of an asker that
-        /// speaks for a link.
+        /// Only a link's end says it. A node believes it only where no
+        /// person works and its sessions run as an account of their
+        /// own, and only of an asker that speaks for a link.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         made: bool,
     },
@@ -806,8 +806,8 @@ pub struct Run {
     /// as for a start it relays ([`Request::Relayed`]). Left out where
     /// false, so a node from before it reads a run as it did. Only a
     /// link's end says it: what a far end says of it is dropped as the
-    /// run is heard. No node believes it of any asker yet; one that
-    /// does must take it only of an asker that speaks for a link.
+    /// run is heard. A node believes it as it does a start's, and
+    /// only of an asker that speaks for a link.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub made: bool,
 }

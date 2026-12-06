@@ -930,7 +930,8 @@ The lines are:
    A record that can't be read, or that names none or another, says
    it of none; where none is kept as a link opens, the first end a
    key proved to say it made this machine is kept, as for a carry
-   said `proven`. No node reads `made` yet.
+   said `proven`. A node where no person works takes a start so said
+   as one where a person works takes any relay (The Socket).
    That node takes `"Relayed"` as a linked node's only from its own
    process or one it judges the person's, as a link's end is: none in
    an agent's unit, below a pi or a session's claim, or barred or
@@ -1124,7 +1125,8 @@ The lines are:
     hands a run to its node says it only of one the machine kept as
     having made this one asked over a link a key proved, by the
     record and the test a start it relays is said `made` by (frame
-    8), and no node reads it yet. A run
+    8), and a node where no person works runs it by that word
+    (The Socket). A run
     saying `asked_by` is asked
     only of an end saying `plain_runs`. Only the end that dialled asks a
     run: the dialled end refuses one its node asks, since its link runs
@@ -2257,7 +2259,8 @@ Three seams shape a link:
   that with the fault in the log, and none is run narrower. No
   node reads `proven` yet. Where no person works, as a node
   started `--unattended` says, a node runs nothing asked from another
-  machine, so there this rule lets nothing run until that node
+  machine but the one that made it (The Socket), so there this rule
+  lets nothing run until that node
   takes the mark; a machine that declares itself a worker where a
   person works runs it as any run a proven machine asks,
   strictly fenced. A run is asked only by the end that dialled
@@ -8433,7 +8436,8 @@ there, since its node runs as fenced as the agents beside it and
 nothing else would tell them apart. That holds for every word the node
 takes only from the person, a steer claiming the person and their own
 login's acts too, and for a link's end run there, so a run another
-machine asked is refused, saying so, and so is a carry the person asks
+machine asked is refused, saying so, unless its end says the machine
+that made this one asked it (below), and so is a carry the person asks
 of it from another machine, since the link's end claims the person on
 their behalf. A `Steer` and a carry's `Takes` each have a `proven`,
 left out unless true, for the word that is to change that: what a
@@ -8481,6 +8485,26 @@ a node is run on a room only where the room's making wrote it. A
 request
 written without it reads as before, by a node built before it too,
 and such a node reads one that says it as one that doesn't.
+A `Relayed` start and a run each have a `made`, left out unless
+true: the word of this machine's end of a link that its key proved
+the other end and that the `made-by` record names it (frame 8). A
+node where no person works takes a start so said, and said `proven`,
+as one where a person works takes any relay: as the person's by its
+maker's relay, in the fence it declares and no other, one declaring
+none beginning as the person's own start does there, booked as
+relayed from that machine and held to no agent's limit or stop here,
+since its maker's node judged, counted and booked it; the log says
+it was so taken. It runs a run so said as such a machine does: the
+person's as theirs, an agent's through the launcher of the fence its
+maker's node judged it in. The word is taken only of an asker that
+is the end of a link, and only where the node's own sessions run as
+an account of their own, so none of them opens its socket to say
+it. A carry's arrival is no maker's by it: its look is judged as
+its asker's still, so its start is too. Every other relay stays an
+agent's start there, the key-proved one of a room beside it among
+them, and every other run asked from another machine is refused.
+Where a person works the word changes nothing. It is as good as the
+`made-by` record, as a carry's is.
 That a node is unattended is a flag on its command line rather than
 a word declared, since a file can fail to be read, and its node says
 it to its realm as its machine's `attended`. A
