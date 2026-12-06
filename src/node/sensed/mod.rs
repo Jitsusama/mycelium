@@ -167,10 +167,19 @@ struct Held {
     /// Each sense's record, by the session its cell is kept by and the
     /// id its want goes by.
     records: BTreeMap<(String, String), Record>,
+    /// What each room this node tells last asked of, kept a while
+    /// past its ask and never put to rest.
+    rooms: rooms::Rooms,
     /// Whether what rests in the file is no longer what is held.
     unrested: bool,
     /// Whether lanes say into the tray ([`lanes`]), never unset.
     lanes: bool,
+}
+
+/// Whether some sense of `records` is of `unit` or of one above it,
+/// or some room of `rooms` asks of it.
+fn sensed(records: &BTreeMap<(String, String), Record>, rooms: &rooms::Rooms, unit: &Unit) -> bool {
+    records.values().any(|record| record.senses(unit)) || rooms.sense(unit)
 }
 
 /// What the cells of this machine are told.
@@ -298,8 +307,8 @@ impl Tray {
 
     /// Takes `lines`, what a receptor of `source` said its units hold
     /// at `now` (milliseconds since the epoch): each of a unit some
-    /// sense here is of is kept, and where it moved, every sense that
-    /// takes it is told. A line that is none of the source's is refused
+    /// sense here is of, or some room asks of, is kept, and where it
+    /// moved, every sense that takes it is told. A line that is none of the source's is refused
     /// whole and the rest are still taken.
     ///
     /// # Errors
@@ -322,9 +331,11 @@ impl Tray {
             seq,
             units,
             records,
+            rooms,
             unrested,
             ..
         } = &mut *held;
+        rooms.let_go();
         let (mut room, mut full) = (reads.room(units.keys()), false);
         for line in lines {
             let said = match reads.line(line) {
@@ -334,7 +345,7 @@ impl Tray {
                     continue;
                 }
             };
-            if !records.values().any(|record| record.senses(&said.unit)) {
+            if !sensed(records, rooms, &said.unit) {
                 found.unwanted += 1;
                 continue;
             }
@@ -354,8 +365,9 @@ impl Tray {
                 continue;
             }
             if was.is_none() && room == 0 && !full {
-                // Those no sense is of any longer go first, once a saying.
-                units.retain(|unit, _| records.values().any(|record| record.senses(unit)));
+                // Those neither a sense nor a room is of any longer go
+                // first, once a saying.
+                units.retain(|unit, _| sensed(records, rooms, unit));
                 (room, full) = (reads.room(units.keys()), true);
             }
             if was.is_none() && room == 0 {
