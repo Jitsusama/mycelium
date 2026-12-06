@@ -162,6 +162,13 @@ const SHORT_SAID_EACH: Duration = Duration::from_secs(60);
 /// Numbers each staged write of this process, so no two share a file.
 static STAGED: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(test)]
+thread_local! {
+    /// Whether a store this thread opens finds no link can be made into
+    /// its presence folder, as a test asks.
+    static UNLINKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// The harness mesh's folders on this machine.
 #[derive(Debug, Clone)]
 pub struct Folders {
@@ -6489,5 +6496,167 @@ mod tests {
             (tern.state, tern.stopped),
             "and read back the same"
         );
+    }
+
+    /// A store whose presence folder its group may write in, as a worker
+    /// machine's is, with the folders it is kept in: the mesh's presence
+    /// and the one of the account's own that closes it.
+    fn shared() -> (tempfile::TempDir, Folders, PathBuf, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let presence = dir.path().join("mesh").join("presence");
+        fs::create_dir_all(&presence).expect("the presence folder");
+        fs::set_permissions(&presence, fs::Permissions::from_mode(0o770)).expect("shared");
+        let claims = dir.path().join("claims");
+        let folders = Folders::open(&dir.path().join("mesh"), &claims).expect("the folders open");
+        (dir, folders, presence, claims.join("presence-own"))
+    }
+
+    /// The sessions `store` reads a presence of, in order.
+    fn read_of_store(store: &Folders) -> Vec<String> {
+        let mut sessions: Vec<String> = (store.presences().into_iter())
+            .map(|one| one.session)
+            .collect();
+        sessions.sort();
+        sessions
+    }
+
+    /// How many lines this thread's log holds that say `what`.
+    fn lines_saying(what: &str) -> usize {
+        let said = crate::lines::said();
+        said.iter().filter(|line| line.contains(what)).count()
+    }
+
+    /// How many names the folder at `own` holds; none where it isn't
+    /// there.
+    fn names_in(own: &Path) -> usize {
+        fs::read_dir(own).map_or(0, Iterator::count)
+    }
+
+    // The security desk's row of 5 December 2026: a worker machine's
+    // presence folder is one every seat's account may write in, so a
+    // seat could lay a file there, or give one of the node's own files
+    // another session's name, and the node read it as its own word of
+    // that session: who holds it, where it is held, whether it parked.
+    // A dialled-in link's end writes presences from a process of its
+    // own, so what the node wrote is known by no mark in one process:
+    // whoever writes one as the node's account keeps a link to that
+    // very file in a folder of the account's alone, and in a shared
+    // folder a presence is read only where it is the file that link
+    // names (the owner's ruling of 6 December 2026).
+    #[test]
+    fn a_presence_in_a_shared_folder_is_read_only_where_the_node_wrote_it() {
+        let (dir, store, presence, own) = shared();
+        let put = |session: &str| {
+            store
+                .put_presence(session, "tern", &json!({"session": session}))
+                .expect("kept");
+        };
+        put("s-near");
+        put("s-far");
+        assert_eq!(read_of_store(&store), ["s-far", "s-near"], "its own read");
+        assert_eq!(names_in(&own), 2, "each with a link of the account's own");
+
+        // A seat lays one, saying what the node's own would.
+        let laid = presence.join("s-laid.json");
+        let says = json!({"session": "s-laid", "machine": "tern", "heldAs": "5e551011"});
+        fs::write(&laid, says.to_string()).expect("a file is laid");
+        let read = store.reading();
+        let held: Vec<&str> = (read.presences.iter().map(|one| one.session.as_str())).collect();
+        assert!(!held.contains(&"s-laid"), "a laid file is no presence");
+        assert!(read.whole, "and the reading without it is whole");
+        assert_eq!(lines_saying("s-laid.json"), 1, "it is said by its file");
+        put("s-third");
+        assert_eq!(read_of_store(&store), ["s-far", "s-near", "s-third"]);
+        assert_eq!(lines_saying("s-laid.json"), 1, "and said once");
+        // Nor does the node vouch for it: its time stands as laid.
+        let aged = SystemTime::UNIX_EPOCH + Duration::from_secs(86_400);
+        (fs::File::options().append(true).open(&laid))
+            .and_then(|file| file.set_modified(aged))
+            .expect("its time is set back");
+        store.keep_presence("s-laid", "tern").expect("nothing kept");
+        let touched = fs::metadata(&laid).and_then(|meta| meta.modified()).ok();
+        assert_eq!(touched, Some(aged), "a laid file is never touched");
+
+        // One of the node's own given another session's name is that
+        // session's no more than a laid one is.
+        fs::rename(presence.join("s-far.json"), presence.join("s-near.json")).expect("renamed");
+        assert_eq!(read_of_store(&store), ["s-third"], "neither name reads");
+
+        // Written again by the node, each name is its own word again,
+        // and no link is left of the file written over.
+        put("s-near");
+        put("s-laid");
+        assert_eq!(read_of_store(&store), ["s-laid", "s-near", "s-third"]);
+        store.remove_presence("s-laid", "tern").expect("let go");
+        assert!(!laid.exists(), "let go, its file goes");
+        store.remove_presence("s-third", "tern").expect("let go");
+        assert_eq!(read_of_store(&store), ["s-near"]);
+        // What is left is the one that stands and the link of the file
+        // a seat renamed away, which the node never saw go.
+        assert_eq!(names_in(&own), 2, "a link goes with its presence");
+
+        // A store opened again sweeps the links whose file is gone.
+        fs::remove_file(presence.join("s-near.json")).expect("a seat takes it away");
+        let again = Folders::open(&dir.path().join("mesh"), &dir.path().join("claims"))
+            .expect("the folders open again");
+        assert_eq!(names_in(&own), 0, "no link outlasts its file past a start");
+        assert!(read_of_store(&again).is_empty());
+    }
+
+    // The switch to it: a presence a build from before wrote has no
+    // link of the account's own, so it reads as none until it is
+    // written again, as a link's redial and a worker's next word do.
+    // Nothing sent to its session meanwhile is lost for that: the line
+    // is kept, and stands to be sent once the presence does (a link
+    // holds a line back until a session by its address stands, as
+    // `a_message_for_a_peer_elsewhere_waits_for_its_first_presence_there`
+    // proves of it).
+    #[test]
+    fn a_presence_from_before_the_own_link_is_none_until_written_again() {
+        let (_dir, store, presence, _own) = shared();
+        let said = json!({"session": "s-old", "machine": "tern", "addresses": ["7OLD01"]});
+        write_over(&presence, "s-old", &said);
+        assert!(
+            read_of_store(&store).is_empty(),
+            "one written before the link is read as none"
+        );
+        let id = "1793046604647-0FX11G-875563-952d5879";
+        let line = json!({"from": "0FX11G", "groups": ["@7OLD01"], "text": "for it"});
+        assert!(store.put_message(id, &line).expect("the line is kept"));
+        assert_eq!(store.message(id), Some(line.clone()), "kept meanwhile");
+
+        let again = json!({"session": "s-old", "addresses": ["7OLD01"]});
+        (store.put_presence("s-old", "tern", &again)).expect("written again over the old file");
+        let stands = store.presences();
+        assert_eq!(stands.len(), 1, "written again, it stands: {stands:?}");
+        assert_eq!(stands[0].session, "s-old");
+        assert_eq!(
+            store.message(id),
+            Some(line),
+            "and its line is there to send"
+        );
+        assert_eq!(store.message_ids(1_793_046_604_647), [id]);
+    }
+
+    // Where no link can be made from the account's own folder into the
+    // shared one, as across two file systems, closing it would read
+    // every session as none. The work comes first: the folder is read
+    // as it was before, and the log says once that it isn't closed.
+    #[test]
+    fn a_shared_folder_no_link_reaches_is_read_as_before_and_said_not_closed() {
+        UNLINKED.set(true);
+        let (_dir, store, presence, own) = shared();
+        UNLINKED.set(false);
+        let says = json!({"session": "s-laid", "machine": "tern"});
+        fs::write(presence.join("s-laid.json"), says.to_string()).expect("a file is laid");
+        (store.put_presence("s-near", "tern", &json!({"session": "s-near"}))).expect("kept");
+        assert_eq!(
+            read_of_store(&store),
+            ["s-laid", "s-near"],
+            "read as before"
+        );
+        assert_eq!(names_in(&own), 0, "with no link kept");
+        assert_eq!(lines_saying("isn't closed"), 1, "and said so once");
     }
 }
