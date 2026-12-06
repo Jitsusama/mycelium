@@ -587,11 +587,11 @@ mod tests {
             ),
             (
                 desk(r#""reason": "review-done", "by": ["osprey-dev"]"#),
-                "unknown variant `review-done`".to_owned(),
+                format!("{of} gives no reason an item is asked for"),
             ),
             (
                 desk(r#""reason": "review-asked", "by": ["osprey-dev"], "loudness": 11"#),
-                "unknown field `loudness`".to_owned(),
+                format!("{of} holds a field no desk has"),
             ),
             (
                 r#"{"say": ["github"], "desks": [{"quest": "../QEST-20261118-KESTRL",
@@ -610,6 +610,89 @@ mod tests {
             assert!(
                 !why.contains("osprey") && !why.contains("wren"),
                 "the line of a table refused names a login: {why}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_desk_is_refused_in_the_nodes_own_words_and_never_in_what_it_wrote() {
+        let desk = |rest: &str| {
+            format!(
+                r#"{{"say": ["github"], "desks": [{{"quest": "QEST-20261118-KESTRL", {rest}}}]}}"#
+            )
+        };
+        let table = |desks: &str| format!(r#"{{"say": ["github"], "desks": {desks}}}"#);
+        let asked = r#""reason": "review-asked""#;
+        let of = "the desk of QEST-20261118-KESTRL";
+        let no_logins = format!("{of} says `by` as what is no list of logins");
+        let no_repos = format!("{of} says `in` as what is no list of repositories");
+        let no_reason = format!("{of} gives no reason an item is asked for");
+        for (text, expected) in [
+            // A login where the list of them goes, which a reader's own
+            // words for a wrong shape would say back.
+            (desk(&format!(r#"{asked}, "by": "osprey-dev""#)), &no_logins),
+            (desk(&format!(r#"{asked}, "by": ["wren", 7]"#)), &no_logins),
+            (
+                desk(&format!(r#"{asked}, "by": {{"osprey-dev": true}}"#)),
+                &no_logins,
+            ),
+            (desk(&format!(r#"{asked}, "by": null"#)), &no_logins),
+            // An `in` that names no repository is never every one.
+            (
+                desk(&format!(r#"{asked}, "by": ["osprey-dev"], "in": null"#)),
+                &no_repos,
+            ),
+            (
+                desk(&format!(
+                    r#"{asked}, "by": ["osprey-dev"], "in": "wren/tern""#
+                )),
+                &no_repos,
+            ),
+            (
+                desk(&format!(
+                    r#"{asked}, "by": ["osprey-dev"], "in": ["jsama/tern", 7]"#
+                )),
+                &no_repos,
+            ),
+            (
+                desk(r#""reason": "wren", "by": ["osprey-dev"]"#),
+                &no_reason,
+            ),
+            (
+                desk(r#""reason": ["review-asked"], "by": ["osprey-dev"]"#),
+                &no_reason,
+            ),
+            (desk(r#""by": ["osprey-dev"]"#), &no_reason),
+            (
+                desk(&format!(
+                    r#"{asked}, "by": ["osprey-dev"], "wren": "osprey-dev""#
+                )),
+                &format!("{of} holds a field no desk has"),
+            ),
+            (
+                table(r#""osprey-dev""#),
+                &"`desks` is no list of desks".to_owned(),
+            ),
+            (table("null"), &"`desks` is no list of desks".to_owned()),
+            (
+                table(r#"["osprey-dev"]"#),
+                &"a desk is no set of fields".to_owned(),
+            ),
+            (
+                table(&format!(r#"[{{"quest": ["wren"], {asked}, "by": ["osprey-dev"]}}]"#)),
+                &"a desk names its quest by what is no quest's id".to_owned(),
+            ),
+        ] {
+            let (read, why) = table_of(&text);
+            assert_eq!(read, Table::silent(), "{text} left a source speaking");
+            let why = why.expect("why a table isn't taken is said");
+            assert!(
+                why.contains(expected.as_str()),
+                "{text} wasn't refused as {expected:?}: {why}"
+            );
+            assert!(
+                !why.contains("osprey") && !why.contains("wren"),
+                "the line of a table refused says back what a desk wrote: {why}"
             );
         }
     }
