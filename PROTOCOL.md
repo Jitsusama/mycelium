@@ -1477,6 +1477,15 @@ The lines are:
     says another's name there is answered the quests their maker
     said that other was given and this room holds. A link neither
     proved is refused, and says so.
+    The asking end holds itself to the same: one whose machine
+    declares itself a worker, or has yet to say what it declares,
+    sends this frame only to the end that made its machine or to
+    one its link proves so. Any other its own node is answered for
+    unsent, `<other> didn't make <machine>, and neither a key nor a
+    line of its SSH file proves this link is <other>'s, so no quest
+    is asked of it`: what an end answers is read as its machine's
+    copy under the name it says, and a room asks rooms no record
+    names ([The Worker Socket](#the-worker-socket)).
     Nothing under or above such a quest is reached through
     it, a record the answering machine can't look at, or last kept
     with a fault, is no yes, and any other quest is refused in one
@@ -10100,7 +10109,7 @@ machine once it has answered, and of one it refused only that a quest
 was asked for and refused, since its asker made the name. A reader waits
 on such an ask longer than on one its own node answers: past the ten
 seconds and the ninety the node waits. A node that hangs from no machine
-refuses as before.
+refuses as before, unless it is a room that links others, below.
 
 Where that machine can't be asked, a room's node asks the machines
 beside it too: those a link here reaches which its own record says
@@ -10145,6 +10154,36 @@ answers one beside it over a link that came in by that room's own
 key, or one it dialled itself by a line of its SSH file
 ([A Link](#a-link), `Hypha`), so of two rooms each answers the other,
 whichever of them dialled.
+
+A room whose record names no machine for the quest asks the machines
+beside it all the same where the machine it hangs from can't be asked
+at all: no link reaches it, as while it sleeps, is held off or was
+never heard, or the node hangs from none. Only a machine that declares
+itself a worker does so. Every machine a link here reaches but that
+one is tried, the first thirty-two by name, eight at once and the next
+eight once those have answered or refused, all within the ninety
+seconds the ask began with. Each answers by its own record of what
+the machine that made it said this room was given or reaches, as it
+answers any room beside it, so the room reads nothing it wasn't
+given; and a room that never heard its maker, which keeps no record,
+reads what the rooms beside it hold for it. The first to answer the
+quest's own record is taken and named as above. The quest's id and
+the asking hold reach each machine asked so, and its log, where a
+record would have named the few that hold it. This machine's end of a
+link asks a quest only of the end that made it or of one the link
+proves ([A Link](#a-link), `Hypha`), so an end nothing proves is
+asked nothing and none answers under another's name; that link isn't
+counted, nor one that dropped before it took the ask. Where none
+answers, the refusal ends
+`; nor did any machine beside it that a link here proves answer for
+it: <n> asked`, naming none, since their maker said of none of them
+that it was given the quest; where none was asked the refusal is as
+it was. A room that hangs from no machine says
+`this node's index holds no <id>, and it hangs from no machine` ahead
+of those words, and where no link reaches any machine it refuses as
+before. Where the machine a room hangs from can be asked, its word
+stands, and no machine beside hears of the quest but one the record
+names.
 
 A quest another machine answered says which:
 `{"Ok": {"Hypha": {"record", "from"}}}`, `from` the machine's name as
