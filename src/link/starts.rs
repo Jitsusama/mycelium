@@ -224,6 +224,10 @@ struct Links {
     /// `by_machine` is the last to take those, which the end of a
     /// link another process runs may be.
     kept: HashMap<String, usize>,
+    /// When the last link the node kept in its own process to each
+    /// machine went ([`Keeping`]): let go by a read once it is
+    /// longer ago than that read asks of ([`Asks::kept_or_lately`]).
+    dropped: HashMap<String, tokio::time::Instant>,
     /// How a command runs on each machine the node has dialled, kept even
     /// when a link that machine dialled carries what it is asked instead.
     ways: HashMap<String, There>,
@@ -793,13 +797,25 @@ impl Asks {
     }
 
     /// The machines a link the node keeps in its own process reaches
-    /// now, by name, whoever carries the node's asks of each: none
-    /// that only a link another process carries reaches.
+    /// now, by name, whoever carries the node's asks of each, and
+    /// then those the last such link to went within `within` and
+    /// none reaches now: none that only a link another process
+    /// carries reaches. The node keeps when each went, so every link
+    /// of it counts a machine gone from then, whenever the link that
+    /// asks was made. One gone longer ago is let go here, so no more
+    /// are held than went within the longest time asked of since
+    /// the last read.
     #[must_use]
-    pub fn kept(&self) -> Vec<String> {
-        let mut kept: Vec<String> = self.lock().kept.keys().cloned().collect();
+    pub fn kept_or_lately(&self, within: Duration) -> (Vec<String>, Vec<String>) {
+        let mut links = self.lock();
+        links.dropped.retain(|_, went| went.elapsed() <= within);
+        let mut kept: Vec<String> = links.kept.keys().cloned().collect();
+        let lately = links.dropped.keys();
+        let lately = lately.filter(|machine| !links.kept.contains_key(*machine));
+        let mut lately: Vec<String> = lately.cloned().collect();
         kept.sort_unstable();
-        kept
+        lately.sort_unstable();
+        (kept, lately)
     }
 
     /// Stands in, for a test, for a link the node keeps reaching
@@ -873,6 +889,8 @@ impl Drop for Keeping {
             *kept = kept.saturating_sub(1);
             if *kept == 0 {
                 links.kept.remove(&self.machine);
+                let went = tokio::time::Instant::now();
+                links.dropped.insert(self.machine.clone(), went);
             }
         }
     }

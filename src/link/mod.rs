@@ -112,7 +112,7 @@ use crate::listed::{self, Why};
 use crate::mesh;
 use crate::own_health;
 use crate::record::Intent;
-use crate::share::exchange::{Exchange, Made, Places, Say};
+use crate::share::exchange::{Exchange, LINKED_STAYS, Made, Places, Say};
 use crate::stimuli;
 use crate::store::{self, Change, Claim, Reading, Store};
 use crate::wire::{Draft, Fare, Ran, Reply, Response, Run, Start, Started};
@@ -1537,7 +1537,7 @@ async fn run_paced(
         {
             Some(Asking::Kept(asks, _)) => {
                 let asks = asks.clone();
-                exchange.linked_by(Box::new(move || asks.kept().into_iter().collect()))
+                exchange.linked_by(Box::new(move || asks.kept_or_lately(LINKED_STAYS).into()))
             }
             _ => exchange,
         };

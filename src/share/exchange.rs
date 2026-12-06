@@ -2716,10 +2716,34 @@ pub struct Exchange {
 /// second one.
 pub type Judge = fn(&Places, &str, &str) -> bool;
 
-/// Which machines a link of this machine's node reaches now, by
-/// name, as it is asked at each look: handed in by the link
+/// Which machines a link of this machine's node reaches, as it is
+/// asked at each look: handed in by the link
 /// ([`Exchange::linked_by`]), since the share keeps no link.
-pub type Linked = Box<dyn Fn() -> BTreeSet<String> + Send + Sync>;
+pub type Linked = Box<dyn Fn() -> Near + Send + Sync>;
+
+/// The machines this machine's node keeps a link to, by name: those
+/// a link of it reaches `now`, and those the last link to went
+/// `lately`, within [`LINKED_STAYS`], that none reaches now. The
+/// node says both, so every link of it counts a machine gone from
+/// when its link went, whenever the link that asks was made.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Near {
+    /// Those a link reaches now.
+    pub now: BTreeSet<String>,
+    /// Those whose link went within [`LINKED_STAYS`].
+    pub lately: BTreeSet<String>,
+}
+
+impl From<(Vec<String>, Vec<String>)> for Near {
+    /// Those a link reaches now, and then those whose link went
+    /// lately.
+    fn from((now, lately): (Vec<String>, Vec<String>)) -> Self {
+        Self {
+            now: now.into_iter().collect(),
+            lately: lately.into_iter().collect(),
+        }
+    }
+}
 
 /// A gate's or outbox's file asked of a worker.
 #[derive(Debug)]
@@ -2750,45 +2774,49 @@ const JOURNEY: &str = "record/JOURNEY.md";
 /// disk and a machine it may come to answer.
 const MOST_SIBLINGS: usize = 32;
 
-/// How many looks a machine whose link went still counts as one a
-/// link of this node reaches ([`Exchange::linked_now`]): two
-/// minutes and a half, where a look is every second. A node dials
-/// a machine again after waits that double to a minute, so one
-/// down half a minute is dialled next a minute after its link
-/// went, and one whose link stands a moment each time is dialled
-/// every minute: this is past two such waits, with 28 looks over
-/// for the dials between them, which is enough where those fail
-/// fast. A room's node that starts again on a new build, or a
-/// link that drops and is dialled anew, is so back within it, and
-/// on every link that stood meanwhile its place among the
-/// machines named isn't given to one that answers nothing and
-/// then taken back; and a node that stops, its links going one by
-/// one, names to no room the fewer it had left. The count is each
-/// link's own and starts with the link: one made or dialled anew
-/// while another machine's link is gone knows nothing of that
-/// machine, and names it by name alone until it links again.
-const LINKED_STAYS: u32 = 150;
+/// How long a machine whose link went keeps a place among those
+/// named, behind the machines a link of this node reaches now and
+/// ahead of the rest ([`Near::lately`]): two minutes and a half. A
+/// node dials a machine again after waits that double to a minute,
+/// so one down half a minute is dialled next a minute after its
+/// link went, and one whose link stands a moment each time is
+/// dialled every minute: this is past two such waits, with 28
+/// seconds over for the dials between them, which is enough where
+/// those fail fast. A room's node that starts again on a new
+/// build, or a link that drops and is dialled anew, is so back
+/// within it, and its place isn't given to one that answers
+/// nothing and then taken back; and a node that stops, its links
+/// going one by one, names to no room the fewer it had left. The
+/// node counts it from when the last link it kept to the machine
+/// went, so a link made or dialled anew meanwhile gives the
+/// machine the same place for the same time; a node that starts
+/// again knows of none that went before.
+pub const LINKED_STAYS: Duration = Duration::from_secs(150);
 
 /// The [`MOST_SIBLINGS`] of `names` an end says of one quest where
-/// they are more, how many of those said a link of its node reaches
-/// now, and how many more it reaches that weren't said: the machines
-/// among `linked` first, then the rest, each by name. Marks stand
+/// they are more, how many of those said its node keeps a link to
+/// or did lately, and how many more a link reaches now that weren't
+/// said: the machines a link reaches now first, then those whose
+/// link went lately, which so take no place from one that answers,
+/// then the rest, each by name. Marks stand
 /// for every machine ever given a quest, and a machine made later is
 /// named later, so the first by name alone are the oldest, stopped
 /// or gone as they may be, and the machines that answer today went
 /// unnamed. Where none is linked, or no link said which are, they
 /// are the first by name.
-fn linked_first(
-    names: &BTreeSet<String>,
-    linked: &BTreeSet<String>,
-) -> (BTreeSet<String>, usize, usize) {
-    let (near, far): (Vec<&String>, Vec<&String>) =
-        names.iter().partition(|name| linked.contains(*name));
-    let reached = near.len();
-    let said = near.into_iter().chain(far).take(MOST_SIBLINGS);
-    let said: BTreeSet<String> = said.cloned().collect();
-    let near = said.iter().filter(|name| linked.contains(*name)).count();
-    (said, near, reached - near)
+fn linked_first(names: &BTreeSet<String>, linked: &Near) -> (BTreeSet<String>, usize, usize) {
+    let (now, rest): (Vec<&String>, Vec<&String>) =
+        names.iter().partition(|name| linked.now.contains(*name));
+    let (lately, far): (Vec<&String>, Vec<&String>) =
+        (rest.into_iter()).partition(|name| linked.lately.contains(*name));
+    let all = now.len();
+    let said = now.into_iter().chain(lately).chain(far);
+    let said: BTreeSet<String> = said.take(MOST_SIBLINGS).cloned().collect();
+    let live = said.iter().filter(|name| linked.now.contains(*name));
+    let live = live.count();
+    let went = said.iter().filter(|name| linked.lately.contains(*name));
+    let near = live + went.count();
+    (said, near, all - live)
 }
 
 /// How the log says which [`MOST_SIBLINGS`] machines were named of
@@ -2812,12 +2840,9 @@ fn which_named(near: usize, past: usize) -> String {
 /// future holds whole, so that it grows by a pointer.
 #[derive(Default)]
 struct Cuts {
-    /// Each machine a link of this node reached within
-    /// [`LINKED_STAYS`] looks, by how many looks ago it last did
-    /// ([`Exchange::linked_now`]).
-    near: BTreeMap<String, u32>,
-    /// The machines a link reached as the sets found were last cut.
-    by: BTreeSet<String>,
+    /// The machines a link reached, and those whose link went
+    /// lately, as the sets found were last cut.
+    by: Near,
     /// Each set past the most that the last look at the marks found,
     /// whole, by which cut it is of (the machines given a quest,
     /// those reaching one, and those given one the other end
@@ -2851,7 +2876,7 @@ impl Cuts {
         &mut self,
         (which, id, other): (usize, &str, &str),
         names: BTreeSet<String>,
-        linked: &BTreeSet<String>,
+        linked: &Near,
     ) -> BTreeSet<String> {
         let last = self.found.iter().next_back();
         let first = last.is_none_or(|((of, _), _)| *of != which);
@@ -2876,7 +2901,7 @@ impl Cuts {
         &mut self,
         (which, id, other): (usize, &str, &str),
         names: &BTreeSet<String>,
-        linked: &BTreeSet<String>,
+        linked: &Near,
         first: bool,
     ) -> BTreeSet<String> {
         let (told, near, past) = linked_first(names, linked);
@@ -3647,7 +3672,7 @@ impl Exchange {
     /// [`MOST_SIBLINGS`] a quest is told the ones that answer today.
     /// It is asked on every look ([`Self::linked_now`]), so a
     /// machine linked since is named on the next, and one whose link
-    /// went gives its place back [`LINKED_STAYS`] looks on.
+    /// went gives its place back [`LINKED_STAYS`] on.
     #[must_use]
     pub fn linked_by(mut self, linked: Linked) -> Self {
         self.linked = Some(linked);
@@ -3655,24 +3680,13 @@ impl Exchange {
         self
     }
 
-    /// The machines a link of this machine's node reaches now, as
-    /// the link's reader says ([`Self::linked_by`]), with each it
-    /// reached within [`LINKED_STAYS`] looks; none where no link
-    /// handed a reader in. Asked once a look: the reader's cost,
-    /// and no walk of any mark.
-    fn linked_now(&mut self) -> BTreeSet<String> {
-        let Some(linked) = &self.linked else {
-            return BTreeSet::new();
-        };
-        let near = &mut self.cuts.near;
-        for ago in near.values_mut() {
-            *ago = ago.saturating_add(1);
-        }
-        for machine in linked() {
-            near.insert(machine, 0);
-        }
-        near.retain(|_, ago| *ago <= LINKED_STAYS);
-        near.keys().cloned().collect()
+    /// The machines a link of this machine's node reaches now and
+    /// those whose link went within [`LINKED_STAYS`], as the link's
+    /// reader says ([`Self::linked_by`]); none where no link handed
+    /// a reader in. Asked once a look: the reader's cost, and no
+    /// walk of any mark.
+    fn linked_now(&self) -> Near {
+        (self.linked.as_ref()).map_or_else(Near::default, |linked| linked())
     }
 
     /// This end's talk where the two hellos say which end `made` the
@@ -3803,7 +3817,7 @@ impl Exchange {
     fn cut_anew(
         &mut self,
         shares: &mut BTreeMap<String, Told>,
-        linked: BTreeSet<String>,
+        linked: Near,
     ) -> BTreeMap<String, BTreeSet<String>> {
         let mut reached = self.reached.clone();
         let found = std::mem::take(&mut self.cuts.found);
@@ -3847,7 +3861,7 @@ impl Exchange {
     fn name_reaches(
         &mut self,
         shares: &mut BTreeMap<String, Told>,
-        linked: &BTreeSet<String>,
+        linked: &Near,
     ) -> BTreeMap<String, BTreeSet<String>> {
         let Some(judge) = self.judge else {
             return BTreeMap::new();
