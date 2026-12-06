@@ -27626,8 +27626,8 @@ esac
         let told = ask(
             socket.clone(),
             Request::Steer {
-                address,
-                steer,
+                address: address.clone(),
+                steer: steer.clone(),
                 proven: false,
             },
         )
@@ -27636,6 +27636,22 @@ esac
         assert!(
             !socket.with_file_name("carries.jsonl").exists(),
             "with no line kept as the person's for an asker it never proved"
+        );
+        // Nor where it says a link's key proved the person asked: the
+        // word is taken of a link's end alone, and where no person works.
+        let proven = true;
+        let marked = ask(
+            socket.clone(),
+            Request::Steer {
+                address,
+                steer,
+                proven,
+            },
+        )
+        .await;
+        assert!(
+            marked.is_ok() && !socket.with_file_name("carries.jsonl").exists(),
+            "the mark of an asker it never proved changes nothing: {marked:?}"
         );
         store.start_elsewhere("s-harbour", "wren", json!({"session": "s-harbour"}));
         store
@@ -48981,6 +48997,157 @@ esac
         assert!(
             refused(&alone, unattended),
             "and is read by who works there still: {alone:?}"
+        );
+    }
+
+    /// As [`asks_as_link`], where the kernel says when the client began
+    /// too, as it must for a node to take it as a link's end.
+    fn asks_as_a_links_end(socket: &Path) {
+        asks_as_link(socket);
+        let pid = std::process::id();
+        let stat = format!("{pid} (x) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 {pid}0 0\n");
+        fs::write(procs_of(socket).join(pid.to_string()).join("stat"), stat)
+            .expect("its stat is written");
+    }
+
+    // The lift's trace (5 December): a carry the person asks at home of
+    // a room, bound for a sibling room, is run by the room's own end of
+    // the link home dialled, and a room, where no person works, tells
+    // every asker an agent's: so the tell that end makes as the person
+    // was refused, and nothing was carried between two rooms. The end
+    // marks its ask `proven` where its link's key proved the machine
+    // that made the room and that machine checked the person asked
+    // (#1182). KP0L6A d46222ce and that change's round: the mark is
+    // believed only of a link's end where no person works, read from
+    // the request and never from what is said, an agent's own process
+    // saying it is refused as one that doesn't, and a refusal says
+    // whether the ask came marked.
+    #[tokio::test]
+    async fn a_room_tells_a_carry_its_links_end_says_a_key_proved_the_person_asked() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let socket = dir.path().join("skiff").join("work.sock");
+        DirBuilderExt::mode(&mut fs::DirBuilder::new(), 0o700)
+            .create(dir.path().join("skiff"))
+            .expect("its folder");
+        fs::write(socket.with_file_name("unattended"), "").expect("no person works here");
+        let store = Memory::default();
+        let quests = orchestrations();
+        let (_stop, _node, _client) =
+            harbour_claiming(&store, &socket, &quests, &[], ("fence", UNFENCED)).await;
+        // Kite, as a room beside this one declares itself: paid for.
+        person_reaches(&store, "kite", |one| {
+            one.declared.as_mut().expect("declared").costs_money = true;
+        });
+        // PELICN goes by its address on kite alone.
+        store.start_elsewhere("s-pelican", "kite", listening("s-pelican", &["PELICN"]));
+        let carry = || json!({"act": "carry", "to": "kite", "from": "person"});
+        let said = |address: &str, steer: Value, proven: bool| {
+            let address = address.to_owned();
+            ask(
+                socket.clone(),
+                Request::Steer {
+                    address,
+                    steer,
+                    proven,
+                },
+            )
+        };
+        let refused = |answered: &Reply, why: &str| matches!(answered, Err(said) if said.contains("an agent can't speak as the person") && said.contains(why));
+        let unmarked = "it came with no mark that a link proved the person asked it";
+        let untold = "it came marked as proven by a link, which is believed only of a link's end";
+        let told = |steer: Value, proven: bool| said("HARBOR", steer, proven);
+        let kept = socket.with_file_name("carries.jsonl");
+        asks_as_a_links_end(&socket);
+        let looked = takes_carried(&socket, "s-harbour", "kite").await;
+        assert!(
+            matches!(&looked, Ok(Response::Placement(Placement::Placed { .. }))),
+            "the look before the tell is taken of a room beside this one: {looked:?}"
+        );
+        let plain = told(carry(), false).await;
+        assert!(
+            refused(&plain, unmarked),
+            "a link's end that marks nothing is an agent here: {plain:?}"
+        );
+        // What is said can be handed to a session to pass on, so a
+        // mark inside it is no mark.
+        let mut inside = carry();
+        inside["proven"] = json!(true);
+        let within = told(inside, false).await;
+        assert!(
+            refused(&within, unmarked),
+            "a mark inside what is said is none: {within:?}"
+        );
+        // Only a carry: the person's words stay the person's own
+        // login's to say.
+        let words = told(json!({"from": "person", "text": "go on"}), true).await;
+        assert!(
+            matches!(&words, Err(why) if why.contains("an agent can't speak as the person")),
+            "a mark carries no words of the person's: {words:?}"
+        );
+        // Nor is a carry said to be another's made the person's by
+        // the mark: it is that one's word, whatever becomes of it.
+        let anothers = json!({"act": "carry", "to": "kite", "from": "PELICN"});
+        let _unkept = told(anothers, true).await;
+        // An agent's own process, a command below HARBOR's pi, says the
+        // mark as easily as a link's end does.
+        asks_below(&socket, 7003);
+        let agents = told(carry(), true).await;
+        assert!(
+            refused(&agents, untold),
+            "an agent's own process saying the mark is refused: {agents:?}"
+        );
+        assert!(!kept.exists(), "and none of them kept a carry");
+        asks_as_a_links_end(&socket);
+        // The carry that tells it found its session here, so the word
+        // tells no session of another machine.
+        let away = said("PELICN", carry(), true).await;
+        assert!(
+            matches!(&away, Err(why) if why.contains("PELICN runs on kite now, not on skiff")),
+            "a session elsewhere is told nothing on that word: {away:?}"
+        );
+        let proven = told(carry(), true).await;
+        assert!(
+            matches!(
+                &proven,
+                Ok(Response::Steered { machine, carries_on: false, .. }) if machine == "skiff"
+            ),
+            "a link's end saying its key proved the person asked is taken: {proven:?}"
+        );
+        let line = carry_kept(&socket);
+        assert_eq!(
+            (&line["by"], &line["session"], &line["to"]),
+            (&json!("person"), &json!("s-harbour"), &json!("kite")),
+            "kept as the person's, so the trees it leaves are let go: {line}"
+        );
+        a_mark_changes_nothing_where_a_person_works(dir.path()).await;
+    }
+
+    /// Where a person works a link's end is told as the person's own
+    /// login, marked or not, so the mark changes nothing there: a carry
+    /// of a session on another machine is answered as an unmarked one
+    /// is, never held to the sessions of this machine alone.
+    async fn a_mark_changes_nothing_where_a_person_works(folder: &Path) {
+        let socket = folder.join("attended").join("work.sock");
+        let store = Memory::default();
+        let (_stop, _node, _client) =
+            harbour_claiming(&store, &socket, &orchestrations(), &[], ("fence", UNFENCED)).await;
+        store.start_elsewhere("s-pelican", "kite", listening("s-pelican", &["PELICN"]));
+        asks_as_a_links_end(&socket);
+        let said = |proven: bool| {
+            let steer = json!({"act": "carry", "to": "kite", "from": "person"});
+            ask(
+                socket.clone(),
+                Request::Steer {
+                    address: "PELICN".to_owned(),
+                    steer,
+                    proven,
+                },
+            )
+        };
+        let (plain, marked) = (said(false).await, said(true).await);
+        assert_eq!(
+            marked, plain,
+            "where a person works a marked carry is answered as an unmarked one"
         );
     }
 
