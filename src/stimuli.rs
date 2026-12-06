@@ -381,6 +381,101 @@ mod tests {
         }
     }
 
+    /// What a table of `text` reads as, sealed in a folder of its own.
+    fn table_of(text: &str) -> (Table, Option<String>) {
+        let folder = tempfile::tempdir().expect("a folder");
+        let file = folder.path().join("stimuli.json");
+        fs::write(&file, text).expect("written");
+        Table::read(Some(&file), &declarers())
+    }
+
+    #[test]
+    fn a_table_naming_a_desk_by_its_authors_is_taken() {
+        for text in [
+            r#"{"say": ["github"], "desks": [{"quest": "QEST-20261118-KESTRL",
+                "reason": "review-asked", "by": ["Osprey-Dev7"]}]}"#,
+            r#"{"say": ["github"], "desks": [
+                {"quest": "QEST-20261118-KESTRL", "reason": "review-asked",
+                    "by": ["osprey-dev", "tern9"], "in": ["jsama/Tern", "jsama/skiff.rs"]},
+                {"quest": "QEST-20261118-KESTRL", "reason": "review-asked", "by": ["wren"]},
+                {"quest": "QEST-20261118-SKIFFS", "reason": "review-asked", "by": ["wren"]}]}"#,
+            r#"{"say": ["github"], "desks": []}"#,
+        ] {
+            let (table, why) = table_of(text);
+            assert_eq!(why, None, "a table of desks in shape wasn't taken: {text}");
+            assert!(
+                table.says(Source::Github),
+                "a table naming desks says the sources it said before: {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_desk_out_of_shape_leaves_every_source_silent_and_its_line_names_no_login() {
+        let desk = |rest: &str| {
+            format!(
+                r#"{{"say": ["github"], "desks": [{{"quest": "QEST-20261118-KESTRL", {rest}}}]}}"#
+            )
+        };
+        let of = "the desk of QEST-20261118-KESTRL";
+        for (text, expected) in [
+            (
+                desk(r#""reason": "review-asked""#),
+                format!("{of} names no author"),
+            ),
+            (
+                desk(r#""reason": "review-asked", "by": []"#),
+                format!("{of} names no author"),
+            ),
+            (
+                desk(r#""reason": "review-asked", "by": ["wren", "osprey dev"]"#),
+                format!("{of} names an author that is no GitHub login"),
+            ),
+            (
+                desk(r#""reason": "review-asked", "by": ["osprey-dev"], "in": []"#),
+                format!("{of} says `in` and names no repository"),
+            ),
+            (
+                desk(r#""reason": "review-asked", "by": ["osprey-dev"], "in": ["tern"]"#),
+                format!("{of} names a repository that isn't owner/name"),
+            ),
+            (
+                desk(r#""reason": "summary-written""#),
+                format!("{of} is for summaries written, and a desk is fed only reviews asked"),
+            ),
+            (
+                desk(r#""reason": "summary-written", "by": ["osprey-dev"]"#),
+                format!("{of} is for summaries written, and a desk is fed only reviews asked"),
+            ),
+            (
+                desk(r#""reason": "review-done", "by": ["osprey-dev"]"#),
+                "unknown variant `review-done`".to_owned(),
+            ),
+            (
+                desk(r#""reason": "review-asked", "by": ["osprey-dev"], "loudness": 11"#),
+                "unknown field `loudness`".to_owned(),
+            ),
+            (
+                r#"{"say": ["github"], "desks": [{"quest": "../QEST-20261118-KESTRL",
+                    "reason": "review-asked", "by": ["osprey-dev"]}]}"#
+                    .to_owned(),
+                "a desk names its quest by what is no quest's id".to_owned(),
+            ),
+        ] {
+            let (table, why) = table_of(&text);
+            assert_eq!(table, Table::silent(), "{text} left a source speaking");
+            let why = why.expect("why a table isn't taken is said");
+            assert!(
+                why.contains(&expected),
+                "{text} wasn't refused as {expected:?}: {why}"
+            );
+            assert!(
+                !why.contains("osprey") && !why.contains("wren"),
+                "the line of a table refused names a login: {why}"
+            );
+        }
+    }
+
     #[test]
     fn a_name_that_could_be_read_as_a_receptors_is_one() {
         for name in [
