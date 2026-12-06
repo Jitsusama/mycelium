@@ -171,8 +171,8 @@ The harness mesh's messages and presence, carried between machines:
   lacking for good where no queue's record is read there or its node
   is too old to pass them on, and otherwise until its room is heard
   again or a run in hand that named no cores is done. Its `weighed`
-  names the machines it is of, in order. Nothing acts on
-  it here, and a verdict is one minute's word, which one run starting
+  names the machines it is of, in order. A reading acts on
+  nothing, and a verdict is one minute's word, which one run starting
   or ending turns. So in each line `--follow` writes, the pack's
   `held` says what the follower's watch holds of it, as `{"verdict":
   "one_fewer", "machine": "skiff", "readings": 9}`. Its `readings` is
@@ -222,6 +222,38 @@ The harness mesh's messages and presence, carried between machines:
   unit sending the figure each hour fails aloud rather than say an idle
   hour. The lines are those of the machine asked: one that runs no
   `--follow` keeps none, so the figure is asked where it runs.
+- `mycelium pack --cordon FILE` is what acts on the pack's `held`, and
+  all it does is cordon: it keeps new work off the one machine the
+  watch holds `one_fewer` of, so that one empties as its sessions end.
+  It moves no session and stops no machine. Each pass it reads the
+  latest reading `balance --follow` kept on this machine, asks the
+  node of its machines, reads the kits the node heard, and prints what
+  it decided as a JSON line, as `{"at": "…", "cordoned": "skiff",
+  "why": "held", "bites": ["cloud", "runs"], "beside": {"newest_kit":
+  true, "on_its_kit": 1, "with_a_core_free": 2}, "reading": "…",
+  "held": {…}}`; with `--follow`, again each minute. It cordons the
+  machine only while `one_fewer` is held of it in a reading within two
+  minutes of now, that reading doesn't keep it, and a cordon bites for
+  something, since placement orders a cordoned machine only after its
+  equals: for `cloud`, work that needs a cloud machine, where it
+  carries the newest kit the node heard among those weighed and
+  another weighed with room carries it too; for `runs`, where another
+  weighed with room has a core free. `beside` says those figures. What
+  work prefers it can't know, so a cordon it lays doesn't bite for
+  work preferring what only that machine has. Otherwise `cordoned` is
+  null and `why` says which: `no_reading`; `old_reading`; `none_held`;
+  `kept`; `unsaid`, the node saying nothing of the machine now, as
+  when it doesn't answer; `kit_unheard`, the node never having heard
+  its kit, as with no kits kept that it can read; `no_bite`; `another`
+  or `lately`. The file is the loop's own, `{"v": 1, "at": "…Z",
+  "cordoned": ["skiff"]}`, written and renamed into place. It is
+  written again each pass a cordon stands, since a node reads none
+  that is minutes old, so a loop that stops lifts its cordon by
+  stopping; and written naming none the pass the cordon lifts. At most
+  one machine is cordoned in ten minutes: while the file named another
+  machine or was lifted that lately, by its own `at`, no other is
+  named, `another` lifting the one it names and `lately` leaving the
+  file as it is. It holds nothing between passes, and no unit runs it.
 - `mycelium node --eases` has the node say what its machine would do to
   ease itself while over its limits: put its waiting sessions to sleep
   while short of memory, and while another has room, carry one to a
