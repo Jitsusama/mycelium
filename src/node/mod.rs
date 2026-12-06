@@ -93,6 +93,7 @@ mod network;
 mod nowhere;
 mod once;
 pub use network::{Holding, Standing, records as network_records};
+mod run_beside;
 mod secret_asks;
 mod sensed;
 mod sensing;
@@ -244,7 +245,8 @@ const REFUSED_IT: &str = ", and refused it: ";
 
 /// What a machine no person works on, keeping which one made it, adds
 /// to its refusal of a run asked from another machine.
-const RUNS_ITS_MAKERS: &str = " but the one its link's end says made it";
+const RUNS_ITS_MAKERS: &str = " but the one its link's end says made it, and what that end \
+                               let of a room beside it";
 
 /// How a start relayed here is taken ([`Shared::judged_relaying`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -5132,6 +5134,10 @@ struct Inner {
     /// When this node first heard each kit its machines carry, so work
     /// needing a cloud machine goes first to the newest.
     kits: placement::Kits,
+    /// The runs going here that rooms beside this machine asked,
+    /// counted apart from every other ([`Shared::room_besides`]); kept
+    /// only while the node runs.
+    beside: run_beside::Going,
 }
 
 /// What a node sees bringing its ended sessions back, for judging a
@@ -16634,25 +16640,13 @@ impl<S: Store> Shared<S> {
         }
         let (judged, sessions) = self.judged().await?;
         let (judged, kept) = self.run_taken(&mut asked, judged, &sessions);
+        let beside = (self.room_besides(&mut asked, (judged, kept), &sessions))
+            .inspect_err(|why| refused(why))?;
         // Only this node's link to another machine says a run came from
         // there, and it asks as no agent, so an agent here saying so is refused:
         // a run from elsewhere may stand in a tree shared with that machine.
-        if asked.from.is_some() && matches!(judged, By::Agent(_)) {
-            let why = if self.processes.is_unattended() {
-                // A link's end runs here as any process does, so it is
-                // told as an agent too: nothing here is the person's.
-                let but = if kept { RUNS_ITS_MAKERS } else { "" };
-                format!(
-                    "no person works on this machine, so its node takes whoever asks it, a \
-                     link's end too, for an agent, and runs nothing asked from another \
-                     machine{but}"
-                )
-            } else {
-                format!(
-                    "this asks as {judged}, as this node tells who asks, and only a link to \
-                     another machine says a run was asked from there, so it runs nothing"
-                )
-            };
+        if beside.is_none() && asked.from.is_some() && matches!(judged, By::Agent(_)) {
+            let why = self.runs_nothing_from_elsewhere(judged, kept);
             refused(&why);
             return Err(why);
         }
@@ -16726,6 +16720,16 @@ impl<S: Store> Shared<S> {
             // told, its quest's scratch, which its fence lets it into, not
             // home, which a strict fence refuses.
             let temporary = self.temporary(by, &asked, &mut started).await;
+            if beside.is_some() && temporary.is_none() {
+                // Never in the node's home, nor anywhere it names.
+                let untold = started["untemporary"].as_str();
+                let why = format!(
+                    "a run handed on as {from:?}'s, a room beside, begins nowhere: {}",
+                    untold.unwrap_or("it is told no scratch of its quest")
+                );
+                refused(&why);
+                return Err(why);
+            }
             let begins = asked.folder.as_deref().or(temporary.as_deref());
             let folder = start::begins_in(begins, &home);
             let (folder, ground) = self.ground(folder, by, asked.from.as_deref()).await?;
@@ -16744,8 +16748,98 @@ impl<S: Store> Shared<S> {
             self.asks.run(&machine, asked).await?
         };
         run::journal(&self.runs.journal, &started);
+        let said = match beside {
+            Some(one) => run_beside::bounded(said, one),
+            None => said,
+        };
         let said = while_it_runs(said, Some(counted));
         Ok((machine, run::journaled(self.runs.journal.clone(), id, said)))
+    }
+
+    /// Why a run asked from another machine by an asker judged
+    /// `judged` runs nothing here, on a machine that keeps which one
+    /// made it or not, as `kept` says.
+    fn runs_nothing_from_elsewhere(&self, judged: By, kept: bool) -> String {
+        if self.processes.is_unattended() {
+            // A link's end runs here as any process does, so it is
+            // told as an agent too: nothing here is the person's.
+            let but = if kept { RUNS_ITS_MAKERS } else { "" };
+            format!(
+                "no person works on this machine, so its node takes whoever asks it, a \
+                 link's end too, for an agent, and runs nothing asked from another \
+                 machine{but}"
+            )
+        } else {
+            format!(
+                "this asks as {judged}, as this node tells who asks, and only a link to \
+                 another machine says a run was asked from there, so it runs nothing"
+            )
+        }
+    }
+
+    /// Takes `asked` as one a room beside this machine asked, where
+    /// its link's end marked it so ([`Run::proven`]), counting it
+    /// among that room's ([`run_beside::Going`]) for as long as what
+    /// this answers is held; nothing where it came unmarked, said
+    /// `made`, from no machine, or where this machine keeps no maker,
+    /// whose word a link's end lets such a run by, all of which run
+    /// as they did. The mark is believed only of a link's end. Where
+    /// a person works that is an asker judged the person's, as before
+    /// it ran any other machine's run, and one judged an agent's is
+    /// refused as it was. Where no person works every asker is
+    /// judged an agent's, so it is one that speaks for a link
+    /// ([`link_end::speaks_for_a_link`]), and only where sessions run
+    /// as an account of their own, so none of them opens this socket
+    /// to say it, as the word that a maker asked is
+    /// ([`Self::is_its_makers`]). One taken is an agent's, strictly
+    /// fenced, whatever it said, declaring no fence, and pinned to
+    /// this machine.
+    ///
+    /// # Errors
+    ///
+    /// Where no person works and the mark isn't believed, said as
+    /// the run was refused before it (`refused` is how it was judged
+    /// and whether this machine keeps its maker); when the run says
+    /// what a link's end hands on of none ([`run_beside::misses`]);
+    /// and when as many already go as are run at once.
+    fn room_besides(
+        &self,
+        asked: &mut Run,
+        refused: (By, bool),
+        claims: &[String],
+    ) -> Result<Option<GoingBeside>, String> {
+        let (judged, kept) = refused;
+        let marked = asked.proven && !asked.made && kept;
+        let Some(room) = asked.from.clone().filter(|_| marked) else {
+            return Ok(None);
+        };
+        let (client, began) = (self.client, self.client_started);
+        if !self.processes.is_unattended() {
+            if judged != By::Person {
+                return Ok(None);
+            }
+        } else if !(self.starts_apart
+            && link_end::speaks_for_a_link(client, began, claims, &self.processes))
+        {
+            return Err(format!(
+                "{}; it came marked as one a room beside asked, which is believed only of a \
+                 link's end, where sessions run as an account of their own",
+                self.runs_nothing_from_elsewhere(judged, kept)
+            ));
+        }
+        let handed_on = format!("a run handed on as {room:?}'s, a room beside,");
+        if let Some(missed) = run_beside::misses(asked, &self.machine) {
+            return Err(format!("{handed_on} {missed}"));
+        }
+        (self.lock().beside.takes(&room))
+            .map_err(|full| format!("{handed_on} isn't taken: {full}"))?;
+        asked.by = Some(By::Agent(crate::declared::Kind::Strict));
+        asked.work.fence = None;
+        asked.work.needs = vec![Need::Machine(self.machine.clone())];
+        Ok(Some(GoingBeside {
+            inner: self.inner.clone(),
+            room,
+        }))
     }
 
     /// Who a run asked `by` runs as, and the machines it may be placed
@@ -18219,6 +18313,24 @@ impl Drop for Counted {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         inner.starts.ended(&self.machine, self.at);
+    }
+}
+
+/// A run going here for a room beside this machine, counted among
+/// that room's ([`run_beside::Going`]) until this is dropped.
+struct GoingBeside {
+    inner: Arc<Mutex<Inner>>,
+    room: String,
+}
+
+impl Drop for GoingBeside {
+    fn drop(&mut self) {
+        // As [`Shared::lock`] takes it.
+        let mut inner = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        inner.beside.ended(&self.room);
     }
 }
 
