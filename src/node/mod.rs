@@ -4775,7 +4775,8 @@ impl<S: Store + Clone + Send + Sync + 'static> daemon::Holds for Shared<S> {
 /// it does for `Steer`, here or through the link reaching its machine.
 impl<S: Store + Clone + Send + Sync + 'static> daemon::Steers for Shared<S> {
     async fn steer(&self, address: &str, said: &serde_json::Value) -> Result<String, String> {
-        match Shared::steer(self, address, said).await? {
+        // The daemon interface's client says no link proved it.
+        match Shared::steer(self, address, said, false).await? {
             Response::Steered { machine, .. } => Ok(machine),
             other => Err(format!(
                 "its machine answered {other:?}, not that it was steered"
@@ -9425,9 +9426,79 @@ impl<S: Store> Shared<S> {
     /// since it reads its inbox as it wakes, and the person's words are
     /// left for it before the node there wakes it. A talk's file is opened here first,
     /// so the replies carried back land where the person's launcher reads
-    /// them.
-    async fn steer(&self, address: &str, said: &serde_json::Value) -> Reply {
+    /// them. Where the ask came marked `proven`, a carry it says the
+    /// person asks may be told on that word ([`Self::told_by_its_link`]),
+    /// and then only to a session here, as the carry that tells it
+    /// found it.
+    async fn steer(&self, address: &str, said: &serde_json::Value, proven: bool) -> Reply {
+        if self.told_by_its_link(said, proven).await? {
+            // Quoted, since its asker names it.
+            said!(
+                "a carry of {address:?} is told as the person's: this machine's end of a \
+                 link says its key proved the machine the person asked on"
+            );
+            let here = self.machine.clone();
+            return self.steer_seen(address, said, Some(&here), true).await;
+        }
         self.steer_where(address, said, None).await
+    }
+
+    /// Whether `said` is told as the person's on the word of the link's
+    /// end that asks it, which marked its ask `proven` or didn't: only a
+    /// carry said to be the person's, only where no person works, where
+    /// this node tells every asker an agent's and so refuses the carry
+    /// the person asked of this machine from another, and only of an
+    /// asker that speaks for a link ([`link_end::speaks_for_a_link`]),
+    /// which no session or fenced process here is. The mark is the
+    /// request's own, never a word inside what is said, which a session
+    /// could be handed to pass on. Anything else is judged as it was
+    /// ([`Self::steer_where`]).
+    ///
+    /// # Errors
+    ///
+    /// When such a carry isn't believed, as [`asker::may_say`] refuses
+    /// it, saying besides whether it came marked.
+    async fn told_by_its_link(
+        &self,
+        said: &serde_json::Value,
+        proven: bool,
+    ) -> Result<bool, String> {
+        let act = said.get("act").and_then(serde_json::Value::as_str);
+        let persons_carry = act == Some("carry") && steer::claims_the_person(said);
+        if !persons_carry || !self.processes.is_unattended() {
+            return Ok(false);
+        }
+        // An asker that can't be judged speaks for no link, and is
+        // refused below as any other.
+        let speaks = proven
+            && self.judged_charging().await.is_ok_and(|(_, claims, _)| {
+                let (client, began) = (self.client, self.client_started);
+                link_end::speaks_for_a_link(client, began, &claims, &self.processes)
+            });
+        if speaks {
+            return Ok(true);
+        }
+        let marked = if proven {
+            "it came marked as proven by a link, which is believed only of a link's end, \
+             and this asker isn't told as one"
+        } else {
+            "it came with no mark that a link proved the person asked it"
+        };
+        match self.may_say(said).await {
+            Ok(_) => Ok(false),
+            Err(why) => Err(format!("{why}; {marked}")),
+        }
+    }
+
+    /// Whether who asks was seen to be the person's own login, where
+    /// `said` claims the person ([`asker::may_say`]).
+    async fn may_say(&self, said: &serde_json::Value) -> Result<bool, String> {
+        // A Mac's `ps` takes tens of milliseconds, too long to hold the
+        // node's other work up for.
+        let (client, processes, asked) = (self.client, self.processes.clone(), said.clone());
+        tokio::task::spawn_blocking(move || asker::may_say(client, &processes, &asked))
+            .await
+            .map_err(|error| format!("who asks couldn't be told: {error}"))?
     }
 
     /// Steers as [`Self::steer`] does, but where `only` names a machine,
@@ -9447,13 +9518,21 @@ impl<S: Store> Shared<S> {
             Some(ordered::ITSELF) => return self.own_carry(address, said).await,
             _ => {}
         }
-        // A Mac's `ps` takes tens of milliseconds, too long to hold the
-        // node's other work up for.
-        let (client, processes, asked) = (self.client, self.processes.clone(), said.clone());
-        let checked =
-            tokio::task::spawn_blocking(move || asker::may_say(client, &processes, &asked))
-                .await
-                .map_err(|error| format!("who asks couldn't be told: {error}"))??;
+        let checked = self.may_say(said).await?;
+        self.steer_seen(address, said, only, checked).await
+    }
+
+    /// Steers as [`Self::steer_where`] does what isn't a carry of the
+    /// node's own routing, once who asks is judged: `checked` where the
+    /// node saw the person's own login ask, or took a link's end's word
+    /// that the person did ([`Self::told_by_its_link`]).
+    async fn steer_seen(
+        &self,
+        address: &str,
+        said: &serde_json::Value,
+        only: Option<&str>,
+        checked: bool,
+    ) -> Reply {
         let mut steer = Steer::new(address, said)?;
         steer.checked = checked;
         // The person's words and acts are kept, and go with a talk, so
@@ -16546,7 +16625,11 @@ async fn answered<S: Store>(shared: &Shared<S>, request: Result<Request, String>
         Ok(Request::Fork(asked)) => shared.fork(asked).await.into(),
         Ok(Request::Places {}) => shared.places().await.into(),
         Ok(Request::Hypha { quest, document }) => shared.hypha(quest, document).await.into(),
-        Ok(Request::Steer { address, steer, .. }) => shared.steer(&address, &steer).await.into(),
+        Ok(Request::Steer {
+            address,
+            steer,
+            proven,
+        }) => shared.steer(&address, &steer, proven).await.into(),
         Ok(Request::End { held, tree }) => shared.end(&held, tree).await.into(),
         Ok(Request::EndStart { held, from, cell }) => {
             shared.end_start(&held, &from, &cell, None).await.into()

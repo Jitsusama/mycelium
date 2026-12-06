@@ -8409,7 +8409,20 @@ first said `releases` over its own key, that room is the one kept
 and its carry the one said so, which writing the record as the
 machine is made closes. The starts a carry asks after say nothing
 of it.
-No node reads it yet, so such a carry is refused there still; one
+A node where no person works takes a `Steer` so marked as the
+person's only where it is a carry said to be the person's and its
+asker is the end of a link, as a sibling room's start is told one
+(above): it is told only to a session on that machine, and kept as
+the person's carry. The mark is the request's own, so one inside
+what is said is none, and an agent's own process that says it is
+refused as one that doesn't; each such refusal says whether the ask
+came marked. Where a person works the mark changes nothing, a
+link's end reading as the person's own login there. No node reads
+a `Takes`' mark yet: the takes, and each start the carry asks
+after, are judged as their asker's, a strictly fenced agent's
+there, so a session so carried arrives strictly fenced. The word is
+as good as the `made-by` record, so such a node is run on a room
+only where the room's making wrote it. A request
 written without it reads as before, by a node built before it too,
 and such a node reads one that says it as one that doesn't.
 That a node is unattended is a flag on its command line rather than
