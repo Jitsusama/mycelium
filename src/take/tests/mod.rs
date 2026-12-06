@@ -18,6 +18,7 @@ mod passing;
 mod proving;
 mod rooting;
 mod signing;
+mod swapping;
 mod telling;
 mod unproved;
 
