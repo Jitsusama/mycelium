@@ -13541,15 +13541,23 @@ The table may also name the person's desks, `"desks": [{"quest": ID,
 cell claims, so which strangers' asks reach a cell that would act on
 them is the person's word and no agent's. A desk is for `review-asked`
 alone, the one reason a desk is fed for. It names at least one author
-in `by`, each a login GitHub could give, so none takes every author's
-changes by leaving them out, and may keep to the repositories in `in`,
-each `owner/name`, which it names at least one of where it says `in`
-at all. Logins and repositories are held blind to ASCII case, as
+in `by`, each a login of the shape an item may keep, letters and
+digits with single dashes between, which a bot's or a managed
+account's isn't, so none takes every author's changes by leaving them
+out; and it may keep to the repositories in `in`, each `owner/name`,
+which it names at least one of where it says `in` at all, a null
+included. Logins and repositories are held blind to ASCII case, as
 GitHub holds them, and one quest may have several desks. A desk
-naming its quest by what is no quest's id, another reason, no author,
-what is no login or no repository, or a field it doesn't know, leaves
-every source silent as any table refused does, and the node's line
-says the desk's quest and never a login.
+naming its quest by what is no quest's id, another reason or none, no
+author, what is no login or no repository, a `by` or an `in` that is
+no list of names, or a field no desk has, leaves every source silent
+as any table refused does, and so does a `desks` that is no list. The
+node's line is in its own words: it says the desk's quest once that
+is a quest's id, and nothing else the desk wrote, so never a login. A
+node from before desks takes no table that names them, so it leaves
+every source silent and says at its start that the table holds a
+field it doesn't know: a machine's node takes this before its table
+names a desk.
 Nothing is fed to a desk yet.
 
 Only the node speaks as a receptor, and a name reads as a receptor's

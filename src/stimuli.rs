@@ -18,6 +18,10 @@
 //! fact, and it grants nothing, starts nothing and steers nothing. A
 //! source says at most once in [`QUIET_FOR`], however often its count
 //! climbs.
+//!
+//! Long because its tests, over half of it, say each shape a table or
+//! a desk may be refused for a row apiece, and each name that could be
+//! read as a receptor's.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -25,6 +29,7 @@ use std::path::Path;
 
 use jiff::Timestamp;
 use serde::Deserialize;
+use serde_json::Value;
 
 use crate::feed::{self, Reason};
 use crate::group::Group;
@@ -93,69 +98,112 @@ impl Desk {
 struct Written {
     #[serde(default)]
     say: BTreeSet<Source>,
-    #[serde(default)]
-    desks: Vec<WrittenDesk>,
+    /// What the file says of desks, whatever its shape, so that a
+    /// wrong one is refused in this file's words and never in a
+    /// reader's, which say back what was written.
+    #[serde(default, deserialize_with = "written")]
+    desks: Option<Value>,
 }
 
-/// A desk as the table's file holds it.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct WrittenDesk {
-    quest: String,
-    reason: Reason,
-    #[serde(default)]
-    by: Option<Vec<String>>,
-    #[serde(default, rename = "in")]
-    within: Option<Vec<String>>,
+/// What a field holds where the file says it at all, a null included,
+/// so one said as nothing isn't read as one left out.
+fn written<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(from).map(Some)
 }
 
-impl WrittenDesk {
-    /// The desk it writes, or why it is none, in words that name its
-    /// quest and never a login. A desk is for reviews asked, the one
-    /// reason a desk is fed for, and names at least one author, so
-    /// none takes every author's changes by leaving them out.
-    fn taken(self) -> Result<Desk, String> {
-        if !crate::forage::is_quest_id(&self.quest) {
-            return Err("a desk names its quest by what is no quest's id".to_owned());
-        }
-        let of = format!("the desk of {}", self.quest);
-        let lower = |names: Vec<String>| -> BTreeSet<String> {
-            names.iter().map(|name| name.to_ascii_lowercase()).collect()
-        };
-        let (by, within) = match self.reason {
-            Reason::ReviewAsked => {
-                let by = self.by.unwrap_or_default();
-                if by.is_empty() {
-                    return Err(format!(
-                        "{of} names no author, and a desk for reviews asked takes only the \
-                         changes of the authors it names"
-                    ));
-                }
-                if !by.iter().all(|login| feed::is_login(login)) {
-                    return Err(format!("{of} names an author that is no GitHub login"));
-                }
-                if self.within.as_ref().is_some_and(Vec::is_empty) {
-                    return Err(format!("{of} says `in` and names no repository"));
-                }
-                let within = self.within.unwrap_or_default();
-                if !within.iter().all(|repo| feed::is_repo(repo)) {
-                    return Err(format!("{of} names a repository that isn't owner/name"));
-                }
-                (lower(by), (!within.is_empty()).then(|| lower(within)))
-            }
-            Reason::SummaryWritten => {
-                return Err(format!(
-                    "{of} is for summaries written, and a desk is fed only reviews asked"
-                ));
-            }
-        };
-        Ok(Desk {
-            quest: self.quest,
-            reason: self.reason,
-            by,
-            within,
-        })
+/// The fields a desk may hold.
+const DESK_FIELDS: [&str; 4] = ["quest", "reason", "by", "in"];
+
+/// The desks `said` lists, or why the table isn't taken: none where the
+/// file says nothing of desks.
+fn desks_of(said: Option<&Value>) -> Result<Vec<Desk>, String> {
+    match said {
+        None => Ok(Vec::new()),
+        Some(Value::Array(desks)) => desks.iter().map(desk_of).collect(),
+        Some(_) => Err("`desks` is no list of desks".to_owned()),
     }
+}
+
+/// The names `said` lists, where it is a list of nothing but names.
+fn listed(said: &Value) -> Option<Vec<&str>> {
+    said.as_array()?.iter().map(Value::as_str).collect()
+}
+
+/// The desk `said` writes, or why it is none, in words that name its
+/// quest, once that is known for a quest's id, and nothing else it
+/// wrote: never a login, wherever one was written. A desk is for
+/// reviews asked, the one reason a desk is fed for, and names at least
+/// one author, so none takes every author's changes by leaving them
+/// out; and one that says `in` names a repository, so none keeps to
+/// every repository by naming none.
+fn desk_of(said: &Value) -> Result<Desk, String> {
+    let Some(fields) = said.as_object() else {
+        return Err("a desk is no set of fields".to_owned());
+    };
+    let Some(quest) = fields
+        .get("quest")
+        .and_then(Value::as_str)
+        .filter(|quest| crate::forage::is_quest_id(quest))
+    else {
+        return Err("a desk names its quest by what is no quest's id".to_owned());
+    };
+    let of = format!("the desk of {quest}");
+    if fields
+        .keys()
+        .any(|field| !DESK_FIELDS.contains(&field.as_str()))
+    {
+        return Err(format!("{of} holds a field no desk has"));
+    }
+    let reason = fields
+        .get("reason")
+        .and_then(|reason| Reason::deserialize(reason).ok());
+    match reason {
+        Some(Reason::ReviewAsked) => {}
+        Some(Reason::SummaryWritten) => {
+            return Err(format!(
+                "{of} is for summaries written, and a desk is fed only reviews asked"
+            ));
+        }
+        None => return Err(format!("{of} gives no reason an item is asked for")),
+    }
+    let lower = |names: &[&str]| -> BTreeSet<String> {
+        names.iter().map(|name| name.to_ascii_lowercase()).collect()
+    };
+    let by = match fields.get("by") {
+        None => Vec::new(),
+        Some(by) => {
+            listed(by).ok_or_else(|| format!("{of} says `by` as what is no list of logins"))?
+        }
+    };
+    if by.is_empty() {
+        return Err(format!(
+            "{of} names no author, and a desk for reviews asked takes only the changes of \
+             the authors it names"
+        ));
+    }
+    if !by.iter().all(|login| feed::is_login(login)) {
+        return Err(format!("{of} names an author that is no GitHub login"));
+    }
+    let within = match fields.get("in") {
+        None => None,
+        Some(within) => {
+            let within = listed(within)
+                .ok_or_else(|| format!("{of} says `in` as what is no list of repositories"))?;
+            if within.is_empty() {
+                return Err(format!("{of} says `in` and names no repository"));
+            }
+            if !within.iter().all(|repo| feed::is_repo(repo)) {
+                return Err(format!("{of} names a repository that isn't owner/name"));
+            }
+            Some(lower(&within))
+        }
+    };
+    Ok(Desk {
+        quest: quest.to_owned(),
+        reason: Reason::ReviewAsked,
+        by: lower(&by),
+        within,
+    })
 }
 
 impl Table {
@@ -194,11 +242,7 @@ impl Table {
                 }
             })
             .and_then(|written| {
-                let desks = written
-                    .desks
-                    .into_iter()
-                    .map(WrittenDesk::taken)
-                    .collect::<Result<_, _>>()?;
+                let desks = desks_of(written.desks.as_ref())?;
                 Ok(Self {
                     say: written.say,
                     desks,
@@ -679,7 +723,9 @@ mod tests {
                 &"a desk is no set of fields".to_owned(),
             ),
             (
-                table(&format!(r#"[{{"quest": ["wren"], {asked}, "by": ["osprey-dev"]}}]"#)),
+                table(&format!(
+                    r#"[{{"quest": ["wren"], {asked}, "by": ["osprey-dev"]}}]"#
+                )),
                 &"a desk names its quest by what is no quest's id".to_owned(),
             ),
         ] {
