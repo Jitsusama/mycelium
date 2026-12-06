@@ -5716,6 +5716,16 @@ impl<S: Store> End<S> {
             self.too_old(&ask.asked, why, ask.answer);
             return Ok(());
         }
+        if matches!(ask.asked, Asked::Hypha { .. }) && !self.asks_a_quest() {
+            let why = format!(
+                "{} didn't make {}, and neither a key nor a line of its SSH file proves this \
+                 link is {}'s, so no quest is asked of it",
+                self.other, self.here, self.other
+            );
+            // The asker may have given up; then nobody hears it.
+            let _ = ask.answer.send(Err(why));
+            return Ok(());
+        }
         let id = self.next_ask;
         self.next_ask += 1;
         if let Asked::Run(run, asker) = ask.asked {
@@ -6374,6 +6384,21 @@ impl<S: Store> End<S> {
     /// itself who is a sibling.
     const fn proved(&self) -> bool {
         self.proven || matches!(self.dialled, Dialled::Line)
+    }
+
+    /// Whether a quest this machine's node asks goes to the other
+    /// end. A worker asks one only of the end that made it or of one
+    /// more than its hello's word ([`Self::proved`]): what an end
+    /// answers is read as its machine's copy, under the name it
+    /// says, and a room asks the machines beside it with no record
+    /// naming them where the one it hangs from can't be asked
+    /// (KP0L6A 3aa67042), so an end nothing proves could answer any
+    /// quest as another room. A lasting machine's end, and one no
+    /// node stands behind, asks as it always did.
+    const fn asks_a_quest(&self) -> bool {
+        self.homed.made
+            || self.proved()
+            || matches!(self.homed.here, Here::Lasting | Here::Unjudged)
     }
 
     /// Whether the other end is a sibling a pinned key proved: both
