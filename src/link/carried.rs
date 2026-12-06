@@ -26,7 +26,7 @@
 //! here, from the link to the machine it borrows from, never from a plain
 //! client of its socket naming that machine.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -48,6 +48,15 @@ use crate::wire::{Ran, Reply, Request, Response, Run, Start};
 /// node reads its machine ready with no link to ask it through, and a
 /// missing socket costs nothing to try.
 const ASKED_AGAIN_AFTER: Duration = Duration::from_millis(500);
+
+/// What a link answers its node for an ask the other machine never
+/// answered, its connection there having ended first.
+///
+/// These words are wire: the node that reads them may be another
+/// build than the link that says them, and tells a take that may have
+/// been asked from one refused by them alone, so they change only
+/// with a word both read.
+const DROPPED: &str = "the link dropped before it answered";
 
 /// How long a link waits for its node to answer that it carries the
 /// link's asks, before it hangs up and asks again: a node that took the
@@ -117,12 +126,13 @@ enum Carried {
         after: u64,
     },
     Run(Run),
+    Take(crate::take::Take),
 }
 
 impl Carried {
     /// What the node asks, as it crosses the socket, with where a lend's
-    /// or a run's answer goes; or why it can't cross.
-    fn of(asked: Asked) -> Result<(Self, Option<Askers>), String> {
+    /// or a run's answer goes.
+    fn of(asked: Asked) -> (Self, Option<Askers>) {
         let carried = match asked {
             Asked::Start(start) => Self::Start(start),
             Asked::Reopen(start) => Self::Reopen(start),
@@ -144,9 +154,9 @@ impl Carried {
                 by,
             },
             Asked::Lend(lend, answers) => {
-                return Ok((Self::Lend(lend), Some(Askers::Lent(answers))));
+                return (Self::Lend(lend), Some(Askers::Lent(answers)));
             }
-            Asked::Run(run, said) => return Ok((Self::Run(run), Some(Askers::Ran(said)))),
+            Asked::Run(run, said) => return (Self::Run(run), Some(Askers::Ran(said))),
             Asked::Senses {
                 source,
                 units,
@@ -156,15 +166,9 @@ impl Carried {
                 units,
                 after,
             },
-            // A link the other machine dialled may be older than the node
-            // handing it this, and couldn't read it.
-            Asked::Take(_) => {
-                return Err("it dialled this machine, and a take goes only where this \
-                            machine dialled"
-                    .to_owned());
-            }
+            Asked::Take(take) => Self::Take(take),
         };
-        Ok((carried, None))
+        (carried, None)
     }
 
     /// What the link asks of the other machine, with where a lend's or
@@ -203,6 +207,7 @@ impl Carried {
                 units,
                 after,
             },
+            Self::Take(take) => Asked::Take(take),
             Self::Lend(lend) => {
                 let (sending, answers) = mpsc::channel(BACKLOG);
                 return (Asked::Lend(lend, sending), Some(Pieces::Lent(answers)));
@@ -242,6 +247,8 @@ pub enum Newer {
     Senses,
     /// A run.
     Run,
+    /// A take of a build.
+    Take,
 }
 
 /// What a link said it carries as it connected. A link runs apart from
@@ -270,6 +277,7 @@ impl Carries {
             Carried::Hypha { .. } => (Newer::Hypha, "a quest's ask"),
             Carried::Senses { .. } => (Newer::Senses, "what a room senses"),
             Carried::Run(_) => (Newer::Run, "a run"),
+            Carried::Take(_) => (Newer::Take, "a take"),
             // Each named, so a kind added later says here whether a
             // link older than it is handed one.
             Carried::Start(_)
@@ -332,9 +340,9 @@ enum FromLink {
 /// asker it was let go.
 ///
 /// A link that doesn't say it carries a reopening, a quest's ask, an
-/// ask of what a room senses or a run (`said`) is older than that ask
-/// and couldn't read one, so each is answered here instead, before a
-/// line is written, rather than handed to it.
+/// ask of what a room senses, a run or a take (`said`) is older than
+/// that ask and couldn't read one, so each is answered here instead,
+/// before a line is written, rather than handed to it.
 ///
 /// What the link says `machine` handed this one goes to `taking`, which
 /// takes it only where `machine` is the machine this one borrows from;
@@ -365,6 +373,7 @@ pub async fn to_link<R, W>(
         machine,
         said,
         unanswered: HashMap::new(),
+        takes: HashSet::new(),
         lending: HashMap::new(),
         running: HashMap::new(),
         gone,
@@ -401,6 +410,9 @@ struct Handing<'a> {
     machine: &'a str,
     said: Carries,
     unanswered: HashMap<u64, oneshot::Sender<Reply>>,
+    /// Which of those are takes, whose machine restarts on the build
+    /// and may drop its link before its answer crosses.
+    takes: HashSet<u64>,
     lending: HashMap<u64, mpsc::Sender<Lent>>,
     running: HashMap<u64, mpsc::Sender<Ran>>,
     /// Where a lend's handing says its reader hung up.
@@ -414,14 +426,11 @@ struct Handing<'a> {
 
 impl Handing<'_> {
     /// Hands the link `ask` under the next number, or answers it here
-    /// where it can't cross or the link is too old to read it.
+    /// where the link is too old to read it.
     async fn hand(&mut self, ask: Ask, writing: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
         let Ask { asked, answer } = ask;
         let machine = self.machine;
-        let read = Carried::of(asked)
-            .map_err(|why| format!("{machine} isn't asked that: {why}"))
-            .and_then(|carried| self.said.reads(carried, machine));
-        let (asked, askers) = match read {
+        let (asked, askers) = match self.said.reads(Carried::of(asked), machine) {
             Ok(read) => read,
             Err(why) => {
                 // The asker may have given up waiting.
@@ -430,6 +439,9 @@ impl Handing<'_> {
             }
         };
         let ask = self.next;
+        if matches!(asked, Carried::Take(_)) {
+            self.takes.insert(ask);
+        }
         write(writing, &ToLink::Handed(Box::new(Handed { ask, asked }))).await?;
         self.unanswered.insert(ask, answer);
         match askers {
@@ -499,7 +511,15 @@ impl Handing<'_> {
                     self.lending.remove(&ask);
                     self.running.remove(&ask);
                 }
-                if let Some(answer) = self.unanswered.remove(&ask) {
+                // A machine that takes a build restarts on it, and its
+                // link may drop before its answer crosses. Its asker
+                // then hears that it was asked and no answer came, as
+                // where this machine dialled, and not that it refused.
+                let unanswered =
+                    self.takes.remove(&ask) && reply.as_ref().is_err_and(|why| why == DROPPED);
+                if let Some(answer) = self.unanswered.remove(&ask)
+                    && !unanswered
+                {
                     // The asker may have given up waiting; then
                     // nobody hears it.
                     let _ = answer.send(reply);
@@ -732,6 +752,7 @@ async fn carry(
         hyphae: true,
         senses: true,
         runs: true,
+        takes: true,
     };
     write(&mut writing, &carry).await?;
     let first = tokio::time::timeout(ANSWERED_WITHIN, lines.next_line())
@@ -794,7 +815,7 @@ async fn carry(
                 answering.spawn(async move {
                     let reply = answered
                         .await
-                        .unwrap_or_else(|_| Err("the link dropped before it answered".to_owned()));
+                        .unwrap_or_else(|_| Err(DROPPED.to_owned()));
                     Answered { ask, reply }
                 });
             }
@@ -965,23 +986,22 @@ mod tests {
     }
 
     /// How a machine answers a take it took.
-    fn took() -> Reply {
-        Ok(Response::Taken(
+    fn took() -> Response {
+        Response::Taken(
             json!({"kind": "mycelium", "path": "/nix/store/abc-mycelium", "ended": "took"}),
-        ))
+        )
     }
 
     /// What a link said it carries that is older than a take, and than
-    /// nothing else. Nothing is older than a take yet.
+    /// nothing else.
     fn older_than_a_take() -> Carries {
-        older_than(&[])
+        older_than(&[Newer::Take])
     }
 
     /// What `asked` is as it crosses the node's socket to a link, if
-    /// it crosses.
+    /// it can be said.
     fn crossing(asked: Asked) -> Option<Value> {
-        let (carried, _) = Carried::of(asked).ok()?;
-        serde_json::to_value(carried).ok()
+        serde_json::to_value(Carried::of(asked).0).ok()
     }
 
     // KP0L6A 14210c57, Toward (1), 6 December 2026: of two rooms only
@@ -1005,13 +1025,13 @@ mod tests {
             Some(handed),
             "the build's kind and path cross as they were asked"
         );
-        let reply = took();
+        let reply = Ok(took());
         link.say(&FromLink::Answered(Answered { ask: 0, reply }))
             .await;
         let answered = tokio::time::timeout(PATIENCE, asking).await;
         assert_eq!(
             answered.map(|answered| answered.map_err(|unsent| unsent.why)),
-            Ok(Ok(took())),
+            Ok(Ok(Ok(took()))),
             "what the link answers is the node's answer"
         );
     }
@@ -1059,7 +1079,7 @@ mod tests {
             matches!(&asked, Asked::Take(asked) if asked.kind == take.kind && asked.path == take.path),
             "the link is asked what its node handed it, word for word"
         );
-        to.send(took()).expect("the link answers");
+        to.send(Ok(took())).expect("the link answers");
         let line = tokio::time::timeout(PATIENCE, node.next_line())
             .await
             .expect("the link says it in time")
@@ -1068,7 +1088,7 @@ mod tests {
         assert!(
             matches!(
                 serde_json::from_str::<FromLink>(&line),
-                Ok(FromLink::Answered(Answered { ask: 0, reply })) if reply == took()
+                Ok(FromLink::Answered(Answered { ask: 0, reply })) if reply == Ok(took())
             ),
             "the node hears what the other machine answered: {line}"
         );
@@ -1217,7 +1237,13 @@ mod tests {
     /// What a link said it carries that is older than each kind in
     /// `unread`, and than no other.
     fn older_than(unread: &[Newer]) -> Carries {
-        let kinds = [Newer::Reopening, Newer::Hypha, Newer::Senses, Newer::Run];
+        let kinds = [
+            Newer::Reopening,
+            Newer::Hypha,
+            Newer::Senses,
+            Newer::Run,
+            Newer::Take,
+        ];
         Carries::of(kinds.map(|kind| (kind, !unread.contains(&kind))))
     }
 
@@ -1255,6 +1281,7 @@ mod tests {
             hyphae: true,
             senses: true,
             runs: true,
+            takes: true,
         })
         .expect("a carry is said")
         .replace(",\"reopens\":true", "");
@@ -1810,6 +1837,7 @@ mod tests {
             hyphae: true,
             senses: true,
             runs: true,
+            takes: true,
         })
         .expect("a carry is said");
         assert!(
@@ -2285,6 +2313,7 @@ mod tests {
             hyphae: true,
             senses: true,
             runs: true,
+            takes: true,
         })
         .expect("a carry is said");
         assert!(

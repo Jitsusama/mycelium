@@ -372,6 +372,11 @@ pub enum Request {
         /// can't read; a link that doesn't say is handed none.
         #[serde(default)]
         runs: bool,
+        /// Whether the link carries a take of a build, which one older
+        /// than that can't read; a link that doesn't say is handed
+        /// none.
+        #[serde(default)]
+        takes: bool,
     },
     /// This machine's own health as its health daemon says it, now and
     /// then each time a word moves, for as long as the connection stays:

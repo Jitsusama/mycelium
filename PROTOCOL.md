@@ -1916,24 +1916,30 @@ The lines are:
     proved, which the asking end says as its own. The other end takes it
     only if something proved which machine asked and `from` is that
     machine; then it hands it to its own node's socket. A pinned link
-    key proves it, and nothing else does: this node's own dial of a line
-    of its SSH file proves a place and no name, so no build is taken
-    over it. Between two rooms, each declaring itself a worker and
-    neither the other's maker nor its worker by its way in, a sibling a
-    key proved is taken a build of `mycelium` alone, which the node
-    holds to its own key and floor whoever asked: its `harness` is
-    refused, as no room passes one on, and a sibling no key proved is
-    refused every take and told so. Any other worker is refused as
+    key proves it. Between two rooms, each declaring itself a worker and
+    neither the other's maker nor its worker by its way in, this node's
+    own dial of a line of its SSH file proves it too, for the machine
+    that line's far end first said it is: of two rooms only one dials,
+    and the room that dialled is passed a build over the line it
+    dialled, which proves a place and no name. A sibling proved either
+    way is taken a build of `mycelium` alone, which the node holds to
+    its own key and floor whoever asked: its `harness` is refused, as no
+    room passes one on, and a sibling nothing proved is refused every
+    take and told which proof it lacked. A lasting machine takes nothing
+    over a line it dialled. Any other worker is refused as
     before. No end hands a take on, and `from` is there so that one
     written to later, keeping the first asker's name, is refused: what
     proves the asker is never its word. It is sent only to an end saying
-    `takes`, and only by the end that dialled: the dialled end refuses
-    one its node asks, so of two rooms only the one that dialled passes
-    a build to the other. No time limits the answer, since a fetch takes
-    minutes. A machine that takes mycelium restarts its node, which may
-    end the link before the answer crosses; where the other end asked
-    its node and the node went before answering, it answers for it that
-    the machine restarts.
+    `takes`, by either end of a link: the dialled end, whose link runs
+    outside its node, sends one its node hands it on the `Carry` connection,
+    where it said `takes` as it connected (The Socket), so of two rooms each
+    passes a build to the other. No time limits the answer, since a fetch
+    takes minutes. A machine that takes mycelium restarts its node, which
+    may end the link before the answer crosses; where the other end asked
+    its node and the node went before answering, it answers for it that the
+    machine restarts. An end kept in the node that restarts goes with it,
+    and the asker of a take whose link dropped before its answer hears that
+    no answer came and not a refusal (The Socket).
 22. `{"Hypha": {"ask", "quest", "document", "by"}}`: answer the quest
     `quest` the other end's node holds: its record, and its document
     `document` where one is named, as a `"Hypha"` request says it
@@ -6532,7 +6538,7 @@ reads one reply, `{"Ok": ...}` or `{"Err": "why"}`.
 | `{"Watch": {"groups", "recent"}}` | `"Watching"`, then events; no `groups`, no messages |
 | `"Present"` | `"Present"`, then held open while its process runs |
 | `{"Spawned": {"pid", "started", "session"}}` | `"Spawned"`, from a pi host, of its own spawner (A Hosted Session's Spawner) |
-| `{"Carry": {"machine", "reopens", "hyphae", "senses", "runs"}}` | `"Carrying"`, then what it asks of `machine` |
+| `{"Carry": {"machine", "reopens", "hyphae", "senses", "runs", "takes"}}` | `"Carrying"`, then what it asks of `machine` |
 | `"Health"` | `{"Health": health}`, then another each time it moves |
 | `{"Turn": {"session"}}` | `"Turn"`, once a holder may resume `session` (A Held Session) |
 | `{"TurnTold": {"session"}}` | `"Waits"` each second while the turn waits, then `"Turn"` |
@@ -6622,9 +6628,21 @@ asker hangs up the node writes `{"unrun": ask}` and the link lets
 the run go. The node keeps eight pieces waiting to go on, and lets
 go the run of a link that writes one more while it does, too; its
 asker hears that the run was let go before it ended, as the asker
-of a run still going hears once the connection ends. A take isn't
-carried: it goes only where this machine
-dialled. The connection lasts
+of a run still going hears once the connection ends. A link says
+`takes` as it connects too, since one older can't read a `Take`,
+and to one that doesn't the node answers a take itself as
+`<machine>'s link here is too old to carry a take`. A take's
+`reply` is the other machine's, as each ask's is, but for one: a
+machine that takes a build of mycelium restarts its node, and its
+end of a link it dialled is kept in that node, so the link may drop
+before the answer crosses, and the link here then answers
+`the link dropped before it answered`. The node gives a take's asker no
+such refusal: it hears that the machine may have been asked and that no
+answer came, as it does where this machine dialled, and the take is
+answered by the machine's `taken` fact once its link is back. A link
+that dropped as it was handed the take, having written the other end
+nothing, answers in the same words, so the node can't say that the
+machine was asked, only that it may have been. The connection lasts
 until either hangs up, or until another link reaching the machine
 takes its place; an ask still waiting then hears that the link
 dropped.
@@ -9468,7 +9486,9 @@ where the node removed its link for its
 unit's newer build. `at` is when, to the second. It
 is kept as the machine's `taken` fact, which is the record, since a
 node that restarts answers before it knows. An answer alone may say
-`restarting`, which is never kept. The node asked to have another
+`restarting`, or `kept its own` with `why` where a room was passed
+another build of the revision it runs, and neither is ever kept. The
+node asked to have another
 machine take mycelium so waits, once that machine says it restarts
 or its link drops after the ask went, until the machine's `taken`
 fact names the path, differs from the one it said before the ask,
@@ -9484,14 +9504,14 @@ the machine may still be fetching the build, which the wait doesn't
 cover. A
 machine asked to take mycelium itself answers `restarting` alone.
 
-A room passes on a build of mycelium it proved. **It passes only from
-the room that dialled to the room it dialled**: a take crosses a link
-only from the end that dialled it, so the passing node refuses the other
-half of each pair itself, saying that the room dialled this machine and
-a take goes only where this machine dialled, and logs that once for the
-room and the build. A build first proved on a room that every other room
-dialled reaches no room by the rooms, and one first proved on the room
-that dialled them all reaches each.
+A room passes on a build of mycelium it proved, to the room it dialled
+and to the room that dialled it alike: a take crosses a link from either
+end, and the end a room dialled is handed it by its node on the `Carry`
+connection (The Socket). A room whose link here is older than a carried
+take is asked none: the passing node answers for it that its link is too
+old to carry a take, and its log says that as the room's ask ends. Such
+a link is the build its room's way in runs, so it carries a take once
+that room is made from, or takes, a build that does.
 
 A node that starts on a build it took and proves it by its own health,
 so that its take ends `took`, asks each room beside it to take the same
@@ -9533,7 +9553,9 @@ stops within the five minutes says no such line, and asks no more once
 it starts again: what it proved is kept nowhere but in the node that
 proved it.
 
-Who passed a build on decides nothing where it is heard. The room asked
+Who passed a build on decides nothing where it is heard, but for a build
+of the very revision the room runs, which a room keeps its own over
+(below). The room asked
 fetches it, holds it to its own node's key (`--take-key`) and to its own
 floor, proves it by its own health and points back by itself, as it does
 a build the machine that made it asks it to take. No word of the build
@@ -9589,8 +9611,17 @@ own key and floor alone. Key and floor hold
 what a room restarts on and not what it fetches: the build is fetched
 before its signature is read, a take waits its turn behind one under
 way, and a room spaces nothing its siblings ask. The floor refuses an
-older build and takes one of the same revision, so of two signed builds
-of one commit each is taken where the other runs, as far as takes cross.
+older build and takes one of the same revision, which is how the machine
+that made a room moves it sideways. A build a room beside it passed on
+is held to one thing more: where it is another build of the very
+revision the room runs, the room fetches it, checks it and leaves it,
+answers `kept its own` with why and keeps no `taken` fact, since two
+signed builds of one commit would else be swapped between two rooms
+without end, each proving the other's and passing it back. A room tells
+the two apart by the machine its link's end says asked, held against the
+machine kept as having made it, and one that can't read which machine
+made it takes each as its maker's and, passing nothing on itself, swaps
+none.
 A room's `taken` fact holds its last take alone, of either kind, so a
 room that has taken anything since a build failed its health there is
 asked that build again by the next room to prove it; and a take refused

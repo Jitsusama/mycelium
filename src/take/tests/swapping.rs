@@ -7,14 +7,15 @@
 //! without end. So a room passed another build of the revision it
 //! runs keeps its own, and says so as its answer.
 
+use super::passed::{Here, Unread};
 use super::*;
 use crate::declared::Declared;
+use crate::facts;
 
 /// Takes `take` on `given`'s machine as one a room beside it passed
 /// on.
 async fn passed_here(given: &Given, take: &Take) -> Result<Value, String> {
-    // Nothing tells a passed take from an asked one yet.
-    here(given, take).await
+    passed_on(given, take).await
 }
 
 /// Whether skiff, which declares `declared` and was made by `maker`,
@@ -25,17 +26,25 @@ fn heard_as_passed(
     maker: Result<Option<String>, String>,
     from: Option<&str>,
 ) -> bool {
-    // Nothing judges who passed a take on yet.
-    let _ = (declared, maker, from);
-    false
+    let here = Here {
+        name: "skiff",
+        declared: Ok(declared),
+        maker,
+        built_for: (facts::SYSTEM, std::env::consts::ARCH),
+    };
+    passed::by_a_room(&here, from)
 }
 
 /// As [`heard_as_passed`] answers, for a skiff nothing made that
 /// can't read what it declares of itself.
 fn heard_unread_as_passed(from: Option<&str>) -> bool {
-    // Nothing judges who passed a take on yet.
-    let _ = from;
-    false
+    let here = Here {
+        name: "skiff",
+        declared: Err(Unread),
+        maker: Ok(None),
+        built_for: (facts::SYSTEM, std::env::consts::ARCH),
+    };
+    passed::by_a_room(&here, from)
 }
 
 /// A machine whose node runs a build of its store at revision 2000,

@@ -21,7 +21,10 @@
 //! answers that it took and proves nothing, so it passes nothing; one
 //! on trial answers that it is, and takes nothing; and a room whose
 //! last take was of this build, however it ended, is not asked it
-//! again ([`whom`]). Each room that comes into reach within [`WITHIN`]
+//! again ([`whom`]). A room that runs another build of the revision
+//! passed to it keeps its own ([`by_a_room`]), so two builds of one
+//! revision aren't swapped between two rooms without end. Each room
+//! that comes into reach within [`WITHIN`]
 //! of the proof is asked once, since the links a restart dropped come
 //! back one by one; one whose ask never left this node, as its link
 //! dropped again first, is asked again as it comes back, [`ASKS_MOST`]
@@ -154,6 +157,37 @@ pub struct Here<'a> {
     /// The kind of system and the architecture the build it proved
     /// runs on, which are its own, as a machine's facts name them.
     pub built_for: (&'a str, &'a str),
+}
+
+/// How a take of mycelium a room beside this one passed on ended where
+/// the build is another of the revision this node runs: nothing moved,
+/// and no `taken` fact is kept of it.
+pub const KEPT_ITS_OWN: &str = "kept its own";
+
+/// What a room answers a take a room beside it passed on, the build
+/// being another of the revision it runs, as `same` says
+/// ([`KEPT_ITS_OWN`]).
+#[must_use]
+pub fn kept_its_own(take: &Take, same: &str) -> serde_json::Value {
+    let why = format!("{same}: a room passed another build of the revision it runs keeps its own");
+    super::Taken::now(take, KEPT_ITS_OWN, Some(why)).value()
+}
+
+/// Whether a take of `here` that the machine `from` asked through its
+/// link is one a room beside it passed on, so that a build of the
+/// revision it runs is left ([`super::passed_on`]): `here` declares
+/// itself a worker, and `from` is another machine than the one kept as
+/// having made it. Where what it declares or which machine made it
+/// can't be read it is taken as its maker's, as every take was before
+/// rooms passed any, since such a room passes nothing on itself
+/// ([`whom`]) and so swaps no build with another.
+#[must_use]
+pub fn by_a_room(here: &Here<'_>, from: Option<&str>) -> bool {
+    let Some(from) = from.filter(|&from| from != here.name) else {
+        return false;
+    };
+    matches!(here.declared, Ok(Some(declared)) if declared.is_worker())
+        && matches!(&here.maker, Ok(maker) if maker.as_deref() != Some(from))
 }
 
 /// The rooms `here` passes `take` on to, of the `others` it knows and

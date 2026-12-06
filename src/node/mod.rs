@@ -9559,10 +9559,18 @@ impl<S: Store> Shared<S> {
         // end judged who asked it. Whatever names another is a
         // process's word at this socket, `from` among it.
         let refused = self.refuses_a_take_of(machine);
+        // A room beside this one passed it on, by `from`: a word a
+        // process here may write too, which only has less taken.
+        let passed = machine == self.machine
+            && self.as_a_room(|here| crate::take::passed::by_a_room(here, from.as_deref()));
         let asker = told::Asker::of((self.client, self.client_user), procs, from);
         said!("{}", told::asked(&asker, machine, &take));
         let reply = match refused {
             Some(why) => Err(why),
+            None if passed => {
+                let taken = crate::take::passed_on(&self.builds, &take).await;
+                taken.map(Response::Taken)
+            }
             None => self.has_take(machine, take.clone()).await,
         };
         said!("{}", told::ended(&asker, machine, &take, &reply));
@@ -9575,9 +9583,17 @@ impl<S: Store> Shared<S> {
     /// the machine kept as having made it, each other machine as its
     /// links last carried it, and those a link reaches now.
     fn rooms_beside(&self, take: &crate::take::Take) -> Result<Vec<String>, String> {
+        self.as_a_room(|here| {
+            crate::take::passed::whom(take, here, &self.others(), &self.asks.reached())
+        })
+    }
+
+    /// What `judged` says of this machine as a room: what it declares
+    /// and the machine kept as having made it, each read now.
+    fn as_a_room<T>(&self, judged: impl FnOnce(&crate::take::passed::Here<'_>) -> T) -> T {
         let declared = self.declares();
         let maker = self.shares.as_deref().map_or(Ok(None), Places::maker);
-        let here = crate::take::passed::Here {
+        judged(&crate::take::passed::Here {
             name: &self.machine,
             declared: declared
                 .as_ref()
@@ -9585,8 +9601,7 @@ impl<S: Store> Shared<S> {
                 .map_err(|&unread| unread),
             maker: maker.map_err(|error| error.to_string()),
             built_for: (facts::SYSTEM, std::env::consts::ARCH),
-        };
-        crate::take::passed::whom(take, &here, &self.others(), &self.asks.reached())
+        })
     }
 
     /// What this machine declares of itself, read now: nothing where
@@ -17738,6 +17753,7 @@ async fn serve<S: Store>(stream: UnixStream, mut shared: Shared<S>) {
             hyphae,
             senses,
             runs,
+            takes,
         }) = request
         {
             let carrier = shared.carries_hands().await;
@@ -17747,6 +17763,7 @@ async fn serve<S: Store>(stream: UnixStream, mut shared: Shared<S>) {
                 (link::carried::Newer::Hypha, hyphae),
                 (link::carried::Newer::Senses, senses),
                 (link::carried::Newer::Run, runs),
+                (link::carried::Newer::Take, takes),
             ]);
             link::carried::to_link(&shared.asks, (&machine, said), lines, writing, taking).await;
             return;
