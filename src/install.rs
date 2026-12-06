@@ -39,6 +39,14 @@ pub fn running() -> Option<PathBuf> {
     env::current_exe().and_then(fs::canonicalize).ok()
 }
 
+/// What a far end holds its search path against, of the build it
+/// `running` began as and the one its search path `named` then.
+#[must_use]
+pub fn began(running: Option<PathBuf>, named: Option<PathBuf>) -> Option<PathBuf> {
+    drop(named);
+    running
+}
+
 /// Waits until the search path names another build than `running`, and
 /// says which. Never, where this process can't say what it runs.
 pub async fn replaced(running: Option<PathBuf>) -> PathBuf {
@@ -111,6 +119,46 @@ mod tests {
             newer(&running, installed(Some(&path))),
             fs::canonicalize(&new).ok(),
             "once it names another, that one is newer"
+        );
+    }
+
+    // A room's take lays a build its search path doesn't name: the path
+    // names the image's, which starts the one taken. On 6 December every
+    // link dialled into such a room ended itself a minute in, for good,
+    // as its far end read the image's as a newer build installed.
+    #[test]
+    fn a_far_end_ends_only_once_its_search_path_names_another_than_it_did() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let image = build(dir.path(), "image");
+        let taken = build(dir.path(), "taken");
+        let next = build(dir.path(), "next");
+        let profile = dir.path().join("profile");
+        std::os::unix::fs::symlink(image.parent().expect("its bin"), &profile).expect("linked");
+        let path = profile.clone().into_os_string();
+        let running = fs::canonicalize(&taken).ok();
+
+        let held = began(running.clone(), installed(Some(&path))).expect("a build to hold to");
+        assert_eq!(
+            newer(&held, installed(Some(&path))),
+            None,
+            "the path names what it named as this end began, so nothing newer is installed"
+        );
+        fs::remove_file(&profile).expect("unlinked");
+        std::os::unix::fs::symlink(next.parent().expect("its bin"), &profile).expect("relinked");
+        assert_eq!(
+            newer(&held, installed(Some(&path))),
+            fs::canonicalize(&next).ok(),
+            "once it names another than it did, that one is newer"
+        );
+        assert_eq!(
+            began(running.clone(), None),
+            running,
+            "a path that named none is held against the build this end runs"
+        );
+        assert_eq!(
+            began(running.clone(), running.clone()),
+            running,
+            "and one that named the build it runs, against that"
         );
     }
 }
