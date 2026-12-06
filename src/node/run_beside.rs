@@ -153,3 +153,13 @@ fn size(ran: &Ran) -> usize {
     let padding = piece.bytes().rev().take_while(|byte| *byte == b'=').count();
     (piece.len() / 4 * 3).saturating_sub(padding)
 }
+
+/// Whether a room beside's run entered the scratch of its quest
+/// itself. Not yet read, so every folder passes.
+#[cfg(test)]
+pub(super) fn stands_in(
+    _ground: Option<&super::spares::Ground>,
+    _temporary: Option<&std::path::Path>,
+) -> bool {
+    true
+}

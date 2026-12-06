@@ -7,7 +7,7 @@
 use super::makers::{BESIDE, Keeps, a_room};
 use super::*;
 
-/// The quest skiff shares with each room beside it.
+/// The quest skiff shares, which the machine that made it gave it.
 const QUEST: &str = "QEST-20261206-TIDING";
 
 /// Two more rooms beside skiff.
@@ -22,8 +22,9 @@ const NOTHING: &str = "runs nothing asked from another machine but the one its l
 const GOES_ON: &str = "exec sleep 600";
 
 /// Skiff, a room no person works on that keeps tern as the machine
-/// that made it, its asker a link's end, sharing [`QUEST`] with wren
-/// and each of [`OTHERS`] and keeping a scratch for it under `dir`.
+/// that made it, its asker a link's end, sharing [`QUEST`] as a room
+/// given it does, with tern and no room beside, which no exchange
+/// writes into a ledger, and keeping a scratch for it under `dir`.
 fn a_room_sharing(dir: &Path) -> Shared<Memory> {
     a_room_sharing_where(dir, false)
 }
@@ -34,8 +35,56 @@ fn a_room_sharing_where(dir: &Path, attended: bool) -> Shared<Memory> {
     let (mut link, _) = a_room(dir, Keeps::AsAWorker, attended);
     link.scratch = Some(dir.join("scratch"));
     let places = link.shares.clone().expect("it shares");
-    shares_quest(&places, QUEST, &[BESIDE, OTHERS[0], OTHERS[1]]);
+    shares_quest(&places, QUEST, &["tern"]);
     link
+}
+
+/// What `link` hands back of `asked` once it takes it: a place is
+/// given back as its run's process is gone, which is a moment after
+/// its asker hears how it ended.
+async fn taken(link: &Shared<Memory>, asked: Run) -> mpsc::Receiver<Ran> {
+    let taking = async {
+        loop {
+            if let Ok((_, said)) = link.run(asked.clone()).await {
+                break said;
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    (tokio::time::timeout(PATIENCE, taking).await).expect("it is taken once a place is free")
+}
+
+/// How many bytes a run said on its two outputs together, and how it
+/// ended.
+async fn heard_of_both(mut said: mpsc::Receiver<Ran>) -> (usize, Ran) {
+    let mut bytes = 0;
+    loop {
+        let ran = tokio::time::timeout(PATIENCE, said.recv()).await;
+        match ran.expect("the run ends in time") {
+            Some(Ran::Out(piece) | Ran::Err(piece)) => {
+                bytes += run::bytes(&piece).expect("base64").len();
+            }
+            Some(ended) => return (bytes, ended),
+            None => panic!("the run says how it ended"),
+        }
+    }
+}
+
+/// Waits until the process a run wrote the id of to `kept` is gone.
+async fn gone(kept: &Path) {
+    let pid = fs::read_to_string(kept).expect("the run kept its process id");
+    let pid = pid
+        .trim()
+        .parse()
+        .ok()
+        .and_then(rustix::process::Pid::from_raw);
+    let pid = pid.expect("a process id");
+    let going = async {
+        while rustix::process::test_kill_process(pid).is_ok() {
+            tokio::task::yield_now().await;
+        }
+    };
+    (tokio::time::timeout(PATIENCE, going).await).expect("the run's process is gone");
 }
 
 /// A run of `script` on skiff as its link's end hands on one that
@@ -97,6 +146,20 @@ async fn a_room_no_person_works_on_runs_what_its_links_end_says_a_room_beside_as
          temporary folder"
     );
     assert_eq!(ended, Ran::Exited(0), "and it says how it ended");
+    // KP0L6A's bar (548d700a): one line of the record of runs a run,
+    // naming the room that asked and its quest.
+    let strict = By::Agent(crate::declared::Kind::Strict);
+    let kept = fs::read_to_string(&link.runs.journal).expect("the record of runs");
+    let lines = kept
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok());
+    let begun: Vec<Value> = lines.filter(|line| line["command"].is_array()).collect();
+    assert_eq!(begun.len(), 1, "one line says it began: {kept}");
+    assert_eq!(
+        (&begun[0]["from"], &begun[0]["quest"], &begun[0]["by"]),
+        (&json!(BESIDE), &json!(QUEST), &json!(strict)),
+        "naming the room beside, its quest and its fence: {kept}"
+    );
     // Whoever it says asks: its link's end says a strictly fenced
     // agent, and a node takes no laxer word of it.
     let fence = By::Agent(crate::declared::Kind::Fence);
@@ -136,16 +199,68 @@ async fn a_run_marked_a_room_besides_is_believed_only_of_a_links_end() {
     link.starts_apart = false;
     let why = refused(&link, handed_on(BESIDE, SAYS_ITS_FENCE)).await;
     assert!(
-        why.contains(NOTHING) && why.contains(marked),
-        "where sessions run as its node's account the mark is no proof: {why}"
+        why.contains(NOTHING)
+            && why.contains(marked)
+            && why.ends_with("sessions here run as this node's own account"),
+        "where sessions run as its node's account the mark is no proof, and it says \
+         which bar held: {why}"
     );
     link.starts_apart = true;
     link.client = Some(50);
     link.client_started = Some(500);
     let why = refused(&link, handed_on(BESIDE, SAYS_ITS_FENCE)).await;
     assert!(
-        why.contains(NOTHING) && why.contains(marked),
+        why.contains(NOTHING)
+            && why.contains(marked)
+            && why.contains("its asker isn't a link's end, since "),
         "a fenced process saying a link proved its run runs nothing: {why}"
+    );
+    // The mark is the maker's word at one remove, so it is believed on
+    // no looser reading of which machine made this one than the
+    // maker's own run is: not on a record kept on the first word of an
+    // end that said it made it, which a room beside says as readily.
+    let first = tempfile::tempdir().expect("a temporary folder");
+    let link = a_room_sharing(first.path());
+    fs::write(first.path().join("state").join("said-made-by"), "tern").expect("the mark");
+    let why = refused(&link, handed_on(BESIDE, SAYS_ITS_FENCE)).await;
+    assert!(
+        why.contains(NOTHING)
+            && why.contains(marked)
+            && why.contains("was kept on the first word of an end that said it did"),
+        "a room whose maker is known only by an end's first word takes no mark: {why}"
+    );
+    // A link's end lets a room beside's run on the word of the machine
+    // that made this one, so a room keeping none takes no mark.
+    let other = tempfile::tempdir().expect("a temporary folder");
+    let (mut link, _) = a_room(other.path(), Keeps::None, false);
+    link.scratch = Some(other.path().join("scratch"));
+    shares_quest(&link.shares.clone().expect("it shares"), QUEST, &[BESIDE]);
+    let why = refused(&link, handed_on(BESIDE, SAYS_ITS_FENCE)).await;
+    assert!(
+        why.ends_with("runs nothing asked from another machine"),
+        "a room that keeps no maker runs nothing so marked, as before: {why}"
+    );
+}
+
+// The mark makes no maker's run a room beside's: one its end says the
+// machine that made this one asked is the person's still, whatever
+// else it came marked.
+#[tokio::test]
+async fn a_makers_run_is_taken_as_no_room_besides() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let link = a_room_sharing(dir.path());
+    let makers = Run {
+        from: Some("tern".to_owned()),
+        by: Some(By::Person),
+        made: true,
+        folder: Some(std::env::temp_dir()),
+        ..handed_on(BESIDE, SAYS_ITS_FENCE)
+    };
+    let (_, said) = link.run(makers).await.expect("its maker's runs");
+    assert_eq!(
+        String::from_utf8_lossy(&heard(said).await.0),
+        "unfenced\n",
+        "as the person's, in the folder it names"
     );
 }
 
@@ -153,14 +268,16 @@ async fn a_run_marked_a_room_besides_is_believed_only_of_a_links_end() {
 // chosen here, from its quest's id alone. A link's end hands on none
 // that names a folder, the person's ask, or more of a machine than this one,
 // and the node holds one so marked to the same, since the mark is all
-// that lets it run; one whose quest keeps no scratch here, or isn't
-// shared with the room that asked, begins nowhere, never in the node's
-// home.
+// that lets it run; one whose quest keeps no scratch here, or that
+// this machine doesn't share itself, begins nowhere, never in the
+// node's home. G2E0EI's read on two rooms (a9301d0c) is why the quest
+// counts on the word of the link's end: no room is written into a
+// room beside's ledger, so a node that asked for it there ran none.
 #[tokio::test]
 async fn a_room_besides_run_begins_only_where_this_machine_puts_it() {
     /// What a case changes of a run its link's end would hand on.
     type Changed = fn(&mut Run);
-    let cases: [(&str, Changed, &str); 7] = [
+    let cases: [(&str, Changed, &str); 11] = [
         (
             "naming a folder",
             |run| run.folder = Some(std::env::temp_dir()),
@@ -178,7 +295,22 @@ async fn a_room_besides_run_begins_only_where_this_machine_puts_it() {
                 let four = std::num::NonZeroU32::new(4).expect("four is no zero");
                 run.work.needs.push(Need::Cores(four));
             },
-            "needs more of a machine than that it is skiff",
+            "needs other of a machine than that it is skiff",
+        ),
+        (
+            "pinned to no machine",
+            |run| run.work.needs.clear(),
+            "needs other of a machine than that it is skiff",
+        ),
+        (
+            "declaring a fence",
+            |run| {
+                run.work.fence = Some(DeclaredFence {
+                    kind: FenceKind::Fence,
+                    from: FenceFrom::Spawn,
+                });
+            },
+            "declares a fence",
         ),
         (
             "preferring a machine",
@@ -186,9 +318,19 @@ async fn a_room_besides_run_begins_only_where_this_machine_puts_it() {
             "prefers or tolerates something of a machine",
         ),
         (
-            "for a quest not shared with the room",
+            "for a quest this machine doesn't share",
             |run| run.quest = Some("QEST-20261206-UNSHRD".to_owned()),
-            "isn't shared with \"wren\"",
+            "QEST-20261206-UNSHRD isn't one this machine shares",
+        ),
+        (
+            "for a quest this machine keeps aside",
+            |run| run.quest = Some("QEST-20261206-ASIDES".to_owned()),
+            "QEST-20261206-ASIDES isn't one this machine shares",
+        ),
+        (
+            "for a quest this machine shares only as one above another",
+            |run| run.quest = Some("QEST-20261206-ABOVES".to_owned()),
+            "QEST-20261206-ABOVES isn't one this machine shares",
         ),
         (
             "for what is no quest's id",
@@ -198,6 +340,12 @@ async fn a_room_besides_run_begins_only_where_this_machine_puts_it() {
     ];
     let dir = tempfile::tempdir().expect("a temporary folder");
     let link = a_room_sharing(dir.path());
+    let ledgers = dir.path().join("state").join("shared");
+    for (quest, how) in [("ASIDES", "aside"), ("ABOVES", "above")] {
+        let ledger = json!({"files": {}, "theirs": {"tern": {}, "wren": {}}, how: true});
+        let named = format!("QEST-20261206-{quest}.json");
+        fs::write(ledgers.join(named), ledger.to_string()).expect("a ledger");
+    }
     for (what, change, missed) in cases {
         let mut asked = handed_on(BESIDE, SAYS_ITS_FENCE);
         change(&mut asked);
@@ -216,6 +364,75 @@ async fn a_room_besides_run_begins_only_where_this_machine_puts_it() {
         why.contains("begins nowhere") && why.contains("keeps no scratch"),
         "with no scratch to begin it in it runs nothing: {why}"
     );
+    // And where the scratch of its quest is a link someone planted.
+    let planted = tempfile::tempdir().expect("a temporary folder");
+    let link = a_room_sharing(planted.path());
+    let quests = planted.path().join("scratch").join(QUEST);
+    fs::create_dir_all(&quests).expect("its quest's folder");
+    std::os::unix::fs::symlink(planted.path(), quests.join("tmp")).expect("a planted link");
+    let why = refused(&link, handed_on(BESIDE, SAYS_ITS_FENCE)).await;
+    assert!(
+        why.contains("begins nowhere") && why.contains("is no folder of its own"),
+        "through a planted link it runs nothing: {why}"
+    );
+}
+
+// The scratch is told as a path, which a run of that quest may change
+// between the node's making it and the run's entering it. So the
+// folder entered is read again, by the kernel's own path for it: only
+// the very folder of that name, in no work tree and below no link,
+// is the scratch of its quest.
+#[test]
+fn a_room_besides_run_enters_the_scratch_of_its_quest_itself() {
+    use super::spares::Ground;
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let scratch = dir.path().join("scratch");
+    let temporary = scratch.join(QUEST).join("tmp");
+    let elsewhere = dir.path().join("elsewhere");
+    fs::create_dir_all(&temporary).expect("its scratch");
+    fs::create_dir_all(&elsewhere).expect("another folder");
+    let real = |folder: &Path| fs::canonicalize(folder).expect("it is there");
+    let entered = Ground::Plain(real(&temporary));
+    assert!(
+        run_beside::stands_in(Some(&entered), Some(&temporary)),
+        "the folder of that name is its scratch"
+    );
+    // The quests' scratch may itself be reached by a link the machine
+    // was set up with: what is below it may not.
+    let linked = dir.path().join("linked");
+    std::os::unix::fs::symlink(&scratch, &linked).expect("a link to the scratch");
+    let through = linked.join(QUEST).join("tmp");
+    assert!(
+        run_beside::stands_in(Some(&entered), Some(&through)),
+        "reached through a link to the quests' scratch it is the same folder"
+    );
+    // Swapped for a link since it was made: the run entered elsewhere.
+    let swapped = Ground::Plain(real(&elsewhere));
+    assert!(
+        !run_beside::stands_in(Some(&swapped), Some(&temporary)),
+        "a folder its name was swapped to lead to is no scratch of its quest"
+    );
+    let home = Ground::Plain(real(dir.path()));
+    assert!(
+        !run_beside::stands_in(Some(&home), Some(&temporary)),
+        "nor is the folder above it"
+    );
+    let shared = Ground::Shared {
+        folder: real(&temporary),
+        quests: vec![QUEST.to_owned()],
+    };
+    assert!(
+        !run_beside::stands_in(Some(&shared), Some(&temporary)),
+        "nor a work tree, which a fence would be told to spare"
+    );
+    assert!(
+        !run_beside::stands_in(None, Some(&temporary)),
+        "nor a folder nobody judged"
+    );
+    assert!(
+        !run_beside::stands_in(Some(&entered), None),
+        "nor any where it is told none"
+    );
 }
 
 // The same row: a room beside's runs are counted apart from what this
@@ -226,9 +443,23 @@ async fn a_room_besides_run_begins_only_where_this_machine_puts_it() {
 async fn a_room_besides_runs_are_counted_apart_and_capped() {
     let dir = tempfile::tempdir().expect("a temporary folder");
     let link = a_room_sharing(dir.path());
+    // One that ended, and five refused once counted, hold no place.
+    let said = taken(&link, handed_on(BESIDE, SAYS_ITS_FENCE)).await;
+    assert_eq!(heard(said).await.1, Ran::Exited(0), "one runs to its end");
+    for _ in 0..5 {
+        let unshared = Run {
+            quest: Some("QEST-20261206-UNSHRD".to_owned()),
+            ..handed_on(BESIDE, GOES_ON)
+        };
+        let why = refused(&link, unshared).await;
+        assert!(
+            why.contains("begins nowhere"),
+            "refused once counted: {why}"
+        );
+    }
     let mut going = Vec::new();
     for _ in 0..4 {
-        going.push(link.run(handed_on(BESIDE, GOES_ON)).await.expect("taken"));
+        going.push(taken(&link, handed_on(BESIDE, GOES_ON)).await);
     }
     let fifth = refused(&link, handed_on(BESIDE, GOES_ON)).await;
     assert!(
@@ -236,8 +467,8 @@ async fn a_room_besides_runs_are_counted_apart_and_capped() {
         "a fifth for one room at once is refused: {fifth}"
     );
     for _ in 0..4 {
-        let another = link.run(handed_on(OTHERS[0], GOES_ON)).await;
-        going.push(another.expect("another room's are counted apart from wren's"));
+        // Another room's are counted apart from wren's.
+        going.push(taken(&link, handed_on(OTHERS[0], GOES_ON)).await);
     }
     let ninth = refused(&link, handed_on(OTHERS[1], GOES_ON)).await;
     assert!(
@@ -247,46 +478,169 @@ async fn a_room_besides_runs_are_counted_apart_and_capped() {
     let (_, said) = (link.run(run_of("skiff", SAYS_ITS_FENCE)).await)
         .expect("what is asked here is no room beside's, so it counts against none");
     assert_eq!(heard(said).await.1, Ran::Exited(0), "and runs to its end");
-    // Wren's first is let go, as its link dropping lets it go.
+    // Wren's first is let go, as its link dropping lets it go, and
+    // its place is free once it has stopped.
     drop(going.remove(0));
-    let retaken = async {
+    let said = taken(&link, handed_on(BESIDE, SAYS_ITS_FENCE)).await;
+    assert_eq!(heard(said).await.1, Ran::Exited(0), "and the next runs");
+}
+
+// A place is given back once its run has stopped, not once it is asked
+// to: one that goes on past the word to end is counted until it is
+// killed, so a room that asks and lets go over and over still runs
+// four at once and no more.
+#[tokio::test]
+async fn a_room_besides_run_is_counted_until_it_has_stopped() {
+    // Deaf to the word to end, and gone by itself soon after if nothing
+    // kills it.
+    const DEAF: &str = "trap '' TERM; echo deaf; exec sleep 20";
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let link = a_room_sharing(dir.path());
+    let mut deaf = taken(&link, handed_on(BESIDE, DEAF)).await;
+    let first = tokio::time::timeout(PATIENCE, deaf.recv()).await;
+    assert!(
+        matches!(first, Ok(Some(Ran::Out(_)))),
+        "it says it is deaf to the word to end: {first:?}"
+    );
+    let mut going = Vec::new();
+    for _ in 0..3 {
+        going.push(taken(&link, handed_on(BESIDE, GOES_ON)).await);
+    }
+    drop(deaf);
+    let early = async {
+        while link.run(handed_on(BESIDE, SAYS_ITS_FENCE)).await.is_err() {
+            tokio::task::yield_now().await;
+        }
+    };
+    assert!(
+        (tokio::time::timeout(run::GRACE / 5, early).await).is_err(),
+        "let go, it still goes, so it keeps its place"
+    );
+    let killed = async {
         loop {
-            if let Ok(taken) = link.run(handed_on(BESIDE, SAYS_ITS_FENCE)).await {
-                break taken;
+            if let Ok((_, said)) = link.run(handed_on(BESIDE, SAYS_ITS_FENCE)).await {
+                break said;
             }
             tokio::task::yield_now().await;
         }
     };
-    let (_, said) = tokio::time::timeout(PATIENCE, retaken)
-        .await
-        .expect("its place is free once it is let go");
+    let said = (tokio::time::timeout(run::GRACE + PATIENCE, killed).await)
+        .expect("its place is free once it is killed");
     assert_eq!(heard(said).await.1, Ran::Exited(0), "and the next runs");
 }
 
 // The same row: what comes back is bounded. A run that says more than
-// sixteen mebibytes, on either of its outputs, is stopped and its
-// asker told why, never sent more.
+// sixteen mebibytes, on its two outputs together, is stopped, its
+// process gone, and its asker told why, never sent more; one that
+// says just that much is left to its end.
 #[tokio::test]
 async fn a_room_besides_run_is_stopped_once_it_says_too_much() {
     const MOST: usize = 16 * 1024 * 1024;
+    const HALF: usize = MOST / 2;
     let dir = tempfile::tempdir().expect("a temporary folder");
     let link = a_room_sharing(dir.path());
+    let kept = dir
+        .path()
+        .join("scratch")
+        .join(QUEST)
+        .join("tmp")
+        .join("pid");
+    let whole = format!("head -c {HALF} /dev/zero; head -c {HALF} /dev/zero >&2");
+    let said = taken(&link, handed_on(BESIDE, &whole)).await;
+    assert_eq!(
+        heard_of_both(said).await,
+        (MOST, Ran::Exited(0)),
+        "one that says the most, half on each output, says it whole"
+    );
     for floods in [
-        "head -c 17000000 /dev/zero",
-        "head -c 17000000 /dev/zero >&2",
+        "echo $$ > pid; exec head -c 17000000 /dev/zero",
+        "echo $$ > pid; exec head -c 17000000 /dev/zero >&2",
+        "echo $$ > pid; head -c 9000000 /dev/zero; exec head -c 9000000 /dev/zero >&2",
     ] {
-        let (_, said) = link.run(handed_on(BESIDE, floods)).await.expect("taken");
-        let (out, ended) = heard(said).await;
+        let said = taken(&link, handed_on(BESIDE, floods)).await;
+        let (bytes, ended) = heard_of_both(said).await;
         assert!(
-            out.len() <= MOST,
-            "{floods}: no more than the most is handed on: {}",
-            out.len()
+            bytes <= MOST,
+            "{floods}: no more than the most is handed on: {bytes}"
         );
         assert!(
             matches!(&ended, Ran::Failed(why) if why.contains("said more than 16 MiB")),
             "{floods}: it is stopped, and says why: {ended:?}"
         );
+        gone(&kept).await;
     }
+}
+
+// KP0L6A's bar (548d700a): each bound stops at the bound, not one
+// past. What a run says is counted by the byte, of its two outputs
+// together: sixteen mebibytes come through whole, and one byte more
+// on either stops it.
+#[tokio::test]
+async fn a_room_besides_run_says_sixteen_mebibytes_and_not_a_byte_more() {
+    use base64::Engine as _;
+    use base64::engine::general_purpose::STANDARD;
+    const MOST: usize = 16 * 1024 * 1024;
+    const PIECE: usize = 64 * 1024;
+    type Says = fn(String) -> Ran;
+    let cases: [(Option<Says>, &str); 3] = [
+        (None, "just the most"),
+        (Some(Ran::Out), "a byte more on its output"),
+        (Some(Ran::Err), "a byte more on its errors"),
+    ];
+    for (more, what) in cases {
+        let (ran, said) = mpsc::channel(run::BACKLOG);
+        let heard = run_beside::bounded(said, ());
+        let says = tokio::spawn(async move {
+            let piece = STANDARD.encode(vec![0_u8; PIECE]);
+            for nth in 0..MOST / PIECE {
+                let on: Says = if nth % 2 == 0 { Ran::Out } else { Ran::Err };
+                if ran.send(on(piece.clone())).await.is_err() {
+                    return;
+                }
+            }
+            if let Some(on) = more {
+                let _ = ran.send(on(STANDARD.encode([0_u8]))).await;
+            }
+            let _ = ran.send(Ran::Exited(0)).await;
+        });
+        let (bytes, ended) = heard_of_both(heard).await;
+        says.await.expect("it said what it had");
+        if more.is_none() {
+            assert_eq!(
+                (bytes, ended),
+                (MOST, Ran::Exited(0)),
+                "{what} is said whole"
+            );
+        } else {
+            assert_eq!(bytes, MOST, "{what}: all up to the bound is handed on");
+            assert!(
+                matches!(&ended, Ran::Failed(why) if why.contains("said more than 16 MiB")),
+                "{what} stops it: {ended:?}"
+            );
+        }
+    }
+}
+
+// The same bar for its two hours, on the test's own clock: a
+// millisecond short of them it still goes, and at them it is stopped.
+#[tokio::test(start_paused = true)]
+async fn a_room_besides_run_goes_two_hours_and_no_longer() {
+    const MOST: Duration = Duration::from_secs(2 * 60 * 60);
+    let (ran, said) = mpsc::channel::<Ran>(run::BACKLOG);
+    let began = tokio::time::Instant::now();
+    let mut heard = run_beside::bounded(said, ());
+    let short = Duration::from_millis(2 * 60 * 60 * 1000 - 1);
+    assert!(
+        (tokio::time::timeout(short, heard.recv()).await).is_err(),
+        "a millisecond short of two hours it still goes"
+    );
+    let ended = heard.recv().await;
+    assert!(
+        matches!(&ended, Some(Ran::Failed(why)) if why.contains("ran longer than two hours")),
+        "at two hours it is stopped, and says why: {ended:?}"
+    );
+    assert_eq!(began.elapsed(), MOST, "at its two hours, no later");
+    assert!(ran.is_closed(), "and the run is told to stop");
 }
 
 // And the run is bounded in time: one going two hours is stopped and
@@ -309,9 +663,10 @@ async fn a_room_besides_run_is_stopped_once_it_runs_too_long() {
         matches!(&ended, Ran::Failed(why) if why.contains("ran longer than two hours")),
         "it is stopped, and says why: {ended:?}"
     );
+    let most = Duration::from_secs(2 * 60 * 60);
     assert!(
-        began.elapsed() >= Duration::from_secs(2 * 60 * 60),
-        "and no sooner than its two hours: {:?}",
+        began.elapsed() >= most && began.elapsed() < most + Duration::from_secs(60),
+        "at its two hours, no sooner and no later: {:?}",
         began.elapsed()
     );
 }
@@ -345,7 +700,7 @@ async fn a_room_a_person_works_on_holds_a_room_besides_run_to_the_same() {
     );
     let mut going = Vec::new();
     for _ in 0..4 {
-        going.push(link.run(handed_on(BESIDE, GOES_ON)).await.expect("taken"));
+        going.push(taken(&link, handed_on(BESIDE, GOES_ON)).await);
     }
     let fifth = refused(&link, handed_on(BESIDE, GOES_ON)).await;
     assert!(

@@ -36,7 +36,9 @@ module of its `tests` that shares its helpers:
   which one made it. It is taken on the word of its link's end alone,
   where no person works too, strictly fenced, begun in the scratch of
   the quest it names and nowhere else, counted apart from what is
-  asked here, and stopped once it says too much or runs too long.
+  asked here until its process is gone, and stopped once it says too
+  much or runs too long. Its quest counts on the word of the link's
+  end, where the room shares it itself.
 - `nowhere.rs`: a line that reached nobody. Its sender is told a minute
   after the node kept it, and which it is; one that reached a session
   here or a far end, a group's and the node's own are never told; a
