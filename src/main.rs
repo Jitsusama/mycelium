@@ -6726,6 +6726,13 @@ fn run_there(socket: &Path, asked: Running) -> io::Result<ExitCode> {
     Ok(ExitCode::from(code))
 }
 
+/// What a run sent to `machine` that failed there, saying `why`, ends
+/// with.
+#[cfg(test)]
+fn failed_as(_machine: &str, _why: &str) -> u8 {
+    DIDNT_RUN
+}
+
 /// Asks the node at `socket` for `run` once, writing what it writes as
 /// it comes, and answers how it went: unanswered where no node could
 /// be reached there, and failing where anything fails after.
@@ -8076,10 +8083,10 @@ mod tests {
 
     use super::{
         Action, Command, Exit, Failure, Group, HELP_WIDTH, SAID_MOST, SwarmAsked, Tree, Went,
-        asked_of, asked_wrongly_by, demand_given, ended_line, followed, gone_before_joining,
-        held_through, in_place, is_asked_wrongly, journal_marked, kept_as_asked, kit, mistake,
-        need, not_held, orchestrates, processes_here, reader_left, run_where_taken, said_text,
-        swarm_asked, tree, width, within, words_of, write_line,
+        asked_of, asked_wrongly_by, demand_given, ended_line, failed_as, followed,
+        gone_before_joining, held_through, in_place, is_asked_wrongly, journal_marked,
+        kept_as_asked, kit, mistake, need, not_held, orchestrates, processes_here, reader_left,
+        run_where_taken, said_text, swarm_asked, tree, width, within, words_of, write_line,
     };
     use mycelium::placement::{Need, Work};
 
@@ -8318,6 +8325,57 @@ mod tests {
         assert_eq!(
             code, 255,
             "the words are read where a refusal opens, never further in"
+        );
+    }
+
+    // KP0L6A dd2d2378: the node a run was handed to knows its cores
+    // later than the node that sent it there, and in a burst its
+    // refusal is as likely the one a run meets.
+    #[test]
+    fn a_handed_runs_refusal_for_cores_taken_now_is_its_machine_turning_it_away() {
+        let taken_now = mycelium::node::CORES_TAKEN_NOW;
+        let refused = format!(
+            "osprey refused the run: {taken_now}nowhere: wren isn't osprey; osprey lacks 12 \
+             cores free"
+        );
+        assert_eq!(
+            failed_as("osprey", &refused),
+            75,
+            "as the link says a refusal, in words that open as the node's own do"
+        );
+        assert_eq!(
+            failed_as("wren", &refused),
+            255,
+            "only the machine the run was sent to is read as refusing it"
+        );
+        assert_eq!(
+            failed_as("osprey", "osprey refused the run: it starts nothing"),
+            255,
+            "any other refusal is the run's failure, as it was"
+        );
+        assert_eq!(
+            failed_as("osprey", &format!("osprey's node said: {refused}")),
+            255,
+            "the words are read where its refusal opens, never further in"
+        );
+        let (code, asked, said) = taken(
+            working(&["cores=12"]),
+            &[
+                ended("osprey", failed_as("osprey", &refused)),
+                ended("wren", 0),
+            ],
+        );
+        assert_eq!(
+            (code, asked.len()),
+            (0, 2),
+            "so the run is asked again of another machine, as one a queue turned away is"
+        );
+        assert_eq!(
+            (asked[1].last(), said),
+            (
+                Some(&Need::Other("osprey".to_owned())),
+                vec!["osprey turned the run away; asking for another machine".to_owned()]
+            )
         );
     }
 
