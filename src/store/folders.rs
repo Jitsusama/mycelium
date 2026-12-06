@@ -171,6 +171,9 @@ thread_local! {
     /// folder is named by, as a test asks, so it can lay that name
     /// first: `.link-` and this as sixteen hex digits, `.mycelium.tmp`.
     pub(super) static TRIAL: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+    /// How long before now a store this thread opens is taken to have
+    /// opened, as a test asks.
+    static OPENED_AGO: std::cell::Cell<Duration> = const { std::cell::Cell::new(Duration::ZERO) };
 }
 
 /// The harness mesh's folders on this machine.
@@ -6963,5 +6966,225 @@ mod tests {
         // Once the node lets it go, what was laid is no presence.
         store.remove_own_presence("s-w").expect("let go");
         assert_eq!(found().map(|left| left.session), None, "a laid file reads");
+    }
+
+    /// A store whose presence and leases folders its group may write
+    /// in, as a worker machine's are, with its leases folder.
+    fn room() -> (tempfile::TempDir, Folders, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let mesh = dir.path().join("mesh");
+        for name in ["presence", "leases"] {
+            fs::create_dir_all(mesh.join(name)).expect("the folder");
+            fs::set_permissions(mesh.join(name), fs::Permissions::from_mode(0o770))
+                .expect("shared");
+        }
+        let folders = Folders::open(&mesh, &dir.path().join("claims")).expect("the folders open");
+        (dir, folders, mesh.join("leases"))
+    }
+
+    /// A room's store ([`room`]) opened `ago`, with its leases folder.
+    fn room_opened(ago: Duration) -> (tempfile::TempDir, Folders, PathBuf) {
+        OPENED_AGO.set(ago);
+        let room = room();
+        OPENED_AGO.set(Duration::ZERO);
+        room
+    }
+
+    /// Whether `holdings` say `session` waits on a background command
+    /// not lapsed, as the node reads them before it tells a lane idle
+    /// or lets an orphan's end pass.
+    fn at_work(holdings: &[Value], session: &str) -> bool {
+        let now = jiff::Timestamp::now();
+        let waits = |lease: &Value| {
+            let background = lease["subject"]
+                .as_str()
+                .is_some_and(|subject| subject.starts_with("background "));
+            let stands = lease["until"]
+                .as_str()
+                .and_then(|until| until.parse::<jiff::Timestamp>().ok())
+                .is_some_and(|until| until > now);
+            lease["kind"] == "heavy" && background && stands
+        };
+        holdings.iter().any(|holding| {
+            holding["session"] == session
+                && holding["leases"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(waits)
+        })
+    }
+
+    /// What `store` reads as held, in the order of its sessions.
+    fn held(store: &Folders) -> Vec<Value> {
+        let mut held = store.holdings();
+        held.sort_by_key(|holding| holding["session"].as_str().map(str::to_owned));
+        held
+    }
+
+    const TEN_MINUTES: Duration = Duration::from_secs(600);
+
+    // A worker's account may write in a room's leases folder, so a file
+    // there says by its name, owner and words nothing of who put it
+    // there. One the node's account didn't write is no holding: it
+    // marks no session at work, and nothing of it crosses a link as
+    // this machine's word. What the node wrote is read by the link it
+    // kept, whatever stands under the name now: renamed, written over
+    // or taken away it reads as it was written, by this store and by
+    // one opened after, until the node lets it go.
+    #[test]
+    fn a_holding_in_a_shared_folder_is_read_only_where_the_node_wrote_it() {
+        let (dir, store, leases) = room_opened(TEN_MINUTES);
+        let change = json!({"kind": "change", "subject": "core.nix:flake.nix"});
+        let own = json!({"session": "s-own"});
+        store.put_own_presence("s-own", &own).expect("kept");
+        (store.put_own_leases("s-own", std::slice::from_ref(&change))).expect("its leases kept");
+        (store.put_leases("s-far", "osprey", std::slice::from_ref(&change))).expect("carried");
+        let kept = [
+            json!({"session": "s-far", "leases": [change], "machine": "osprey"}),
+            json!({"session": "s-own", "leases": [change]}),
+        ];
+        assert_eq!(held(&store), kept, "what the node wrote is read");
+
+        let until = "2999-01-01T00:00:00Z";
+        let heavy = json!({"kind": "heavy", "subject": "background sleep 1", "until": until});
+        let other = json!({"kind": "change", "subject": "core.nix:laid.nix"});
+        let laid = json!({"session": "s-laid", "leases": [heavy, other]});
+        write_over(&leases, "s-laid", &laid);
+        let hand = json!({"session": "s-hand", "handOf": "s-own", "leases": [other]});
+        write_over(&leases, "s-hand", &hand);
+        assert_eq!(held(&store), kept, "a laid file is no holding");
+        let crossing = store.carried_leases();
+        assert_eq!(crossing.get("s-own"), Some(&vec![change.clone()]));
+        assert_eq!(
+            crossing.len(),
+            1,
+            "and nothing of one crosses: {crossing:?}"
+        );
+        assert_eq!(
+            lines_saying("s-laid.json"),
+            1,
+            "it is said by its file, once"
+        );
+        assert_eq!(lines_saying("s-hand.json"), 1, "as each is");
+
+        fs::rename(leases.join("s-own.json"), leases.join("s-far.json")).expect("renamed");
+        assert_eq!(held(&store), kept, "renamed, each reads as written");
+        write_over(
+            &leases,
+            "s-own",
+            &json!({"session": "s-own", "leases": [heavy]}),
+        );
+        fs::remove_file(leases.join("s-far.json")).expect("taken away");
+        assert_eq!(held(&store), kept, "written over or gone, as written");
+        assert_eq!(held(&store), kept, "at each reading");
+        assert_eq!(lines_saying("s-own.json"), 1, "the name is said, once");
+        let again = Folders::open(&dir.path().join("mesh"), &dir.path().join("claims"))
+            .expect("the folders open again");
+        assert_eq!(held(&again), kept, "and by a store opened after");
+
+        store
+            .put_own_leases("s-own", &[])
+            .expect("it holds nothing");
+        store.put_leases("s-far", "osprey", &[]).expect("nor it");
+        assert_eq!(held(&store), [json!(null); 0], "let go, each is gone");
+        assert!(!leases.join("s-own.json").exists(), "with its name");
+    }
+
+    // A file another account laid under a session's name stands for
+    // nothing, so it refuses the node nothing: what the node keeps for
+    // the session, its own or one another machine carries here, is
+    // written over it, and the session's word that it holds nothing
+    // takes it away.
+    #[test]
+    fn a_laid_holding_never_refuses_what_the_node_writes_under_its_name() {
+        let (_dir, store, leases) = room_opened(TEN_MINUTES);
+        let change = json!({"kind": "change", "subject": "core.nix:flake.nix"});
+        let own = json!({"session": "s-own"});
+        store.put_own_presence("s-own", &own).expect("kept");
+        let hands = json!({"session": "s-hand", "handOf": "s-own", "leases": [change]});
+        write_over(&leases, "s-own", &hands);
+        (store.put_own_leases("s-own", std::slice::from_ref(&change)))
+            .expect("written over a file laid as a hand's");
+        let kept = json!({"session": "s-own", "leases": [change]});
+        assert_eq!(store.holdings(), [kept.clone()], "the session's own stands");
+
+        let new = json!({"session": "s-new"});
+        store.put_own_presence("s-new", &new).expect("kept");
+        let anothers = json!({"session": "s-else", "leases": [change]});
+        write_over(&leases, "s-new", &anothers);
+        store
+            .put_own_leases("s-new", &[])
+            .expect("it holds nothing");
+        assert!(
+            !leases.join("s-new.json").exists(),
+            "a laid file goes at its session's word of none"
+        );
+        assert_eq!(store.holdings(), [kept.clone()], "and nothing else does");
+
+        let carried = json!({"session": "s-far", "leases": [change], "machine": "kestrel"});
+        write_over(&leases, "s-far", &carried);
+        (store.put_leases("s-far", "osprey", std::slice::from_ref(&change)))
+            .expect("written over a file laid as another machine's");
+        let far = json!({"session": "s-far", "leases": [change], "machine": "osprey"});
+        assert_eq!(held(&store), [far, kept], "what its machine said stands");
+    }
+
+    // A holding a build from before the own link wrote has no link, so
+    // what it says isn't read; but its session may be at work, and
+    // reading it as holding none would have its lane told idle or let
+    // an orphan's end pass. For ten minutes from a store's opening it
+    // is read as waiting on a background command, until its session
+    // says its leases; past that it holds none, so a file laid there
+    // keeps no session for good.
+    #[test]
+    fn a_holding_from_before_the_own_link_reads_as_at_work_until_its_session_says() {
+        let (dir, store, leases) = room();
+        let change = json!({"kind": "change", "subject": "core.nix:flake.nix"});
+        let before = json!({"session": "s-old", "leases": [change]});
+        write_over(&leases, "s-old", &before);
+        assert!(at_work(&store.holdings(), "s-old"), "not known, so at work");
+        assert!(at_work(&store.holdings(), "s-old"), "at each reading");
+        assert!(
+            store.carried_leases().is_empty(),
+            "and nothing it says crosses"
+        );
+        assert_eq!(lines_saying("s-old.json"), 1, "said by its file, once");
+
+        let own = json!({"session": "s-old"});
+        store.put_own_presence("s-old", &own).expect("kept");
+        store.put_own_leases("s-old", &[]).expect("its first word");
+        assert_eq!(store.holdings(), [json!(null); 0], "then it holds none");
+
+        write_over(&leases, "s-old", &before);
+        let (mesh, claims) = (dir.path().join("mesh"), dir.path().join("claims"));
+        OPENED_AGO.set(Duration::from_secs(9 * 60));
+        let nine = Folders::open(&mesh, &claims).expect("the folders open");
+        OPENED_AGO.set(TEN_MINUTES);
+        let ten = Folders::open(&mesh, &claims).expect("the folders open");
+        OPENED_AGO.set(Duration::ZERO);
+        assert!(at_work(&nine.holdings(), "s-old"), "nine minutes on, still");
+        assert_eq!(ten.holdings(), [json!(null); 0], "ten on, it holds none");
+    }
+
+    // Where no link can be made into the leases folder, closing it
+    // would read every session as holding none. The work comes first:
+    // it is read as it was before, and the log says once that it isn't
+    // closed.
+    #[test]
+    fn a_shared_leases_folder_no_link_reaches_is_read_as_before_and_said_not_closed() {
+        UNLINKED.set(true);
+        let (_dir, store, leases) = room();
+        UNLINKED.set(false);
+        let change = json!({"kind": "change", "subject": "core.nix:flake.nix"});
+        let laid = json!({"session": "s-laid", "leases": [change]});
+        write_over(&leases, "s-laid", &laid);
+        assert_eq!(store.holdings(), [laid], "read as before");
+        assert_eq!(
+            lines_saying("the leases folder and no link reaches it"),
+            1,
+            "and said so once"
+        );
     }
 }
