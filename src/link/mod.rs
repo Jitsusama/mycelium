@@ -34462,6 +34462,125 @@ mod tests {
         );
     }
 
+    // KP0L6A 710a737d, row (a) of what #1264 left: the looks a room
+    // whose link went kept its place for were each link's own count,
+    // from that link's making. A link made or dialled anew while a
+    // room's link was gone, as every link is where the machine that
+    // made the rooms dials them all again, knew nothing of that
+    // room and named it by name alone, so it lost its place on the
+    // room that linked first and took it back as it linked itself.
+    // The node keeps when each link it kept went, so every link
+    // gives the room its place from then, and no longer.
+    #[tokio::test(start_paused = true)]
+    async fn a_link_made_while_a_rooms_link_is_gone_keeps_its_place_from_when_that_went() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let asks = starts::Asks::default();
+        // The node's link to the last room by name stood and went a
+        // hundred seconds before its link to tern is made.
+        drop(kept_link(&asks, "room-33"));
+        tokio::time::advance(Duration::from_secs(100)).await;
+        let home = top_and_child(dir.path(), Some("tern"));
+        given_to_rooms(&home, CHILD);
+        let (mut lines, mut far) = skiff_keeping_tern(dir.path(), &asks, home);
+        let opening = tern_opening(Some(declares(true)));
+        let mut looks = 0;
+        let (given, _) = beside_heard((&mut lines, &mut far), opening, &mut looks)
+            .await
+            .expect("skiff says what it shares");
+        assert_eq!(
+            given[CHILD],
+            rooms_named(&[33]),
+            "a room whose link went before this one was made is named first on it"
+        );
+        assert!(looks <= 2, "said as the link opens: after {looks} looks");
+        let quiet = 47 - looks;
+        let soon = beside_heard_within((&mut lines, &mut far), Vec::new(), &mut looks, quiet).await;
+        assert_eq!(
+            soon, None,
+            "and keeps its place two minutes and a half from when its link went"
+        );
+        let (given, _) = beside_heard_within((&mut lines, &mut far), Vec::new(), &mut looks, 6)
+            .await
+            .expect("skiff says what it shares again");
+        assert_eq!(
+            given[CHILD],
+            rooms_named(&[]),
+            "not from when this link was made: it gives it back {looks} looks on"
+        );
+    }
+
+    // KP0L6A 710a737d, row (b) of what #1264 left: a room whose link
+    // went counted as one a link reaches for its two minutes and a
+    // half, among those that are, by name. Where more rooms link
+    // than an end names, one gone so held a place a room that
+    // answers was owed. The rooms a link reaches now are named
+    // first, then those whose link went lately, then the rest.
+    #[test]
+    fn a_room_whose_link_went_takes_no_place_from_one_a_link_reaches_now() {
+        looking_on_one().block_on(async {
+            let dir = tempfile::tempdir().expect("a temporary folder");
+            let home = top_and_child(dir.path(), Some("tern"));
+            given_to_rooms(&home, CHILD);
+            // Skiff's node keeps a link to every room but the first:
+            // one more than an end names.
+            let asks = starts::Asks::default();
+            let first = kept_link(&asks, "room-01");
+            let rooms = (2..MOST_NAMED_GIVEN + 2).map(|room| format!("room-{room:02}"));
+            let _linked: Vec<_> = rooms.map(|room| kept_link(&asks, &room)).collect();
+            let (mut lines, mut far) = skiff_keeping_tern(dir.path(), &asks, home);
+            let opening = tern_opening(Some(declares(true)));
+            let mut looks = 0;
+            let (given, _) = beside_heard((&mut lines, &mut far), opening, &mut looks)
+                .await
+                .expect("skiff says what it shares");
+            let named = |rooms: std::ops::RangeInclusive<usize>| {
+                json!(
+                    rooms
+                        .map(|room| format!("room-{room:02}"))
+                        .collect::<Vec<_>>()
+                )
+            };
+            assert_eq!(
+                given[CHILD],
+                named(1..=MOST_NAMED_GIVEN),
+                "the first by name of the rooms linked are named, the last of them not"
+            );
+            // The first of them by name goes: the last, which a link
+            // reaches, has its place on the next look.
+            drop(first);
+            let ends = (&mut lines, &mut far);
+            let (given, _) = beside_heard_within(ends, Vec::new(), &mut looks, 2)
+                .await
+                .expect("skiff says what it shares again");
+            assert_eq!(
+                given[CHILD],
+                named(2..=MOST_NAMED_GIVEN + 1),
+                "a room whose link went gives its place to one a link reaches"
+            );
+            // It links again within its two minutes and a half, and
+            // is named as it was.
+            let _again = kept_link(&asks, "room-01");
+            let ends = (&mut lines, &mut far);
+            let (given, _) = beside_heard_within(ends, Vec::new(), &mut looks, 2)
+                .await
+                .expect("skiff says what it shares once more");
+            assert_eq!(
+                given[CHILD],
+                named(1..=MOST_NAMED_GIVEN),
+                "and has it back as it links again"
+            );
+            assert_eq!(
+                looked_said("is given to 34 machines beside tern, which is told ").await,
+                [
+                    "the first 32 by name of the 33 a link here reaches now",
+                    "32: the 32 a link here reaches now, then the first by name",
+                    "the first 32 by name of the 33 a link here reaches now"
+                ],
+                "the log counts as reached and unnamed only the rooms a link reaches now"
+            );
+        });
+    }
+
     // Our councils 000090 and 000091, KP0L6A d5e5f8d9: who is linked
     // was read from the map of which link takes the node's asks of
     // each machine, which a link another process carries is put in.
