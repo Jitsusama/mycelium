@@ -592,6 +592,18 @@ mod tests {
         }
     }
 
+    /// The node's own words for why `text` isn't taken, all of them,
+    /// past the file's name: of a table that left every source silent.
+    fn refused(text: &str) -> String {
+        let (table, why) = table_of(text);
+        assert_eq!(table, Table::silent(), "{text} left a source speaking");
+        let why = why.expect("why a table isn't taken is said");
+        let (_, words) = why
+            .split_once("isn't taken: ")
+            .expect("a table's refusal says the file, then why");
+        words.to_owned()
+    }
+
     #[test]
     fn a_desk_out_of_shape_leaves_every_source_silent_and_its_line_names_no_login() {
         let desk = |rest: &str| {
@@ -599,15 +611,16 @@ mod tests {
                 r#"{{"say": ["github"], "desks": [{{"quest": "QEST-20261118-KESTRL", {rest}}}]}}"#
             )
         };
-        let of = "the desk of QEST-20261118-KESTRL";
+        let of = "desk 1, of QEST-20261118-KESTRL,";
+        let no_author = format!(
+            "{of} names no author, and a desk for reviews asked takes only the changes of \
+             the authors it names"
+        );
         for (text, expected) in [
-            (
-                desk(r#""reason": "review-asked""#),
-                format!("{of} names no author"),
-            ),
+            (desk(r#""reason": "review-asked""#), no_author.clone()),
             (
                 desk(r#""reason": "review-asked", "by": []"#),
-                format!("{of} names no author"),
+                no_author.clone(),
             ),
             (
                 desk(r#""reason": "review-asked", "by": ["wren", "osprey dev"]"#),
@@ -619,6 +632,10 @@ mod tests {
             ),
             (
                 desk(r#""reason": "review-asked", "by": ["osprey-dev"], "in": ["tern"]"#),
+                format!("{of} names a repository that isn't owner/name"),
+            ),
+            (
+                desk(r#""reason": "review-asked", "by": ["osprey-dev"], "in": ["wren"]"#),
                 format!("{of} names a repository that isn't owner/name"),
             ),
             (
@@ -641,19 +658,21 @@ mod tests {
                 r#"{"say": ["github"], "desks": [{"quest": "../QEST-20261118-KESTRL",
                     "reason": "review-asked", "by": ["osprey-dev"]}]}"#
                     .to_owned(),
-                "a desk names its quest by what is no quest's id".to_owned(),
+                "desk 1 names its quest by what is no quest's id".to_owned(),
+            ),
+            // A login that is no quest's id by its shape, written where
+            // the quest goes.
+            (
+                r#"{"say": ["github"], "desks": [{"quest": "osprey dev",
+                    "reason": "review-asked", "by": ["wren"]}]}"#
+                    .to_owned(),
+                "desk 1 names its quest by what is no quest's id".to_owned(),
             ),
         ] {
-            let (table, why) = table_of(&text);
-            assert_eq!(table, Table::silent(), "{text} left a source speaking");
-            let why = why.expect("why a table isn't taken is said");
-            assert!(
-                why.contains(&expected),
-                "{text} wasn't refused as {expected:?}: {why}"
-            );
-            assert!(
-                !why.contains("osprey") && !why.contains("wren"),
-                "the line of a table refused names a login: {why}"
+            assert_eq!(
+                refused(&text),
+                expected,
+                "{text} wasn't refused in those words and no others"
             );
         }
     }
@@ -667,7 +686,7 @@ mod tests {
         };
         let table = |desks: &str| format!(r#"{{"say": ["github"], "desks": {desks}}}"#);
         let asked = r#""reason": "review-asked""#;
-        let of = "the desk of QEST-20261118-KESTRL";
+        let of = "desk 1, of QEST-20261118-KESTRL,";
         let no_logins = format!("{of} says `by` as what is no list of logins");
         let no_repos = format!("{of} says `in` as what is no list of repositories");
         let no_reason = format!("{of} gives no reason an item is asked for");
@@ -707,6 +726,16 @@ mod tests {
                 &no_reason,
             ),
             (desk(r#""by": ["osprey-dev"]"#), &no_reason),
+            // A reason as a typed reader would also take one: it is
+            // said as its word and no other way.
+            (
+                desk(r#""reason": {"review-asked": null}, "by": ["osprey-dev"]"#),
+                &no_reason,
+            ),
+            (
+                desk(r#""reason": {"summary-written": null}, "by": ["osprey-dev"]"#),
+                &no_reason,
+            ),
             (
                 desk(&format!(
                     r#"{asked}, "by": ["osprey-dev"], "wren": "osprey-dev""#
@@ -720,25 +749,78 @@ mod tests {
             (table("null"), &"`desks` is no list of desks".to_owned()),
             (
                 table(r#"["osprey-dev"]"#),
-                &"a desk is no set of fields".to_owned(),
+                &"desk 1 is no set of fields".to_owned(),
             ),
+            (table("[null]"), &"desk 1 is no set of fields".to_owned()),
             (
                 table(&format!(
                     r#"[{{"quest": ["wren"], {asked}, "by": ["osprey-dev"]}}]"#
                 )),
-                &"a desk names its quest by what is no quest's id".to_owned(),
+                &"desk 1 names its quest by what is no quest's id".to_owned(),
             ),
         ] {
-            let (read, why) = table_of(&text);
-            assert_eq!(read, Table::silent(), "{text} left a source speaking");
-            let why = why.expect("why a table isn't taken is said");
-            assert!(
-                why.contains(expected.as_str()),
-                "{text} wasn't refused as {expected:?}: {why}"
+            assert_eq!(
+                &refused(&text),
+                expected,
+                "{text} wasn't refused in those words and no others"
             );
-            assert!(
-                !why.contains("osprey") && !why.contains("wren"),
-                "the line of a table refused says back what a desk wrote: {why}"
+        }
+    }
+
+    #[test]
+    fn a_desk_saying_a_field_twice_is_refused_and_a_refusal_says_the_desks_place() {
+        let table = |desks: &str| format!(r#"{{"say": ["github"], "desks": [{desks}]}}"#);
+        let desk = |rest: &str| format!(r#"{{"quest": "QEST-20261118-KESTRL", {rest}}}"#);
+        let asked = r#""reason": "review-asked""#;
+        let good = desk(&format!(r#"{asked}, "by": ["wren"]"#));
+        let twice = "desk 1 says a field twice";
+        for (text, expected) in [
+            // A reader keeping the last of a field said twice would
+            // take each of these, as a desk other than the one a
+            // person reads at its first saying.
+            (
+                table(&desk(&format!(
+                    r#"{asked}, "by": ["wren"], "by": ["osprey-dev"]"#
+                ))),
+                twice,
+            ),
+            (
+                table(&desk(&format!(
+                    r#"{asked}, "by": ["wren"], "in": ["jsama/tern"], "in": ["jsama/skiff"]"#
+                ))),
+                twice,
+            ),
+            (
+                table(&desk(&format!(
+                    r#""reason": "summary-written", {asked}, "by": ["wren"]"#
+                ))),
+                twice,
+            ),
+            (
+                table(&desk(&format!(
+                    r#""quest": "QEST-20261118-SKIFFS", {asked}, "by": ["wren"]"#
+                ))),
+                twice,
+            ),
+            // Which desk is refused is said by its place, counted from
+            // one: a quest may have several, and two refusals name none.
+            (
+                table(&format!("{good}, {good}, {}", desk(asked))),
+                "desk 3, of QEST-20261118-KESTRL, names no author, and a desk for reviews \
+                 asked takes only the changes of the authors it names",
+            ),
+            (table(&format!("{good}, 7")), "desk 2 is no set of fields"),
+            (
+                table(&format!(
+                    r#"{good}, {{"quest": "osprey dev", {asked}, "by": ["wren"]}}"#
+                )),
+                "desk 2 names its quest by what is no quest's id",
+            ),
+        ] {
+            assert_eq!(
+                refused(&text),
+                expected,
+                "{text} wasn't refused in those words and no others"
             );
         }
     }
