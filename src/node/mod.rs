@@ -640,7 +640,7 @@ fn carries_whole(
 fn temporary_for(
     scratch: Option<&Path>,
     shares: Option<&Places>,
-    from: Option<&str>,
+    from: Option<(&str, bool)>,
     quest: &str,
 ) -> Result<PathBuf, Untold> {
     counts_here(shares, from, quest).map_err(Untold::Quest)?;
@@ -661,8 +661,18 @@ enum Untold {
 /// Whether `quest` counts here for a run asked here or `from` another
 /// machine, or why not: one no folder may be named by is no quest, and
 /// one asked from a machine it isn't shared with, as [`spares`] shares
-/// a tree, isn't this machine's to run for.
-fn counts_here(shares: Option<&Places>, from: Option<&str>, quest: &str) -> Result<(), String> {
+/// a tree, isn't this machine's to run for. `from` says besides
+/// whether this machine's end of a link let the run as a room
+/// beside's ([`Shared::room_besides`]): that end held the room to the
+/// word of the machine that made this one that the room was given the
+/// quest, and no exchange writes a room beside into a ledger, so such
+/// a run's quest counts where this machine shares it itself, not
+/// aside and not only as one above another.
+fn counts_here(
+    shares: Option<&Places>,
+    from: Option<(&str, bool)>,
+    quest: &str,
+) -> Result<(), String> {
     if !plain_quest(quest) {
         return Err(format!("{quest:?} names no quest's scratch"));
     }
@@ -671,8 +681,16 @@ fn counts_here(shares: Option<&Places>, from: Option<&str>, quest: &str) -> Resu
     // far machine writes in no scratch of a quest it doesn't share.
     // One whose ledger can't be read can't be shown shared, so it is
     // refused too, said as such.
-    if let Some(far) = from {
-        let unshared = || format!("{quest} isn't shared with {far:?}");
+    if let Some((far, beside)) = from {
+        let unshared = || {
+            if beside {
+                format!(
+                    "{quest} isn't one this machine shares, so it runs nothing {far:?} asks for it"
+                )
+            } else {
+                format!("{quest} isn't shared with {far:?}")
+            }
+        };
         let ledger = match shares.map(|places| places.ledgers().read(quest)) {
             Some(Ok(ledger)) => ledger,
             None => return Err(unshared()),
@@ -683,11 +701,24 @@ fn counts_here(shares: Option<&Places>, from: Option<&str>, quest: &str) -> Resu
                 return Err(format!("{quest}'s ledger couldn't be read: {error}"));
             }
         };
-        if ledger.aside || ledger.above || !ledger.theirs.contains_key(far) {
+        let theirs = beside || ledger.theirs.contains_key(far);
+        if ledger.aside || ledger.above || !theirs {
             return Err(unshared());
         }
     }
     Ok(())
+}
+
+/// Refuses a room beside's run, asked `from` it, that would begin
+/// anywhere but the scratch of its quest, never in the node's home
+/// nor anywhere it names, saying `why`.
+fn begins_nowhere(from: &str, why: Option<&str>) -> String {
+    let why = format!(
+        "a run handed on as {from:?}'s, a room beside, begins nowhere: {}",
+        why.unwrap_or("it is told no scratch of its quest")
+    );
+    refused(&why);
+    why
 }
 
 /// The temporary folder of `quest` in the quests' `scratch`, its `tmp`,
@@ -10910,11 +10941,15 @@ impl<S: Store> Shared<S> {
     /// scratch it may write; a person's keeps the node's own, as does an
     /// agent's refused one, said once. A run whose quest doesn't count
     /// here runs for none, whoever asked it, so its record keeps no quest;
-    /// one whose check couldn't finish is taken as refused.
+    /// one whose check couldn't finish is taken as refused. `beside`
+    /// says whether it was taken as a room beside's, whose quest
+    /// counts on the word of the link's end that let it
+    /// ([`counts_here`]).
     async fn temporary(
         &self,
         by: By,
         asked: &Run,
+        beside: bool,
         started: &mut serde_json::Value,
     ) -> Option<PathBuf> {
         let quest = asked.quest.clone()?;
@@ -10926,16 +10961,11 @@ impl<S: Store> Shared<S> {
         );
         let checked = quest.clone();
         let told = tokio::task::spawn_blocking(move || {
+            let far = far.as_deref().map(|far| (far, beside));
             if agent {
-                temporary_for(
-                    scratch.as_deref(),
-                    shares.as_deref(),
-                    far.as_deref(),
-                    &checked,
-                )
-                .map(Some)
+                temporary_for(scratch.as_deref(), shares.as_deref(), far, &checked).map(Some)
             } else {
-                counts_here(shares.as_deref(), far.as_deref(), &checked)
+                counts_here(shares.as_deref(), far, &checked)
                     .map(|()| None)
                     .map_err(Untold::Quest)
             }
@@ -16640,12 +16670,13 @@ impl<S: Store> Shared<S> {
         }
         let (judged, sessions) = self.judged().await?;
         let (judged, kept) = self.run_taken(&mut asked, judged, &sessions);
-        let beside = (self.room_besides(&mut asked, (judged, kept), &sessions))
+        let beside = (self.room_besides(&asked, (judged, kept), &sessions))
             .inspect_err(|why| refused(why))?;
+        let bounds = beside.is_some();
         // Only this node's link to another machine says a run came from
         // there, and it asks as no agent, so an agent here saying so is refused:
         // a run from elsewhere may stand in a tree shared with that machine.
-        if beside.is_none() && asked.from.is_some() && matches!(judged, By::Agent(_)) {
+        if !bounds && asked.from.is_some() && matches!(judged, By::Agent(_)) {
             let why = self.runs_nothing_from_elsewhere(judged, kept);
             refused(&why);
             return Err(why);
@@ -16719,38 +16750,41 @@ impl<S: Store> Shared<S> {
             // A run naming no folder begins in the temporary folder it is
             // told, its quest's scratch, which its fence lets it into, not
             // home, which a strict fence refuses.
-            let temporary = self.temporary(by, &asked, &mut started).await;
-            if beside.is_some() && temporary.is_none() {
-                // Never in the node's home, nor anywhere it names.
-                let untold = started["untemporary"].as_str();
-                let why = format!(
-                    "a run handed on as {from:?}'s, a room beside, begins nowhere: {}",
-                    untold.unwrap_or("it is told no scratch of its quest")
-                );
-                refused(&why);
-                return Err(why);
+            let temporary = (self.temporary(by, &asked, bounds, &mut started)).await;
+            if bounds && temporary.is_none() {
+                return Err(begins_nowhere(&from, started["untemporary"].as_str()));
             }
             let begins = asked.folder.as_deref().or(temporary.as_deref());
             let folder = start::begins_in(begins, &home);
             let (folder, ground) = self.ground(folder, by, asked.from.as_deref()).await?;
+            if bounds && !run_beside::stands_in(ground.as_ref(), temporary.as_deref()) {
+                let changed = "the scratch of its quest was changed as it was read";
+                return Err(begins_nowhere(&from, Some(changed)));
+            }
             let launcher = self.launcher(by, ground.as_ref(), &from, &mut started)?;
             let shell = shell_for(asked.asked_by, &home);
             let unset = shell.unsets();
             let words = run::words(launcher, &self.realm, self.kit(), asked.command, shell);
             let (ran, said) = mpsc::channel(run::BACKLOG);
             // It signs as who asks, not as the session proved: an agent's
-            // run gets the agents' proxy whether or not one is.
-            tokio::spawn(run::here_without(
-                words, folder, session, by, unset, temporary, ran,
-            ));
+            // run gets the agents' proxy whether or not one is. A room
+            // beside's is counted until this ends, which is once the
+            // process started here is gone, not once it is asked to
+            // stop: one that goes on past that word keeps its place
+            // until it is killed.
+            tokio::spawn(async move {
+                run::here_without(words, folder, session, by, unset, temporary, ran).await;
+                drop(beside);
+            });
             said
         } else {
             self.asks.run(&machine, asked).await?
         };
         run::journal(&self.runs.journal, &started);
-        let said = match beside {
-            Some(one) => run_beside::bounded(said, one),
-            None => said,
+        let said = if bounds {
+            run_beside::bounded(said)
+        } else {
+            said
         };
         let said = while_it_runs(said, Some(counted));
         Ok((machine, run::journaled(self.runs.journal.clone(), id, said)))
@@ -16787,43 +16821,39 @@ impl<S: Store> Shared<S> {
     /// a person works that is an asker judged the person's, as before
     /// it ran any other machine's run, and one judged an agent's is
     /// refused as it was. Where no person works every asker is
-    /// judged an agent's, so it is one that speaks for a link
-    /// ([`link_end::speaks_for_a_link`]), and only where sessions run
-    /// as an account of their own, so none of them opens this socket
-    /// to say it, as the word that a maker asked is
-    /// ([`Self::is_its_makers`]). One taken is an agent's, strictly
-    /// fenced, whatever it said, declaring no fence, and pinned to
-    /// this machine.
+    /// judged an agent's, so it is believed as the word that a maker
+    /// asked is ([`Self::is_its_makers`], [`Self::unmarked_because`]).
+    /// One taken is an agent's, strictly
+    /// fenced, whatever it said, as any run another machine than its
+    /// maker asks of a machine that keeps one ([`Self::run_taken`]).
     ///
     /// # Errors
     ///
     /// Where no person works and the mark isn't believed, said as
-    /// the run was refused before it (`refused` is how it was judged
-    /// and whether this machine keeps its maker); when the run says
-    /// what a link's end hands on of none ([`run_beside::misses`]);
-    /// and when as many already go as are run at once.
+    /// the run was refused before it, with which bar held (the two
+    /// passed with `claims` are how it was judged and whether this
+    /// machine keeps its maker); when the run says what a link's end
+    /// hands on of none ([`run_beside::misses`]); and when as many
+    /// already go as are run at once.
     fn room_besides(
         &self,
-        asked: &mut Run,
-        refused: (By, bool),
+        asked: &Run,
+        (judged, kept): (By, bool),
         claims: &[String],
     ) -> Result<Option<GoingBeside>, String> {
-        let (judged, kept) = refused;
         let marked = asked.proven && !asked.made && kept;
         let Some(room) = asked.from.clone().filter(|_| marked) else {
             return Ok(None);
         };
-        let (client, began) = (self.client, self.client_started);
         if !self.processes.is_unattended() {
             if judged != By::Person {
                 return Ok(None);
             }
-        } else if !(self.starts_apart
-            && link_end::speaks_for_a_link(client, began, claims, &self.processes))
-        {
+        } else if let Some(cause) = self.unmarked_because(claims) {
             return Err(format!(
                 "{}; it came marked as one a room beside asked, which is believed only of a \
-                 link's end, where sessions run as an account of their own",
+                 link's end, where sessions run as an account of their own and this machine \
+                 reads which one made it: {cause}",
                 self.runs_nothing_from_elsewhere(judged, kept)
             ));
         }
@@ -16833,13 +16863,36 @@ impl<S: Store> Shared<S> {
         }
         (self.lock().beside.takes(&room))
             .map_err(|full| format!("{handed_on} isn't taken: {full}"))?;
-        asked.by = Some(By::Agent(crate::declared::Kind::Strict));
-        asked.work.fence = None;
-        asked.work.needs = vec![Need::Machine(self.machine.clone())];
         Ok(Some(GoingBeside {
             inner: self.inner.clone(),
             room,
         }))
+    }
+
+    /// Why the mark of a room beside's run isn't believed of this
+    /// asker, under `claims`, where no person works, or nothing where
+    /// it is: sessions here run as this node's own account, so any of
+    /// them opens its socket to say it; the asker isn't a link's end
+    /// ([`link_end::no_links_end_because`]); or this node doesn't
+    /// read for itself which machine made it
+    /// ([`Self::unread_as_its_maker`]). A link's end lets a room
+    /// beside's run on the word of the machine that made this one, so
+    /// the mark is that machine's word at one remove, and is believed
+    /// on no looser reading of the record than its own run is.
+    fn unmarked_because(&self, claims: &[String]) -> Option<String> {
+        if !self.starts_apart {
+            return Some("sessions here run as this node's own account".to_owned());
+        }
+        let (client, began) = (self.client, self.client_started);
+        let ends = link_end::no_links_end_because(client, began, claims, &self.processes);
+        if let Some(cause) = ends {
+            return Some(format!("its asker isn't a link's end, since {cause}"));
+        }
+        let kept = self.shares.as_deref().map(Places::maker);
+        match kept {
+            Some(Ok(Some(maker))) => self.unread_as_its_maker(&maker),
+            _ => Some("its record of which machine made it couldn't be read".to_owned()),
+        }
     }
 
     /// Who a run asked `by` runs as, and the machines it may be placed

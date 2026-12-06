@@ -852,7 +852,8 @@ pub struct Run {
     /// believes it, of the askers it believes a relayed start's word of, and
     /// runs it as that machine's node judged it; a run any other
     /// machine asks it runs strictly fenced where a person works,
-    /// and not at all where none does.
+    /// and where none does only one its end marked a room beside's
+    /// ([`Self::proven`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub made: bool,
 }

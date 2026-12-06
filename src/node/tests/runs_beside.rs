@@ -589,7 +589,7 @@ async fn a_room_besides_run_says_sixteen_mebibytes_and_not_a_byte_more() {
     ];
     for (more, what) in cases {
         let (ran, said) = mpsc::channel(run::BACKLOG);
-        let heard = run_beside::bounded(said, ());
+        let heard = run_beside::bounded(said);
         let says = tokio::spawn(async move {
             let piece = STANDARD.encode(vec![0_u8; PIECE]);
             for nth in 0..MOST / PIECE {
@@ -628,7 +628,7 @@ async fn a_room_besides_run_goes_two_hours_and_no_longer() {
     const MOST: Duration = Duration::from_secs(2 * 60 * 60);
     let (ran, said) = mpsc::channel::<Ran>(run::BACKLOG);
     let began = tokio::time::Instant::now();
-    let mut heard = run_beside::bounded(said, ());
+    let mut heard = run_beside::bounded(said);
     let short = Duration::from_millis(2 * 60 * 60 * 1000 - 1);
     assert!(
         (tokio::time::timeout(short, heard.recv()).await).is_err(),
