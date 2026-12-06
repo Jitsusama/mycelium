@@ -697,8 +697,15 @@ A process that holds a `Present` connection to its node (see The Socket)
 is told ended the moment that connection closes, on either system, since
 the kernel closes it however the process ends; without one, or between
 one closing and the next, it is judged by its process as before.
-The node reads presence once for each change to it, and every link shares
-that one reading rather than reading the folder again for itself.
+The node reads presence once for each change handed to it, and every link
+shares that one reading rather than reading the folder again for itself.
+A change of presence is handed to the node, and to each link, at once
+only where none was in the half second before it: one told within that
+is held and handed on once as the half second ends, however many came,
+so the sessions' own writes wake each no oftener than twice a second. A
+message, and every other change, waits on no such beat, and a watch
+that may have missed something, which has presence read whole, stands
+for a change of presence held.
 The presence of a session elsewhere is kept with its process taken out, which
 the mesh takes as there, and with `machine` naming where it runs. It never
 goes over a session of this machine's or of a third machine's.
