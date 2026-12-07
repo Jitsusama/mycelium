@@ -20568,6 +20568,8 @@ mod tests {
     mod unnamed;
     // And what the node takes under its own name.
     mod vouched;
+    // And a node saying it keeps a record of what it says so.
+    mod marked;
     // And a take whose word names its rooms, every room, or none.
     mod worded;
 

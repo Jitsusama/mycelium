@@ -1054,4 +1054,41 @@ mod tests {
         assert!(!speaks_as_receptor("joel"), "a person");
         assert!(!speaks_as_receptor("4S6QRI"), "a session");
     }
+
+    // Whoever hears a line reads `mycelium@skiff ` as skiff's node's,
+    // so a byte added to this machine's name makes no other name of
+    // it: only a letter or a digit does.
+    #[test]
+    fn the_nodes_name_is_this_machines_with_all_but_letters_and_digits_set_aside() {
+        for from in [
+            "mycelium@skiff-2",
+            "mycelium@skiff-2 ",
+            "mycelium@ skiff-2",
+            "mycelium@skiff-2.",
+            "mycelium@skiff.2",
+            "mycelium@skiff:2",
+            "mycelium@skiff2",
+            "mycelium@SKIFF_2\t",
+            "My-Celium.1@skiff-2/",
+        ] {
+            assert!(
+                speaks_as_node(from, "skiff-2"),
+                "{from:?} wasn't read as the node of skiff-2's name"
+            );
+        }
+        for from in [
+            "mycelium@skiff",
+            "mycelium@skiff-22",
+            "mycelium@skiff-2a",
+            "mycelium@",
+            "mycelium",
+            "node@skiff-2",
+            "github@skiff-2",
+        ] {
+            assert!(
+                !speaks_as_node(from, "skiff-2"),
+                "{from:?} was read as the node of skiff-2's name"
+            );
+        }
+    }
 }

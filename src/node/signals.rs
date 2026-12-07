@@ -106,6 +106,11 @@ fn cut(said: &str) -> String {
     cut.escape_debug().to_string()
 }
 
+/// How often a node that couldn't say it keeps records tries again.
+/// A stub nothing waits by, which the fix takes away.
+#[cfg(test)]
+pub(super) const MARKS_EVERY: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
 impl<S: Store + Clone + Send + Sync + 'static> Shared<S> {
     /// Says each receptor's climb the person's table names, as the
     /// receptors are judged again, until the node ends.
@@ -183,6 +188,14 @@ impl<S: Store + Clone + Send + Sync + 'static> Shared<S> {
     /// its own name is said in the log, the first few of a run.
     pub(super) fn takes(&self, message: &Message) -> bool {
         self.judges(message, false)
+    }
+
+    /// Whether `message`, kept as the file `id` and landed now, is
+    /// one the node takes. A stub that asks nothing of `id`, which
+    /// the fix takes away.
+    #[cfg(test)]
+    pub(super) fn takes_kept(&self, _id: &str, message: &Message) -> bool {
+        self.takes(message)
     }
 
     /// Whether `message`, found reading the store whole, is one the
@@ -267,6 +280,13 @@ impl<S: Store + Clone + Send + Sync + 'static> Shared<S> {
         }
         false
     }
+
+    /// Tries again by the clock to say this node keeps a record of
+    /// the lines under its own name, where it couldn't as it read
+    /// its store whole, until it has: a store is read whole again
+    /// only as a watch misses a change, which may be never. Ends
+    /// once it is said.
+    pub(super) async fn keeps_spoken_yet(self) {}
 
     /// The ids of the messages from a receptor's name or its own it
     /// refused.

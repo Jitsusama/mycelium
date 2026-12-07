@@ -30059,6 +30059,23 @@ mod tests {
             texts.iter().any(|text| text.contains(&told)),
             "the session kept without the name isn't told: {texts:?}"
         );
+        // Told under skiff's node's name, so kept first in the record
+        // of what that node said: by that alone a node that keeps
+        // records takes it, and a link sends it on.
+        (skiff.keeps_spoken(&Vec::new)).expect("skiff's node keeps records");
+        let recorded = |id: &String| {
+            let body = skiff.message(id).expect("it is kept");
+            if !(body["text"].as_str()).is_some_and(|text| text.contains(&told)) {
+                return true;
+            }
+            let said = mesh::message(&body).as_ref().and_then(mesh::digest);
+            let said = said.expect("a line in shape").to_hex();
+            skiff.spoke(id, &said).expect("the store can tell")
+        };
+        assert!(
+            skiff.message_ids(0).iter().all(recorded),
+            "the link told it under its node's name with no record of it"
+        );
     }
 
     // The gate, on 4 December 2026: the test above failed now and then
@@ -34732,6 +34749,351 @@ mod tests {
             Some(once_linked),
             "the line kept once linked didn't arrive as it was kept"
         );
+    }
+
+    // A file under this machine's node's name is one any session of
+    // the node's account may lay, one held in a fence among them, and
+    // the far end takes it as the node's word. So a link sends on
+    // only one the store's record of what the node said holds, as it
+    // is kept: the node's own, a link's and a share's. One under
+    // another machine's node's name isn't this store's to vouch for,
+    // and goes on as any line does.
+    #[tokio::test]
+    async fn a_line_under_this_nodes_name_goes_on_only_where_the_node_said_it() {
+        let (skiff, kestrel) = (Memory::default(), Memory::default());
+        (skiff.keeps_spoken(&Vec::new)).expect("skiff's node keeps records");
+        let line = |id: &str, from: &str, text: &str| {
+            json!({"id": id, "at": "2026-12-07T09:00:00.000Z", "from": from,
+                   "to": ["#quest/4uhc5q"], "text": text})
+        };
+        let recorded = |id: &str, body: &Value| {
+            let said = mesh::message(body).as_ref().and_then(mesh::digest);
+            let said = said.expect("a message with a digest").to_hex();
+            skiff.keep_spoken(id, &said).expect("the record is kept");
+        };
+        // Apart a minute, so the link carries what is said from now, and
+        // a line that crossed says it stands and tells each change.
+        apart_since(&skiff, &kestrel, 60_000);
+        let _link = linked(&skiff, &kestrel, 1 << 16);
+        let first = recent(0, "WCJQSG", 9);
+        said(&skiff, &first, "#quest/4uhc5q");
+        until(&kestrel, |store| store.message(&first).is_some()).await;
+
+        let own = recent(0, "MYCELIUM", 0);
+        let nodes = line(&own, "mycelium@skiff", "the node's");
+        recorded(&own, &nodes);
+        let laid = recent(0, "MYCELIUM", 1);
+        let changed = recent(0, "MYCELIUM", 2);
+        recorded(&changed, &line(&changed, "mycelium@skiff", "the node's"));
+        let spelled = recent(0, "MYCELIUM", 3);
+        let spaced = recent(0, "MYCELIUM", 6);
+        let anothers = recent(0, "MYCELIUM", 4);
+        let after = recent(0, "WCJQSG", 5);
+        let each = [
+            (&own, nodes.clone()),
+            (&laid, line(&laid, "mycelium@skiff", "a session's")),
+            (&changed, line(&changed, "mycelium@skiff", "a session's")),
+            (&spelled, line(&spelled, "My-Celium.1@SKIFF", "a session's")),
+            (&spaced, line(&spaced, "mycelium@skiff ", "a session's")),
+            (
+                &anothers,
+                line(&anothers, "mycelium@tern", "another node's"),
+            ),
+            (&after, line(&after, "WCJQSG", "a session's own")),
+        ];
+        for (id, body) in each {
+            skiff.put_message(id, &body).expect("kept");
+        }
+
+        // A link sends in the order it is told, so once the last is
+        // over, each before it went or never will.
+        until(&kestrel, |store| store.message(&after).is_some()).await;
+        assert_eq!(
+            kestrel.message(&own),
+            Some(nodes),
+            "the line skiff's node said, as its record holds it, didn't go on"
+        );
+        assert!(
+            kestrel.message(&anothers).is_some(),
+            "a line under another machine's node's name, which this store vouches for \
+             nothing of, didn't go on"
+        );
+        for (id, what) in [
+            (&laid, "one with no record"),
+            (&changed, "one that says other than its record holds"),
+            (&spelled, "one whose name only reads as the node's"),
+            (&spaced, "one with a byte added to its machine's name"),
+        ] {
+            assert_eq!(
+                kestrel.message(id),
+                None,
+                "a line under skiff's node's name went on: {what}"
+            );
+        }
+        // Said once a link, naming the first, so whoever reads the
+        // log of the machine a line never left learns why.
+        let unheld = |line: &String| line.contains("holds no record of");
+        let told: Vec<String> = (crate::lines::said().into_iter()).filter(unheld).collect();
+        assert_eq!(told.len(), 1, "the log is told once a link: {told:?}");
+        assert!(told[0].contains(&laid), "naming the first: {}", told[0]);
+        assert!(
+            told[0].contains("node.keeps-spoken"),
+            "and the mark a build put back must take away: {}",
+            told[0]
+        );
+    }
+
+    // A link keeps the record before it writes the line, and writes
+    // none where the record can't be kept: a line standing under the
+    // node's name with no record is one the node here refuses and no
+    // link sends, for good.
+    #[tokio::test]
+    async fn a_line_a_link_says_as_its_node_isnt_written_where_its_record_cant_be_kept() {
+        let skiff = Memory::default();
+        (skiff.keeps_spoken(&Vec::new)).expect("skiff's node keeps records");
+        skiff.refuse_spoken(Some(io::ErrorKind::PermissionDenied));
+        let (_skiff_end, _far_reading, mut far_writing) = skiff_over(
+            skiff.clone(),
+            |connection| Connection {
+                worker: true,
+                ..connection
+            },
+            None,
+        );
+        let (waits, after) = (recent(0, "QUEST1", 1), recent(0, "C0FFEE12", 2));
+        let message = |id: &str, from: &str| Frame::Message {
+            id: id.to_owned(),
+            body: json!({"id": id, "from": from, "to": ["@WCJQSG"], "text": "done"}),
+            path: Vec::new(),
+        };
+        says(
+            &mut far_writing,
+            &[
+                Frame::Hello(realm("tern").hello()),
+                Frame::Have {
+                    messages: Vec::new(),
+                    living: Some(Vec::new()),
+                },
+                message(&waits, "QUEST1"),
+                present("another"),
+            ],
+        )
+        .await;
+        let another = |store: &Memory| store.presences().iter().any(|one| one.session == "another");
+        until(&skiff, another).await;
+
+        // A session here takes the name, so the link lets what waited
+        // go and would tell the session kept without it, under its
+        // node's name.
+        let hub = json!({"session": "hub", "addresses": ["QUEST1"]});
+        skiff.miss_start("hub", hub, true);
+        let lane = Frame::Presence {
+            session: "lane".to_owned(),
+            body: json!({"session": "lane", "addresses": ["C0FFEE12", "QUEST1"]}),
+            leases: None,
+            held: None,
+            started_by: None,
+        };
+        says(&mut far_writing, &[lane, message(&after, "C0FFEE12")]).await;
+        let as_node = |store: &Memory| {
+            let from = |id: &String| Some(store.message(id)?["from"].as_str()?.to_owned());
+            let ids = store.message_ids(0);
+            ids.iter()
+                .filter_map(from)
+                .any(|from| from == "mycelium@skiff")
+        };
+        tokio::select! {
+            said = said_holding("whose record couldn't be kept") => {
+                assert!(said.contains("tern"), "the log says which link: {said}");
+            }
+            () = until(&skiff, as_node) => {}
+        }
+        assert!(
+            !as_node(&skiff),
+            "the link wrote a line under its node's name whose record it couldn't keep"
+        );
+    }
+
+    // A record that can't be read this once says nothing of who said
+    // its line, so the line waits and goes at a later catch-up, once
+    // the record reads. Taken as had, it would never go.
+    #[tokio::test]
+    async fn a_line_whose_record_cant_be_read_goes_on_once_it_can() {
+        let (skiff, kestrel) = (Memory::default(), Memory::default());
+        (skiff.keeps_spoken(&Vec::new)).expect("skiff's node keeps records");
+        apart_since(&skiff, &kestrel, 60_000);
+        let _link = linked(&skiff, &kestrel, 1 << 16);
+        let first = recent(0, "WCJQSG", 9);
+        said(&skiff, &first, "#quest/4uhc5q");
+        until(&kestrel, |store| store.message(&first).is_some()).await;
+
+        let own = recent(0, "MYCELIUM", 0);
+        let nodes = json!({"id": own, "at": "2026-12-07T09:00:00.000Z", "from": "mycelium@skiff",
+                           "to": ["#quest/4uhc5q"], "text": "the node's"});
+        let whole = mesh::message(&nodes).as_ref().and_then(mesh::digest);
+        let whole = whole.expect("a message with a digest").to_hex();
+        skiff.keep_spoken(&own, &whole).expect("the record is kept");
+        skiff.refuse_spoken(Some(io::ErrorKind::PermissionDenied));
+        skiff.put_message(&own, &nodes).expect("kept");
+        let after = recent(0, "WCJQSG", 5);
+        said(&skiff, &after, "#quest/4uhc5q");
+        until(&kestrel, |store| store.message(&after).is_some()).await;
+        assert_eq!(
+            kestrel.message(&own),
+            None,
+            "a line whose record couldn't be read went on"
+        );
+        let unread = said_holding("couldn't read whether skiff's node said").await;
+        assert!(unread.contains(&own), "the log names the line: {unread}");
+
+        // Nothing tells of a record that reads again: the next
+        // catch-up asks, as a watch that missed a change brings one.
+        skiff.refuse_spoken(None);
+        skiff.overflow();
+        until(&kestrel, |store| store.message(&own).is_some()).await;
+        assert_eq!(
+            kestrel.message(&own),
+            Some(nodes),
+            "the line didn't go on as it is kept once its record read"
+        );
+    }
+
+    // A line held for a record that can't be read is asked of again
+    // at each catch-up of its link, and a link that ended first
+    // would leave it behind: the next reaches back only ten minutes
+    // past the last word heard. So it is held back as one the far
+    // end can't use yet is, and the link after sends it once its
+    // record reads.
+    #[tokio::test]
+    async fn a_line_whose_record_couldnt_be_read_is_held_for_the_link_after() {
+        let (skiff, kestrel) = (Memory::default(), Memory::default());
+        (skiff.keeps_spoken(&Vec::new)).expect("skiff's node keeps records");
+        apart_since(&skiff, &kestrel, 60_000);
+        let (near, far) = linked(&skiff, &kestrel, 1 << 16);
+        let first = recent(0, "WCJQSG", 9);
+        said(&skiff, &first, "#quest/4uhc5q");
+        until(&kestrel, |store| store.message(&first).is_some()).await;
+
+        // Sent half an hour before, so past the next link's reach.
+        let own = recent(1_800_000, "MYCELIUM", 0);
+        let nodes = json!({"id": own, "at": "2026-12-07T09:00:00.000Z", "from": "mycelium@skiff",
+                           "to": ["#quest/4uhc5q"], "text": "the node's"});
+        let whole = mesh::message(&nodes).as_ref().and_then(mesh::digest);
+        let whole = whole.expect("a message with a digest").to_hex();
+        skiff.keep_spoken(&own, &whole).expect("the record is kept");
+        skiff.refuse_spoken(Some(io::ErrorKind::PermissionDenied));
+        skiff.put_message(&own, &nodes).expect("kept");
+        let after = recent(0, "WCJQSG", 5);
+        said(&skiff, &after, "#quest/4uhc5q");
+        until(&kestrel, |store| store.message(&after).is_some()).await;
+        assert_eq!(
+            kestrel.message(&own),
+            None,
+            "a line whose record couldn't be read went on"
+        );
+
+        far.abort();
+        let _ = near.await;
+        assert!(
+            skiff.held_back("kestrel", 0).contains(&own),
+            "the link ended keeping nothing of the line it held for its record"
+        );
+        skiff.refuse_spoken(None);
+        let _link = linked(&skiff, &kestrel, 1 << 16);
+        until(&kestrel, |store| store.message(&own).is_some()).await;
+        assert_eq!(
+            kestrel.message(&own),
+            Some(nodes),
+            "the line didn't go on as it is kept by the link after"
+        );
+    }
+
+    // A file under the node's name that reads as no message has no
+    // digest, and no record holds a digest of nothing: under the
+    // mark it is none the node said, so no link sends it, though a
+    // link sends on a body as it is kept.
+    #[tokio::test]
+    async fn a_file_under_this_nodes_name_that_reads_as_no_message_isnt_sent() {
+        let (skiff, kestrel) = (Memory::default(), Memory::default());
+        (skiff.keeps_spoken(&Vec::new)).expect("skiff's node keeps records");
+        apart_since(&skiff, &kestrel, 60_000);
+        let _link = linked(&skiff, &kestrel, 1 << 16);
+        let first = recent(0, "WCJQSG", 9);
+        said(&skiff, &first, "#quest/4uhc5q");
+        until(&kestrel, |store| store.message(&first).is_some()).await;
+
+        let odd = recent(0, "MYCELIUM", 0);
+        let body = json!({"id": odd, "from": "mycelium@skiff", "text": "a session's"});
+        assert!(
+            mesh::message(&body).is_none(),
+            "it reads as a message, so this holds nothing"
+        );
+        skiff.keep_spoken(&odd, "").expect("a record of nothing");
+        skiff.put_message(&odd, &body).expect("kept");
+        let after = recent(0, "WCJQSG", 5);
+        said(&skiff, &after, "#quest/4uhc5q");
+        until(&kestrel, |store| store.message(&after).is_some()).await;
+        assert_eq!(
+            kestrel.message(&odd),
+            None,
+            "a file that reads as no message went on under the node's name"
+        );
+    }
+
+    // A share's finding is written under the node's name by the link
+    // that ran the share, so that link keeps its record first: with
+    // none, the node here takes it no more than a far end is sent it.
+    #[tokio::test]
+    async fn a_finding_a_share_tells_is_kept_in_the_record_of_what_the_node_said() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let places = |machine: &str| Places {
+            quests: dir.path().join(machine).join("quests"),
+            scratch: dir.path().join(machine).join("scratch"),
+            home: dir.path().join(machine).join("home"),
+            state: dir.path().join(machine).join("state"),
+        };
+        let (here, there) = (places("skiff"), places("kestrel"));
+        let quest = "QEST-20261013-4UHC5Q";
+        let ours = here.quests.join(quest).join("README.md");
+        let theirs = there.quests.join(quest).join("README.md");
+        std::fs::create_dir_all(here.quests.join(quest)).expect("the quest made");
+        std::fs::write(&ours, "# Shared\n").expect("its README written");
+        (here.ledgers().hold(quest).expect("its ledger held"))
+            .keep()
+            .expect("the quest shared");
+        let (skiff, kestrel) = (Memory::default(), Memory::default());
+        for store in [&skiff, &kestrel] {
+            (store.keeps_spoken(&Vec::new)).expect("its node keeps records");
+        }
+        let (near, far) = tokio::io::duplex(1 << 16);
+        let _near = sharing_end(&skiff, "skiff", near, Some(here));
+        let _far = sharing_end(&kestrel, "kestrel", far, Some(there));
+        until_file(&theirs, "# Shared\n").await;
+
+        // Written on both apart, which the end that settles tells
+        // the quest's sessions of.
+        std::fs::write(&ours, "# Changed here\n").expect("changed here");
+        std::fs::write(&theirs, "# Changed there\n").expect("changed there");
+        let told = |store: &Memory, machine: &str| {
+            let from = format!("mycelium@{machine}");
+            let ids = store.message_ids(0);
+            let mut kept = ids
+                .iter()
+                .filter_map(|id| Some((id.clone(), store.message(id)?)));
+            kept.find(|(_, body)| body["from"].as_str() == Some(from.as_str()))
+        };
+        let (settler, name, other) = tokio::select! {
+            () = until(&skiff, |store| told(store, "skiff").is_some()) => (&skiff, "skiff", &kestrel),
+            () = until(&kestrel, |store| told(store, "kestrel").is_some()) => (&kestrel, "kestrel", &skiff),
+        };
+        let (id, body) = told(settler, name).expect("the finding it told");
+        let whole = mesh::message(&body).as_ref().and_then(mesh::digest);
+        let whole = whole.expect("a message with a digest").to_hex();
+        assert!(
+            settler.spoke(&id, &whole).expect("the store can tell"),
+            "the link wrote a share's finding under its node's name with no record of it"
+        );
+        until(other, |store| store.message(&id).is_some()).await;
     }
 
     // A link lays what it keeps in the folder a seat reads at its next

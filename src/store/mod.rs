@@ -45,6 +45,20 @@ use tokio::time::Instant;
 use crate::facts::{ArrivalFence, Attended, Machine, Readiness, Stopped};
 use crate::link::tally::Tally;
 
+/// Why a node couldn't say it keeps a record of the lines under its
+/// own name ([`Store::keeps_spoken`]), and what the store reads by
+/// until one can.
+#[derive(Debug)]
+pub struct Unmarked {
+    /// Whether no node here has said so before, so every line under
+    /// the node's name is read as its own still. Where one has, or
+    /// that can't be told, none is until its record reads, and none
+    /// can be said.
+    pub open: bool,
+    /// What stopped it.
+    pub error: io::Error,
+}
+
 /// Why [`Store::put_own_presence`] refused a presence whose session is
 /// another's: carried inside the error, so the node tells that verdict
 /// from any other refusal of the same kind, as a folder or a file its
@@ -534,6 +548,49 @@ pub trait Store: Clone + Send + Sync + 'static {
     /// one and no message does, which is how a file is known for one
     /// where its folder says nothing of who wrote it.
     fn put_message(&self, id: &str, body: &Value) -> io::Result<bool>;
+
+    /// Says that this machine's node keeps, from now on, a record of
+    /// each line said under its own name ([`Store::keep_spoken`]), as
+    /// a node does in its first read of its store whole and, where
+    /// that couldn't, in each such read after. A node from before,
+    /// which keeps none, says nothing here, and until one that does
+    /// has, every such line is read as the node's. So where none said
+    /// so before, each line `held` gives, by its id and the digest of
+    /// all it says, is kept a record first, where it has none: it
+    /// read as the node's as it stood, whoever laid it, and stays so.
+    /// One whose record can't be kept is left with none, and so is
+    /// none the node said, rather than stop the rest. `held` is asked
+    /// only then. What is said is never taken back. An error says it
+    /// couldn't be said, and what the store reads by until it is
+    /// ([`Unmarked`]).
+    fn keeps_spoken(&self, _held: &dyn Fn() -> Vec<(String, String)>) -> Result<(), Unmarked> {
+        Ok(())
+    }
+
+    /// Keeps `said`, the digest of all the message `id` says, as a
+    /// line this machine's node says under its own name: asked before
+    /// the line is put, by the node and by a link that writes one, so
+    /// whoever reads the line finds its record. It is kept where only
+    /// the node's account writes, for as long as its message's file
+    /// is. That a session held in a fence can't write there is the
+    /// fence's to hold, and nothing here tests it. Where no node here
+    /// has said it keeps records, one that can't be kept is no error,
+    /// since none is asked of yet; where one has, or that can't be
+    /// told, it is.
+    fn keep_spoken(&self, _id: &str, _said: &str) -> io::Result<()> {
+        Ok(())
+    }
+
+    /// Whether the message `id`, kept under this machine's node's own
+    /// name and saying what the digest `said` is of, is one that node
+    /// said: its record holds that digest, and no record holds an
+    /// empty one. Any is, where no node here has said it keeps
+    /// records ([`Store::keeps_spoken`]). An error where the store
+    /// can't tell, which says neither: asked again, it may. Asking
+    /// changes nothing kept.
+    fn spoke(&self, _id: &str, _said: &str) -> io::Result<bool> {
+        Ok(true)
+    }
 
     /// Tidies the messages held as files, as of `now` in milliseconds
     /// since the epoch, and says what it did ([`tidy`]): each one six

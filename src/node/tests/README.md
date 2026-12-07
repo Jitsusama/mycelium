@@ -122,3 +122,7 @@ module of its `tests` that shares its helpers:
   said this run, as it said it, and a finding that answers nothing,
   which a link and a share write by paths of their own; anything else
   kept under that name was laid by another hand and is never taken.
+- `marked.rs`: a node saying it keeps a record of what it says
+  under its own name. What it does with each line held as it first
+  says so, what it says and does where it can't, and how it tries
+  again: at each read of its store whole and by the clock.
