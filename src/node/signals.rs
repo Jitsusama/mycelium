@@ -5,11 +5,13 @@
 //! only when this node said it this run. Its own name,
 //! `mycelium@<machine>`, is held the same way on this machine, but for
 //! a finding that answers nothing, which a link and a share write by
-//! paths of their own. A link asks the node nothing of a line under
-//! that name: it carries one as any other, and one carried in to the
-//! machine whose node it names is kept and wakes no parked seat. What
-//! reads the store's folder itself, as a session does, isn't the node's
-//! to vouch for.
+//! paths of their own: that is taken where the store's record of what
+//! the node said holds it ([`Store::spoke`]), which each of them keeps
+//! before it writes, as the node does of each line under its name. A
+//! link sends on a line under that name only where the record holds
+//! it too, and one carried in to the machine whose node it names is
+//! kept and wakes no parked seat. What reads the store's folder
+//! itself, as a session does, isn't the node's to vouch for.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -17,7 +19,7 @@ use jiff::Timestamp;
 use serde_json::Value;
 
 use super::Shared;
-use crate::mesh;
+use crate::mesh::{self, digest};
 use crate::record::{Intent, Message};
 use crate::stimuli::{Signals, Table, speaks_as_receptor};
 use crate::store::Store;
@@ -91,14 +93,6 @@ impl Refused {
     }
 }
 
-/// All `message` says, as one digest: a line read back from the store
-/// is the one the node wrote only where every field of it is. None
-/// where it can't be written out, which then matches nothing.
-fn digest(message: &Message) -> Option<blake3::Hash> {
-    let said = serde_json::to_vec(message).ok()?;
-    Some(blake3::hash(&said))
-}
-
 /// The first of `said` the log is given, with nothing in it that could
 /// start a line of its own.
 fn cut(said: &str) -> String {
@@ -134,11 +128,17 @@ impl<S: Store + Clone + Send + Sync + 'static> Shared<S> {
     }
 
     /// Holds `body`, a line the node is about to write under a name
-    /// only it speaks as, as its own: its id with all it says.
+    /// only it speaks as, as its own: its id with all it says. One
+    /// under its own name is kept in the store's record too, so a
+    /// link sends it on.
     pub(super) fn vouch(&self, body: &Value) -> Result<Message, String> {
         let unread = || "the message didn't read back".to_owned();
         let message = mesh::message(body).ok_or_else(unread)?;
         let said = digest(&message).ok_or_else(unread)?;
+        if self.reads_as_itself(&message.from) {
+            (self.store.keep_spoken(&message.id, &said.to_hex()))
+                .map_err(|error| format!("its record couldn't be kept: {error}"))?;
+        }
         self.spoken
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -175,12 +175,14 @@ impl<S: Store + Clone + Send + Sync + 'static> Shared<S> {
     /// Whether `message` is one the node takes: any but one from a
     /// receptor's name or its own, which it takes only when it said it
     /// this run and the line still says all it said. One kind under its
-    /// own name is taken unsaid, since a link and a share write it by
-    /// paths of their own: a finding that answers nothing, replaces
-    /// nothing, ends no hold, crosses no realm and invites nobody,
-    /// which starts no turn and wakes no seat. One it refuses is
-    /// remembered, so reading the store whole skips it, and one under
-    /// its own name is said in the log, the first few of a run.
+    /// own name is taken unsaid by this node, since a link and a share
+    /// write it by paths of their own: a finding that answers nothing,
+    /// replaces nothing, ends no hold, crosses no realm and invites
+    /// nobody, which starts no turn and wakes no seat, where the
+    /// store's record of what the node said holds all the line says
+    /// ([`Store::spoke`]). One it refuses is remembered, so reading
+    /// the store whole skips it, and one under its own name is said
+    /// in the log, the first few of a run.
     pub(super) fn takes(&self, message: &Message) -> bool {
         self.judges(message, false)
     }
@@ -229,7 +231,13 @@ impl<S: Store + Clone + Send + Sync + 'static> Shared<S> {
             && message.for_realm.is_none()
             && message.invite.is_none()
             && !message.ends_hold;
-        if (own && unasked) || !(own || speaks_as_receptor(&message.from)) {
+        if !(own || speaks_as_receptor(&message.from)) {
+            return true;
+        }
+        let whole = digest(message);
+        // A link's and a share's, by the record each keeps of its own.
+        let kept = |whole: blake3::Hash| self.store.spoke(&message.id, &whole.to_hex());
+        if own && unasked && whole.is_some_and(kept) {
             return true;
         }
         let said = self
@@ -239,7 +247,7 @@ impl<S: Store + Clone + Send + Sync + 'static> Shared<S> {
             .0
             .get(&message.id)
             .copied();
-        if said.is_some() && said == digest(message) {
+        if said.is_some() && said == whole {
             return true;
         }
         let nth = {

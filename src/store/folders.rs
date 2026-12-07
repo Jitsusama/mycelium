@@ -47,6 +47,7 @@ use crate::link::tally::Tally;
 
 mod laid;
 mod rows;
+mod spoken;
 
 /// A machine's claim, held as a lock on its file and let go when dropped.
 ///
@@ -1730,7 +1731,20 @@ impl Store for Folders {
         // The copies hold themselves where `now` may be ahead, as the
         // tidy does, each by what it finds of its own.
         self.expire_copies(now);
+        self.spoken_expired(now);
         Ok(tidied)
+    }
+
+    fn keeps_spoken(&self) -> io::Result<()> {
+        self.spoken_marked()
+    }
+
+    fn keep_spoken(&self, id: &str, said: &str) -> io::Result<()> {
+        self.spoken_kept(id, said)
+    }
+
+    fn spoke(&self, id: &str, said: &str) -> bool {
+        self.spoken_holds(id, said)
     }
 
     fn tidies(&self) -> &'static [&'static str] {
