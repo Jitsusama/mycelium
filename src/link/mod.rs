@@ -5217,6 +5217,39 @@ impl<S: Store> End<S> {
         false
     }
 
+    /// Writes `body`, a line this link says under its machine's node's
+    /// name, as the message `id`: kept first in the store's record of
+    /// what that node said ([`Store::keep_spoken`]), as the node keeps
+    /// its own, so the node takes it and a link sends it on. One that
+    /// reads as no message, or whose record can't be kept, isn't
+    /// written.
+    fn says_as_node(&self, id: &str, body: &Value) -> io::Result<()> {
+        let said = (mesh::message(body).as_ref())
+            .and_then(mesh::digest)
+            .ok_or_else(|| io::Error::other("the message didn't read back"))?;
+        self.store.keep_spoken(id, &said.to_hex())?;
+        self.store.put_message(id, body).map(drop)
+    }
+
+    /// Whether `body`, kept as the message `id`, is the word of whom
+    /// it says it is from, as far as this machine's store can tell:
+    /// any is but one under this machine's node's own name, which is
+    /// only where the store's record of what that node said holds all
+    /// the line says ([`Store::spoke`]). Any session of the node's
+    /// account may lay a file that reads as such a line, one held in
+    /// a fence among them, and the far end takes a line under another
+    /// machine's node's name as that node's word. One that reads as
+    /// no message has no digest, and so no record that holds it.
+    fn said_by_whom_it_names(&self, id: &str, body: &Value) -> bool {
+        let from = body.get("from").and_then(Value::as_str);
+        if !from.is_some_and(|from| stimuli::speaks_as_node(from, &self.here)) {
+            return true;
+        }
+        let said = mesh::message(body).as_ref().and_then(mesh::digest);
+        let said = said.map(|said| said.to_hex().to_string());
+        self.store.spoke(id, &said.unwrap_or_default())
+    }
+
     /// Wakes each session parked on this machine that the message `id`,
     /// carried in saying `body`, gives a turn, as its sender would have
     /// on its own machine: no sender here sees this machine's markers. A
@@ -5797,7 +5830,7 @@ impl<S: Store> End<S> {
                 continue;
             };
             let (finding, said) = mesh::written(&draft, std::process::id());
-            let put = self.store.put_message(&finding, &said).map(drop);
+            let put = self.says_as_node(&finding, &said);
             if put.is_ok() {
                 told += 1;
                 self.told_refused.insert(name);
@@ -10326,7 +10359,7 @@ impl<S: Store> End<S> {
         // any message does, the other's.
         for draft in exchange.findings() {
             let (id, body) = mesh::written(&draft, std::process::id());
-            self.kept(&id, self.store.put_message(&id, &body).map(drop));
+            self.kept(&id, self.says_as_node(&id, &body));
         }
         self.exchange = Some(exchange);
         match says {
@@ -10433,6 +10466,13 @@ impl<S: Store> End<S> {
             let Some(body) = self.store.message(&id) else {
                 continue;
             };
+            if !self.said_by_whom_it_names(&id, &body) {
+                // Never this end's to send, nor anyone's to be told of:
+                // the node that reads it says it takes none of it.
+                self.held_back.let_go(&id);
+                self.has.insert(id);
+                continue;
+            }
             if mesh::stays_here(&body, |earlier| self.store.message(earlier)) {
                 self.has.insert(id);
                 continue;

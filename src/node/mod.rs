@@ -7012,6 +7012,14 @@ impl<S: Store> Shared<S> {
             nowhere: Arc::default(),
             bringing: refusals.bringing.clone(),
         };
+        // Before any line is said, so whichever link reads one of this
+        // node's finds its record.
+        if let Err(why) = shared.store.keeps_spoken() {
+            said!(
+                "mycelium: this node couldn't say it keeps a record of the lines under \
+                 its own name: {why}"
+            );
+        }
         let kept = Kept {
             sharing,
             refusals,

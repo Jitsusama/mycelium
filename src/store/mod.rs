@@ -537,9 +537,7 @@ pub trait Store: Clone + Send + Sync + 'static {
     /// a node does when it starts. It is never taken back: a node
     /// from before, which keeps none, says nothing here, and until
     /// one that does has, every such line is read as the node's.
-    fn keeps_spoken(&self) -> io::Result<()> {
-        Ok(())
-    }
+    fn keeps_spoken(&self) -> io::Result<()>;
 
     /// Keeps `said`, the digest of all the message `id` says, as a
     /// line this machine's node says under its own name: asked before
@@ -547,17 +545,13 @@ pub trait Store: Clone + Send + Sync + 'static {
     /// whoever reads the line finds its record. It is kept where only
     /// the node's account writes and a fence lets no session write,
     /// for as long as its message is.
-    fn keep_spoken(&self, _id: &str, _said: &str) -> io::Result<()> {
-        Ok(())
-    }
+    fn keep_spoken(&self, id: &str, said: &str) -> io::Result<()>;
 
     /// Whether the message `id`, kept under this machine's node's own
     /// name and saying what the digest `said` is of, is one that node
     /// said: its record holds that digest. Any is, where no node here
     /// has said it keeps records ([`Store::keeps_spoken`]).
-    fn spoke(&self, _id: &str, _said: &str) -> bool {
-        true
-    }
+    fn spoke(&self, id: &str, said: &str) -> bool;
 
     /// Tidies the messages held as files, as of `now` in milliseconds
     /// since the epoch, and says what it did ([`tidy`]): each one six
