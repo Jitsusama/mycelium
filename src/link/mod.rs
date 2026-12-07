@@ -29898,6 +29898,28 @@ mod tests {
         assert_eq!(said["messageId"].as_str(), Some(asked.as_str()));
     }
 
+    // A line under this machine's node's name goes on over a link
+    // as any does, where nothing says the node keeps a record of
+    // what it says: so it is with a node from before, which an end
+    // of a newer build may answer beside.
+    #[tokio::test]
+    async fn a_line_under_the_name_of_a_node_from_before_goes_on_unasked() {
+        let (skiff, kestrel) = (Memory::default(), Memory::default());
+        // Apart a minute, so the link carries what is said from now, and
+        // a line that crossed says it stands and tells each change.
+        apart_since(&skiff, &kestrel, 60_000);
+        let _link = linked(&skiff, &kestrel, 1 << 16);
+        let first = recent(0, "WCJQSG", 9);
+        said(&skiff, &first, "#quest/4uhc5q");
+        until(&kestrel, |store| store.message(&first).is_some()).await;
+        let said = recent(0, "MYCELIUM", 0);
+        let body = json!({"id": said, "at": "2026-12-07T09:00:00.000Z",
+                          "from": "mycelium@skiff", "to": ["#quest/4uhc5q"],
+                          "text": "the node's"});
+        skiff.put_message(&said, &body).expect("kept");
+        until(&kestrel, |store| store.message(&said).is_some()).await;
+    }
+
     // A link lays what it keeps in the folder a seat reads at its next
     // turn, whoever woke it, so a line under this node's name that a
     // far end made up must not be kept at all. One this machine holds
