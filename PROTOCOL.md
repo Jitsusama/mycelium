@@ -1622,18 +1622,28 @@ The lines are:
    a sibling is, and one that dials a lasting machine. It is told
    its sessions whole, or past 64 as who each is, and of a session
    on such a quest only the stub above, unless the person gave it
-   the quest, until it is known to read all: it made this machine,
-   or it has said it is no worker, or its node answered that it
-   declares nothing. One that has yet to say what it is is told as
-   a room is, and what was kept from it goes at once when its word
-   comes, on no pace. The mark is read at most each half minute a
-   quest, as presences are told, which every link does each minute
-   at the least: the words of a quest newly marked are taken back
-   from each room within two minutes. What is left out so moving
-   alone sends a room nothing. A machine that shares no quests
-   has no mark to read and keeps none home. The leases a session
-   holds go beside its stub as beside any, each naming a
-   repository and a path in it.
+   the quest, wherever this machine would not share every quest
+   with it: a session's own words of a quest go whole where the
+   quest's own files would, and nowhere else. So a lasting machine
+   tells such a session whole to an end that says it is no worker
+   or whose node answered that it declares nothing, and a room to
+   one that says it is no worker and to the machine that made it,
+   as its record names it. An end that declares itself a worker
+   is told as a room is whichever end dialled and whatever its
+   hello says of who made whom. So is one that has yet to say
+   what it is, which the log says once a link where its machine
+   was said and not what that declares; what was kept from it
+   goes at once when its word comes, on no pace. As with the
+   quests themselves, an end that says falsely that it is no
+   worker is told as the person's own machine is. The mark is
+   read from this machine's own copy, at most each half minute a
+   quest, as presences are told, which every link does each
+   minute at the least: the words of a quest newly marked here
+   are taken back from each room within two minutes. What is left
+   out so moving alone sends a room nothing. A machine that
+   shares no quests has no mark to read and keeps none home. The
+   leases a session holds go beside its stub as beside any, each
+   naming a repository and a path in it.
    To an end saying `patches`, a session this link has sent goes again
    as `{"Patch": {"session", "set", "unset", "leases", "held",
    "started_by"}}`: `set` holds each field at the top of its body that
@@ -3190,9 +3200,11 @@ Three seams shape a link:
   quest's title in its own. Of a session living on a machine that
   is no worker, a quest this node holds nothing of is kept so
   too; a room's session on one, as on a quest the room began,
-  keeps its title, unless this node gave that room the quest. An
-  end that is no worker by its way in and isn't known to read all
-  (`Presence` above) is told each stub as a worker is. Stubs of a
+  keeps its title, unless this node knows the quest: one shared
+  here, given that room or taken up from it is none the room
+  began. An end that is no worker by its way in, and with which
+  this node wouldn't share every quest (`Presence` above), is
+  told each stub as a worker is. Stubs of a
   reading that stands are made again a quarter minute on, so a
   mark newly laid shows in them within two minutes. It
   says no `at`, and one told with it is kept without: a stub that
