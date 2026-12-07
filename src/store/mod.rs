@@ -532,6 +532,42 @@ pub trait Store: Clone + Send + Sync + 'static {
     /// where its folder says nothing of who wrote it.
     fn put_message(&self, id: &str, body: &Value) -> io::Result<bool>;
 
+    /// Says that this machine's node keeps, from now on, a record of
+    /// each line said under its own name ([`Store::keep_spoken`]), as
+    /// a node does when it starts. A node from before, which keeps
+    /// none, says nothing here, and until one that does has, every
+    /// such line is read as the node's. So where none said so before,
+    /// each line `held` gives, by its id and the digest of all it
+    /// says, is kept a record first, where it has none: it was the
+    /// node's as it stood, and stays so. `held` is asked only then.
+    /// It is never taken back, and an error says it couldn't be said:
+    /// the store then reads as it did before.
+    fn keeps_spoken(&self, _held: &dyn Fn() -> Vec<(String, String)>) -> io::Result<()> {
+        Ok(())
+    }
+
+    /// Keeps `said`, the digest of all the message `id` says, as a
+    /// line this machine's node says under its own name: asked before
+    /// the line is put, by the node and by a link that writes one, so
+    /// whoever reads the line finds its record. It is kept where only
+    /// the node's account writes and a fence lets no session write,
+    /// for as long as its message is. Where no node here has said it
+    /// keeps records, one that can't be kept is no error, since none
+    /// is asked of yet.
+    fn keep_spoken(&self, _id: &str, _said: &str) -> io::Result<()> {
+        Ok(())
+    }
+
+    /// Whether the message `id`, kept under this machine's node's own
+    /// name and saying what the digest `said` is of, is one that node
+    /// said: its record holds that digest. Any is, where no node here
+    /// has said it keeps records ([`Store::keeps_spoken`]). An error
+    /// where the store can't tell, which says neither: asked again,
+    /// it may.
+    fn spoke(&self, _id: &str, _said: &str) -> io::Result<bool> {
+        Ok(true)
+    }
+
     /// Tidies the messages held as files, as of `now` in milliseconds
     /// since the epoch, and says what it did ([`tidy`]): each one six
     /// hours old moves out of where every reader lists, a standing
