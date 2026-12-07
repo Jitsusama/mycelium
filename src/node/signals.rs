@@ -415,8 +415,10 @@ impl<S: Store + Clone + Send + Sync + 'static> Shared<S> {
     /// store reads by until it can, and tries again each
     /// [`MARKS_EVERY`] ([`Shared::keeps_spoken_yet`]) and at each
     /// read of its store whole, saying so when it has. The lines
-    /// held are read once a run, at the first try that asks for
-    /// them, since every line the store holds is opened for it: a
+    /// held are read once a run, at the first try, since every
+    /// line the store holds is opened for it: where the store
+    /// asks for them, or once it has failed without asking, so a
+    /// try that passes lists none laid since the first. A
     /// later try gives those again, with each the node itself said
     /// under its name since, so a fault that passes disowns none
     /// of its own. One another hand kept under the name since has
@@ -453,6 +455,11 @@ impl<S: Store + Clone + Send + Sync + 'static> Shared<S> {
             seed
         };
         let kept = self.store.keeps_spoken(&held);
+        if kept.is_err() && refused().seed.is_none() {
+            // The store failed before it asked for the lines held.
+            let seed = self.held_as_itself();
+            refused().seed.get_or_insert(seed);
+        }
         let now = if kept.is_ok() {
             Marked::Laid
         } else {
