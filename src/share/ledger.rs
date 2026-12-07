@@ -23,7 +23,7 @@ use std::fs;
 use std::io::{self, Read as _};
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rustix::fs::FlockOperation;
@@ -958,6 +958,69 @@ fn write_whole(path: &Path, ledger: Arc<Ledger>) -> io::Result<()> {
 /// one more where that write fails, and none past it.
 const HELD_BACK_MOST: usize = 1024;
 
+/// A walk of a quest's files that a link of this process made whole:
+/// what it carries of the record and every scratch folder the quest
+/// shares, each file looked at with the quest's ledger held
+/// ([`Ledgers::walked_whole`]).
+#[derive(Debug, Clone)]
+pub struct Walked {
+    /// When it began, the ledger held: each file was looked at after.
+    began: Instant,
+    /// The link that made it, for as long as its end stands: what
+    /// changes after is heard by that link and entered at its next
+    /// look.
+    by: Weak<()>,
+    /// Whether it carried the quest's README alone.
+    readme_alone: bool,
+    /// Whether it carried none of the record, which waited to move
+    /// aside.
+    record_waits: bool,
+    /// The scratch folders it walked.
+    folders: BTreeSet<String>,
+}
+
+impl Walked {
+    /// A walk of `quest` as it is carried there, begun at `began` by
+    /// the link whose end `by` stands for.
+    #[must_use]
+    pub fn of(quest: &Quest, began: Instant, by: &Arc<()>) -> Self {
+        Self {
+            began,
+            by: Arc::downgrade(by),
+            readme_alone: quest.readme_alone,
+            record_waits: quest.record_waits,
+            folders: quest.folders.clone(),
+        }
+    }
+
+    /// Whether this walk looked at every file a walk of `quest` as
+    /// it is carried there would: as much of its record, and each of
+    /// its folders.
+    #[must_use]
+    pub fn covers(&self, quest: &Quest) -> bool {
+        (!self.readme_alone || quest.readme_alone)
+            && self.record_waits == quest.record_waits
+            && quest.folders.is_subset(&self.folders)
+    }
+
+    /// Whether a link may leave its own walk of `quest` to this one:
+    /// it began after `after`, the link that made it stands yet, and
+    /// it looked at all that walk would ([`Self::covers`]).
+    #[must_use]
+    pub fn since(&self, after: Instant, quest: &Quest) -> bool {
+        self.began > after && self.by.strong_count() > 0 && self.covers(quest)
+    }
+}
+
+/// The last whole walk of each quest that a link of this process
+/// made, by where the quest's ledger is kept
+/// ([`Ledgers::walked_whole`]).
+static WALKED: LazyLock<Mutex<HashMap<PathBuf, Walked>>> = LazyLock::new(Mutex::default);
+
+/// How long a whole walk is kept: no link asks after one older, and
+/// one more kept lets go of each that is.
+const WALKED_KEPT: Duration = Duration::from_secs(300);
+
 /// How long a ledger changed only by what a worker was sent or says
 /// it holds may stay unwritten ([`Held::keep_soon`]).
 const UNWRITTEN_FOR: Duration = Duration::from_secs(2);
@@ -1302,6 +1365,39 @@ impl Ledgers {
         })
     }
 
+    /// The last whole walk of `quest` that a link of this process
+    /// made, where one is kept ([`Self::walked_whole`]).
+    #[must_use]
+    pub fn walked(&self, quest: &str) -> Option<Walked> {
+        let path = self.folder.join(format!("{quest}.json"));
+        let kept = WALKED.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.get(&path).cloned()
+    }
+
+    /// Keeps that a link of this process walked `quest` whole, as
+    /// `walked` says, so another link of it may leave its own walk
+    /// to that one ([`Self::walked`]). It is kept in this process
+    /// alone, in place of any walk kept of the quest before, and
+    /// goes as the quest's ledger does when its sharing stops here:
+    /// a quest shared again starts from a ledger no walk has filled.
+    pub fn walked_whole(&self, quest: &str, walked: Walked) {
+        let path = self.folder.join(format!("{quest}.json"));
+        let mut kept = WALKED.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.retain(|_, walked| walked.began.elapsed() < WALKED_KEPT);
+        kept.insert(path, walked);
+    }
+
+    /// Takes the whole walk kept of `quest` to have begun `by` longer
+    /// ago than it did, for a test of what a walk grown old allows.
+    #[cfg(test)]
+    pub fn walked_longer_ago(&self, quest: &str, by: Duration) {
+        let path = self.folder.join(format!("{quest}.json"));
+        let mut kept = WALKED.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(walked) = kept.get_mut(&path) {
+            walked.began = walked.began.checked_sub(by).expect("a time that long ago");
+        }
+    }
+
     /// What this machine knows of `quest` as last kept, an empty ledger
     /// where it has none, read as [`Self::read`] reads it and shared with
     /// the copy kept as read rather than copied, for a reader that
@@ -1571,6 +1667,9 @@ impl Ledgers {
         // nothing held back of it is written after.
         read_before().remove(&held.path);
         unwritten().remove(&held.path);
+        let mut walked = WALKED.lock().unwrap_or_else(PoisonError::into_inner);
+        walked.remove(&held.path);
+        drop(walked);
         match fs::remove_file(&held.path) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
             _ => Ok(()),

@@ -29,8 +29,8 @@ use super::clones::{Clone, Cloning};
 use super::disk::{BESIDE_AT_MOST, Put};
 use super::ended::{Processes, Removal, Users, take_away_keeping_aside};
 use super::ledger::{
-    Entry, Held, Ledger, Ledgers, Scan, Sight, clock, is_quest, key_of, lasting, lies_under,
-    shared_of,
+    Entry, Held, Ledger, Ledgers, Scan, Sight, Walked, clock, is_quest, key_of, lasting,
+    lies_under, shared_of,
 };
 use super::pieces::{PIECE, Pieces, Staged, is_hash};
 use super::settle::{Merge, Settled, State, settle};
@@ -3123,6 +3123,10 @@ pub struct Exchange {
     /// as it failed there: what the watch heard of each went with that
     /// look, so the next walks each whole ([`Self::walks`]).
     unlooked: BTreeSet<String>,
+    /// Stands for this link's end for as long as it stands, so a
+    /// whole walk it made is known as one whose link still hears
+    /// ([`Walked::since`]).
+    standing: Arc<()>,
     /// The keys of the files a look found changed, by quest, until the
     /// look stands: where it fails after, it said none of them, and the
     /// next look says them ([`Self::says_what_failed`]).
@@ -3978,6 +3982,7 @@ impl Exchange {
             unread: BTreeMap::new(),
             look_failed: None,
             unlooked: BTreeSet::new(),
+            standing: Arc::default(),
             took_in: BTreeMap::new(),
             unsaid_told: None,
             gates: None,
@@ -6243,13 +6248,22 @@ impl Exchange {
     /// aside has its ledger scanned as it stands now. None where the
     /// quest was stopped since the look, so it is neither shared nor held.
     /// What the scan passed over is answered too ([`Self::passes_over`]).
+    ///
+    /// A scan that looks at every file, the record's and each shared
+    /// folder's, is kept as a whole walk of the quest by the link
+    /// whose end `by` stands for ([`Ledgers::walked_whole`]). Where
+    /// an `after` is given and a whole walk kept may be left to
+    /// since then ([`Walked::since`]), nothing is scanned: the ledger
+    /// is answered as that walk kept it, as a look that scanned
+    /// nothing answers it.
     fn scan_held(
         ledgers: &Ledgers,
         id: &str,
         shape: impl Fn(&Ledger) -> Quest,
         machine: &str,
-        scans: bool,
+        (scans, after): (bool, Option<Instant>),
         walk: &BTreeSet<String>,
+        by: &Arc<()>,
     ) -> io::Result<Option<Scanned>> {
         let mut held = ledgers.hold(id)?;
         // Stopped since the look, as another link may stop it: with the
@@ -6259,6 +6273,11 @@ impl Exchange {
             return Ok(None);
         }
         let quest = shape(&held.ledger);
+        let walked = ledgers.walked(id).zip(after);
+        if scans && walked.is_some_and(|(walked, after)| walked.since(after, &quest)) {
+            return Ok(Some(Scanned::of_none(Arc::new(held.ledger))));
+        }
+        let began = Instant::now();
         let scan = if scans {
             held.ledger.scan_past(&quest, machine)?
         } else {
@@ -6288,11 +6307,47 @@ impl Exchange {
         if scan.is_new || clones_changed || dropped {
             held.keep()?;
         }
+        if scans && held.ledger.scratch.is_subset(walk) {
+            ledgers.walked_whole(id, Walked::of(&quest, began, by));
+        }
         Ok(Some(Scanned {
             ledger: Arc::new(held.ledger),
             changed: scan.changed,
             unread: scans.then_some(scan.unread),
         }))
+    }
+
+    /// What this look finds of quest `id`, whose ledger it `looked`
+    /// at and which this link carries as `carried`: scanned with its
+    /// ledger held ([`Self::scan_held`]) where the look walks its
+    /// `record` or any of the folders `walk`, or where the clones in
+    /// those folders are other than the ledger holds, and the ledger
+    /// as it was looked at otherwise. None where the quest was
+    /// stopped since the look.
+    fn scanned(
+        &self,
+        ledgers: &Ledgers,
+        id: &str,
+        (looked, carried): (Arc<Ledger>, &Quest),
+        (walk, record): (&BTreeSet<String>, bool),
+    ) -> io::Result<Option<Scanned>> {
+        // A record waiting to move aside is none of the shared quest's,
+        // so only its scratch is walked.
+        let quest = carried.clone().walking(walk).record_waits(looked.aside);
+        // A quest nothing was heard to change in isn't walked, so an
+        // idle look reads no file's size and time.
+        let scans = record || !walk.is_empty();
+        let found = quest.clones()?;
+        let writes = scans || clones_from(&looked, walk, &found) != looked.clones;
+        if !writes {
+            return Ok(Some(Scanned::of_none(looked)));
+        }
+        let shape = |ledger: &Ledger| {
+            let quest = self.quest(id, ledger).walking(walk);
+            quest.record_waits(ledger.aside)
+        };
+        let by = &self.standing;
+        Self::scan_held(ledgers, id, shape, &self.machine, (scans, None), walk, by)
     }
 
     /// What of quest `id` to walk at this look, of the scratch folders
@@ -6790,23 +6845,7 @@ impl Exchange {
                 || self.whole.contains(&id) == carried.readme_alone;
             let (walk, record, due) = self.walks(&id, &looked.scratch);
             let record = record || anew;
-            // A record waiting to move aside is none of the shared quest's,
-            // so only its scratch is walked.
-            let quest = carried.clone().walking(&walk).record_waits(looked.aside);
-            // A quest nothing was heard to change in isn't walked, so an
-            // idle look reads no file's size and time.
-            let scans = record || !walk.is_empty();
-            let found = quest.clones()?;
-            let writes = scans || clones_from(&looked, &walk, &found) != looked.clones;
-            let held = if writes {
-                let shape = |ledger: &Ledger| {
-                    let quest = self.quest(&id, ledger).walking(&walk);
-                    quest.record_waits(ledger.aside)
-                };
-                Self::scan_held(&ledgers, &id, shape, &self.machine, scans, &walk)?
-            } else {
-                Some(Scanned::of_none(looked))
-            };
+            let held = self.scanned(&ledgers, &id, (looked, &carried), (&walk, record))?;
             // Stopped since the look, so it is left out as a quest stopped
             // before it would be.
             let Some(held) = held else {
@@ -15476,8 +15515,17 @@ mod tests {
         let ledgers = kestrel.places.ledgers();
         ledgers.stop(QUEST).expect("stopped");
         let shape = |ledger: &Ledger| near.quest(QUEST, ledger);
-        let held = Exchange::scan_held(&ledgers, QUEST, shape, "kestrel", true, &BTreeSet::new())
-            .expect("scanned");
+        let (scans, walk) = ((true, None), BTreeSet::new());
+        let held = Exchange::scan_held(
+            &ledgers,
+            QUEST,
+            shape,
+            "kestrel",
+            scans,
+            &walk,
+            &near.standing,
+        )
+        .expect("scanned");
         assert!(
             !ledgers.shares(QUEST),
             "a quest stopped meanwhile stays stopped"
