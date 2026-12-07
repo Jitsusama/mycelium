@@ -16,13 +16,20 @@ async fn a_take_back_is_said_again_as_its_pace_runs_out_or_what_is_fed_changes()
     let mut due = |fed: bool| taken_back(&mut said_last, every, fed).is_some();
     assert!(due(true), "nothing said yet, it is said");
     assert!(!due(true), "and no more while the machine is fed still");
+    tokio::time::advance(Duration::from_secs(300)).await;
     assert!(due(false), "a machine fed no more is told at once");
     assert!(!due(false), "and no more while it is fed nothing still");
+    tokio::time::advance(Duration::from_secs(300)).await;
     assert!(due(true), "one fed again is told at once");
+    // The first was said 1,199 seconds ago by now, and the last 599.
     tokio::time::advance(Duration::from_secs(599)).await;
-    assert!(!due(true), "within its pace it is said no more");
+    assert!(
+        !due(true),
+        "within its pace, counted from when it was last said, it is said no more"
+    );
     tokio::time::advance(Duration::from_secs(1)).await;
     assert!(due(true), "and its pace out, it is said again");
+    assert!(!due(true), "which starts its pace anew");
     for fed in [true, false] {
         let mut handed = Some(Said::now(true));
         assert!(
