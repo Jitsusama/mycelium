@@ -160,6 +160,9 @@ struct Held {
     /// How keeping and reading a record fail, while they do, as a
     /// folder of records that can't be had fails each.
     spoken_fails: Option<io::ErrorKind>,
+    /// Whether saying the node keeps records fails, while it does,
+    /// before the lines held are asked for.
+    spoken_unasked: bool,
     /// How many times a message has been read.
     messages_read: usize,
     /// How many times a message was asked to be put, kept or not.
@@ -279,7 +282,20 @@ impl Memory {
     /// fail as `kind` while one is given, as a folder of records that
     /// can't be had fails each.
     pub fn refuse_spoken(&self, kind: Option<io::ErrorKind>) {
-        self.held().spoken_fails = kind;
+        let mut held = self.held();
+        held.spoken_fails = kind;
+        held.spoken_unasked = false;
+    }
+
+    /// Has the node's saying it keeps records fail as `kind` while
+    /// one is given, before the lines held are asked for: as folders
+    /// fail where the mark can't be read, the folder of records
+    /// can't be had, or one open to another account can't be set
+    /// aside, each of which they come to before they ask.
+    pub fn refuse_spoken_unasked(&self, kind: Option<io::ErrorKind>) {
+        let mut held = self.held();
+        held.spoken_fails = kind;
+        held.spoken_unasked = kind.is_some();
     }
 
     /// Says the process that wrote the presence kept of `session`,
@@ -868,13 +884,19 @@ impl Store for Memory {
                     return Err(super::Unmarked { open, error });
                 }
                 (None, true) => return Ok(()),
+                // Folders fail so before they ask for what is held.
+                (Some(kind), false) if kept.spoken_unasked => {
+                    let (open, error) = (true, kind.into());
+                    return Err(super::Unmarked { open, error });
+                }
                 (fails, false) => fails,
             }
         };
         // Asked with nothing locked, since what is held is read here.
         let before = held();
-        // Folders that can't lay their mark fail once they were given
-        // what is held, so a node is seen to read that once.
+        // Folders that can't keep a record of a line held, or lay
+        // their mark, fail once they were given what is held, so a
+        // node is seen to read that once.
         if let Some(kind) = fails {
             let (open, error) = (true, kind.into());
             return Err(super::Unmarked { open, error });

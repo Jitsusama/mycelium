@@ -291,3 +291,32 @@ async fn a_held_line_stamped_ahead_of_the_clock_is_given_no_record() {
         "a finding held under an id stamped a week ahead was given a record"
     );
 }
+
+// A store may fail before it asks for the lines held: folders do where
+// the mark can't be read, or the folder of records can't be had. The
+// node lists what it holds under its name at that try all the same, so
+// a line another hand lays there before a try that passes is given no
+// record by the node, and the one held as it first tried has its own.
+#[tokio::test]
+async fn a_line_laid_after_a_try_that_failed_unasked_is_given_no_record() {
+    let store = Memory::default();
+    let shared = node("skiff", store.clone());
+    let before = laid(&shared, "mycelium@skiff", Intent::Finding, None);
+    store.refuse_spoken_unasked(Some(io::ErrorKind::PermissionDenied));
+    shared.read_messages();
+    let meanwhile = laid(&shared, "mycelium@skiff", Intent::Finding, None);
+
+    shared.store.refuse_spoken(None);
+    shared.read_messages();
+
+    let again = node("skiff", store);
+    again.read_messages();
+    assert!(
+        again.takes(&before),
+        "a line held as the node first tried to lay the mark has no record now it is laid"
+    );
+    assert!(
+        !again.takes(&meanwhile),
+        "a finding another hand laid after a try that failed was given a record"
+    );
+}
