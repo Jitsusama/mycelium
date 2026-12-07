@@ -928,6 +928,44 @@ mod tests {
         assert_eq!(older.over, None, "as does nothing said in its place");
     }
 
+    // What a limit read from another machine may be: a word this
+    // build knows. One in any other shape, or in no plain word, is
+    // left out, and the rest of the room read.
+    #[test]
+    fn a_limit_that_is_no_plain_word_is_left_out_of_a_room_said() {
+        let room = said(&record(1, KEPT_AT), KEPT_AT + 30).expect("a room");
+        let mut later = serde_json::to_value(&room).expect("a room is json");
+        later["over"] = serde_json::json!([
+            7,
+            "",
+            "a b",
+            "di`sk",
+            "x".repeat(33),
+            ["cpu"],
+            {"limit": "cpu"},
+            null,
+            true,
+            "memory"
+        ]);
+        let read = |said: serde_json::Value| {
+            serde_json::from_value::<Room>(said)
+                .map(|room| room.over)
+                .map_err(|refused| refused.to_string())
+        };
+        let mut none = later.clone();
+        none["over"] = serde_json::json!([7]);
+        assert_eq!(
+            read(later),
+            Ok(Some(vec![Limit::Memory])),
+            "the limit known here alone"
+        );
+        assert_eq!(
+            read(none),
+            Ok(Some(Vec::new())),
+            "and with none left the room is past none, not untold"
+        );
+    }
+
     // A later queue may name a limit this build doesn't know, and read
     // strictly in another machine's word that cost a reader the
     // machine, and with it every machine in the answer.

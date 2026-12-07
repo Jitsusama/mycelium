@@ -2345,6 +2345,18 @@ mod tests {
         }
     }
 
+    // One word said of two things is said of each: a kind of
+    // accelerator and whom a machine is held for share no line.
+    #[test]
+    fn a_word_unknown_here_is_said_of_each_thing_it_was_said_of() {
+        let mut machine = in_state("kestrel", "ready".into());
+        machine["held_for"] = "pool".into();
+        machine["accelerators"] = serde_json::json!([{"kind": "pool", "driver": "none"}]);
+        serde_json::from_value::<Machine>(machine).expect("the machine reads");
+        let told = lines_with("said as `pool`");
+        assert_eq!(told.len(), 2, "{told:?}");
+    }
+
     // The read of 7 December, a program's of the line its node
     // answers, with each word a later node may say in a machine.
     #[test]
@@ -2364,13 +2376,18 @@ mod tests {
             later,
         ]}})
         .to_string();
-        let names: Vec<String> = match serde_json::from_str(&line) {
-            Ok(crate::wire::Answer::Ok(crate::wire::Response::Machines(machines))) => {
-                machines.into_iter().map(|one| one.name).collect()
-            }
+        let machines = match serde_json::from_str(&line) {
+            Ok(crate::wire::Answer::Ok(crate::wire::Response::Machines(machines))) => machines,
             other => panic!("the answer reads as no machines: {other:?}"),
         };
+        let names: Vec<&str> = machines.iter().map(|one| one.name.as_str()).collect();
         assert_eq!(names, ["kestrel", "osprey"], "each machine reads");
+        let osprey = &machines[1];
+        assert_eq!(
+            (&osprey.held_for, osprey.accelerators.as_deref()),
+            (&HeldFor::AsBooked, Some(&[][..])),
+            "held as it is booked, with no accelerator of a kind known here"
+        );
     }
 
     #[test]
