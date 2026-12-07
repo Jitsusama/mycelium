@@ -232,11 +232,11 @@ async fn a_link_whose_reason_stands_keeps_its_machines_place_at_each_look() {
     assert!(looks(&lender, &mut here, WITHIN).await.is_none());
     assert_eq!(unread(), 1, "the link says the lend isn't read");
     for kept in 1..NOTED_MOST {
-        assert!(lender.notes_anew(&format!("wren-{kept}"), "a lend isn't JSON"));
+        assert!(lender.notes_anew(&format!("wren-{kept}"), "a lend isn't JSON", EndedBy::ALook));
     }
     assert!(looks(&lender, &mut here, WITHIN).await.is_none());
     assert!(
-        lender.notes_anew("skiff", "a lend isn't JSON"),
+        lender.notes_anew("skiff", "a lend isn't JSON", EndedBy::ALook),
         "a machine past the most is noted in another's place"
     );
     let mut later = (Noted::of(lender.clone(), "tern"), None);
@@ -247,7 +247,7 @@ async fn a_link_whose_reason_stands_keeps_its_machines_place_at_each_look() {
         "which isn't the machine a link looked at since: another link to it says nothing"
     );
     assert!(
-        lender.notes_anew("wren-1", "a lend isn't JSON"),
+        lender.notes_anew("wren-1", "a lend isn't JSON", EndedBy::ALook),
         "but the one asked of longest ago"
     );
 }
