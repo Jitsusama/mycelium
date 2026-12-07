@@ -12644,11 +12644,18 @@ each it held ran out. A lender says a take-back anew at its next
 look where whether the machine is fed changed since it said one, so
 a machine handed nothing and then cut off, or named by no lend, has
 its tokens taken away within that look, and one whose cut is lifted
-is fed again then. Over a link that feeds nothing, as one to an end
-that is no worker, the machine is fed nothing either side of a cut,
-so the cut says no take-back anew. The worker's log says of each
-token so taken away that a take-back fed this machine nothing. A
-node takes its hands and its
+is fed again then. The worker's log says of each token a take-back
+that carries none takes away that a take-back fed this machine
+nothing. A link that feeds nothing, as one to an end that is no
+worker, carries no token, and its machine may hold what a link that
+feeds left it: so over it too a take-back is said again, where one
+was said before, at the look that finds the machine cut off or
+named by no lend, and none is said as the cut is lifted, which
+would take away what a link that feeds had just fed it again. A
+worker's node can't tell which link a take-back came by, so one a
+link that feeds nothing says as its pace runs out takes away what
+another link fed, until that link feeds again.
+A node takes its hands and its
 looks on one thread, and a hand's turn waits on nothing, so no
 look comes between a lend
 past its time ending and the lend that takes its place; the turn

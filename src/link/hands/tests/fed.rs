@@ -13,7 +13,10 @@ use super::*;
 async fn a_take_back_is_said_again_as_its_pace_runs_out_or_what_is_fed_changes() {
     let every = Duration::from_secs(600);
     let mut said_last = None;
-    let mut due = |fed: bool| taken_back(&mut said_last, every, fed).is_some();
+    let mut due = |fed: bool| {
+        let fed = if fed { FedBy::ThisLink } else { FedBy::Nothing };
+        taken_back(&mut said_last, every, fed).is_some()
+    };
     assert!(due(true), "nothing said yet, it is said");
     assert!(!due(true), "and no more while the machine is fed still");
     tokio::time::advance(Duration::from_secs(300)).await;
@@ -30,7 +33,7 @@ async fn a_take_back_is_said_again_as_its_pace_runs_out_or_what_is_fed_changes()
     tokio::time::advance(Duration::from_secs(1)).await;
     assert!(due(true), "and its pace out, it is said again");
     assert!(!due(true), "which starts its pace anew");
-    for fed in [true, false] {
+    for fed in [FedBy::ThisLink, FedBy::Another, FedBy::Nothing] {
         let mut handed = Some(Said::now(true));
         assert!(
             taken_back(&mut handed, every, fed).is_some(),
@@ -50,17 +53,48 @@ fn a_refused_budgets_take_back_is_said_again_once_its_machine_is_fed_no_more() {
     let refused = || Unhanded::Refused("spend-watch won't let room be spent".to_owned());
     let mut said_last = Some(Said::now(true));
     assert!(
-        unhanded(&mut here, refused(), &mut said_last, every, true)
+        unhanded(&mut here, refused(), &mut said_last, every, FedBy::ThisLink)
             .is_some_and(|hands| hands.is_taken_back()),
         "a budget refused is taken back from a machine fed"
     );
     assert!(
-        unhanded(&mut here, refused(), &mut said_last, every, true).is_none(),
+        unhanded(&mut here, refused(), &mut said_last, every, FedBy::ThisLink).is_none(),
         "and said no more while it is fed still"
     );
     assert!(
-        unhanded(&mut here, refused(), &mut said_last, every, false)
+        unhanded(&mut here, refused(), &mut said_last, every, FedBy::Nothing)
             .is_some_and(|hands| hands.is_taken_back()),
         "the machine fed no more, as a cut leaves it, is told at the next look"
     );
+}
+
+// A link that feeds nothing carries no token, and its machine may
+// hold what a link that feeds left it. So it says each cut at the
+// look that finds it, which ends them, and no lifting, which would
+// end what the other link fed again; and a lifting it didn't say is
+// held all the same, or the cut after it would be said only as the
+// pace ran out.
+#[tokio::test(start_paused = true)]
+async fn a_link_that_feeds_nothing_says_each_cut_and_no_lifting() {
+    let every = Duration::from_secs(600);
+    let mut said_last = None;
+    let mut due = |fed: FedBy| taken_back(&mut said_last, every, fed).is_some();
+    assert!(due(FedBy::Another), "nothing said yet, it is said");
+    assert!(!due(FedBy::Another), "and no more while the lender feeds");
+    assert!(
+        due(FedBy::Nothing),
+        "a cut is said at the look that finds it"
+    );
+    assert!(!due(FedBy::Nothing), "and no more while it stands");
+    tokio::time::advance(Duration::from_secs(599)).await;
+    assert!(!due(FedBy::Another), "its lifting is said by no take-back");
+    assert!(due(FedBy::Nothing), "and the cut after it is said at once");
+    assert!(!due(FedBy::Another), "as no lifting is, again");
+    tokio::time::advance(Duration::from_secs(599)).await;
+    assert!(
+        !due(FedBy::Another),
+        "a lifting held starts no pace: this one runs from the cut last said"
+    );
+    tokio::time::advance(Duration::from_secs(1)).await;
+    assert!(due(FedBy::Another), "and its pace out, it is said again");
 }

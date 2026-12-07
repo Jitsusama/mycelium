@@ -33,7 +33,7 @@ use tokio::sync::{mpsc, watch};
 use super::runs::RunSaid;
 use crate::client::Client;
 use crate::lend::Hands;
-use crate::lend::lender::{EndedBy, HANDED_LASTS, Hand, Handed, Lender, Looked, Unhanded};
+use crate::lend::lender::{EndedBy, FedBy, HANDED_LASTS, Hand, Handed, Lender, Looked, Unhanded};
 use crate::wire::{Request, Response};
 
 /// How often a lend is handed again over a link that stays up: soon
@@ -80,8 +80,9 @@ impl Handing {
     /// now, as a cut, its file or its spend-watch says, it takes back what
     /// it handed, and says so again every `every` while it still hands
     /// nothing, as it would hand a budget again, so a take-back the other
-    /// end lost is said anew, and at the next look where whether the
-    /// machine is fed over this link changed since ([`taken_back`]).
+    /// end lost is said anew, and at the next look where how the
+    /// machine is fed changed since, but to its being fed by a link
+    /// other than this ([`taken_back`]).
     /// A file that can't be read leaves what was
     /// handed standing until it lapses, as a key not had does, since it
     /// says nothing of whether the machine is handed one ([`unhanded`]).
@@ -115,14 +116,16 @@ impl Handing {
             loop {
                 looking.tick().await;
                 let looked = lender.looks_at_named(&machine, proved).over_a_link(feeding);
-                let fed = looked.is_fed();
+                let fed = looked.fed_by();
                 let said = to_say(looked, &mut noted, &mut said_last, every).await;
                 if let Some(mut said) = said {
                     // A mint runs only when a token is due, within its
                     // command's 30 s, and the hand waits for it. A cut
                     // machine's take-back is fed nothing, as is any
                     // hand of a link that feeds nothing.
-                    if fed && let Some(feeds) = lender.feeds() {
+                    if fed == FedBy::ThisLink
+                        && let Some(feeds) = lender.feeds()
+                    {
                         said.feeds = feeds.fed(jiff::Timestamp::now().as_second()).await;
                     }
                     if saying.send(RunSaid::Hands(said)).is_err() {
@@ -145,7 +148,7 @@ async fn to_say(
     every: Duration,
 ) -> Option<Hands> {
     let handing_now = |said: &Said| said.handed && said.at.elapsed() < every;
-    let fed = looked.is_fed();
+    let fed = looked.fed_by();
     if looked.hand() == Ok(Hand::Budget) && said_last.as_ref().is_some_and(handing_now) {
         // Its budget was handed within the pace and is its still, so no
         // key is had and nothing is sent. A reason a look sees is over
@@ -181,9 +184,10 @@ struct Said {
     at: tokio::time::Instant,
     /// Whether it handed a budget, rather than took one back.
     handed: bool,
-    /// Whether a take-back was said of a machine fed then, one a lend
-    /// named and no cut stopped; never read of a budget.
-    fed: bool,
+    /// How the machine was fed, as this link read it, when a
+    /// take-back was last said or a look after it found the machine
+    /// fed by another link; never read of a budget.
+    fed: FedBy,
 }
 
 impl Said {
@@ -191,7 +195,7 @@ impl Said {
         Self {
             at: tokio::time::Instant::now(),
             handed,
-            fed: false,
+            fed: FedBy::Nothing,
         }
     }
 
@@ -204,23 +208,33 @@ impl Said {
 }
 
 /// What takes back what was handed: where nothing was said yet, a budget
-/// was handed, it was last taken back `every` ago or more, or whether
-/// the machine is `fed` changed since it was; none where a take-back
-/// was said since. A take-back carries what the machine is fed, and one
-/// that carries nothing ends each token fed before it: so a machine
-/// handed nothing and then cut off, or named by no lend, is told at
-/// the next look, as one whose cut is lifted is fed again then.
-fn taken_back(said_last: &mut Option<Said>, every: Duration, fed: bool) -> Option<Hands> {
-    let due = said_last
-        .as_ref()
-        .is_none_or(|said| said.handed || said.fed != fed || said.at.elapsed() >= every);
-    due.then(|| {
-        *said_last = Some(Said {
-            fed,
-            ..Said::now(false)
-        });
-        Hands::taken_back()
-    })
+/// was handed, it was last taken back `every` ago or more, or how the
+/// machine is `fed` changed since it was, but to its being fed by a
+/// link other than this; none where a take-back was said since. A
+/// take-back carries what the machine is fed, and one that carries
+/// nothing ends each token fed before it: so a machine handed nothing
+/// and then cut off, or named by no lend, is told at the next look
+/// over whichever link stands, as one whose cut is lifted is fed
+/// again then by a link that feeds. A link that feeds nothing says
+/// no take-back as a cut is lifted, which would end what a link that
+/// feeds had just fed again, and holds that the machine is fed by
+/// another, so the next cut is told from it.
+fn taken_back(said_last: &mut Option<Said>, every: Duration, fed: FedBy) -> Option<Hands> {
+    let due = said_last.as_ref().is_none_or(|said| {
+        let fed_anew = said.fed != fed && fed != FedBy::Another;
+        said.handed || fed_anew || said.at.elapsed() >= every
+    });
+    if !due {
+        if let Some(said) = said_last {
+            said.fed = fed;
+        }
+        return None;
+    }
+    *said_last = Some(Said {
+        fed,
+        ..Said::now(false)
+    });
+    Some(Hands::taken_back())
 }
 
 /// What a look says where the lender hands the machine `noted` is of
@@ -234,7 +248,7 @@ fn unhanded(
     why: Unhanded,
     said_last: &mut Option<Said>,
     every: Duration,
-    fed: bool,
+    fed: FedBy,
 ) -> Option<Hands> {
     match why {
         Unhanded::Unread(why) => {
@@ -427,7 +441,7 @@ mod tests {
         let mut said_last = Some(Said::now(true));
         let unread = || Unhanded::Unread("a lend isn't JSON".to_owned());
         assert!(
-            unhanded(&mut here, unread(), &mut said_last, every, false).is_none(),
+            unhanded(&mut here, unread(), &mut said_last, every, FedBy::Nothing).is_none(),
             "a lend that can't be read says nothing"
         );
         assert!(
@@ -436,12 +450,12 @@ mod tests {
         );
         assert_eq!(noted(), 1, "and why is said");
         assert!(
-            unhanded(&mut here, unread(), &mut said_last, every, false).is_none(),
+            unhanded(&mut here, unread(), &mut said_last, every, FedBy::Nothing).is_none(),
             "as at the next look"
         );
         assert_eq!(noted(), 1, "where the same why is said no more");
         let refused = Unhanded::Refused("spend-watch won't let room be spent".to_owned());
-        let taken = unhanded(&mut here, refused, &mut said_last, every, false);
+        let taken = unhanded(&mut here, refused, &mut said_last, every, FedBy::Nothing);
         assert!(
             taken.is_some_and(|hands| hands.is_taken_back()),
             "a lend that reads and refuses takes it back"
@@ -468,7 +482,7 @@ mod tests {
                 .filter(|said| **said == line)
                 .count()
         };
-        assert!(unhanded(&mut here, unread(), &mut said_last, every, false).is_none());
+        assert!(unhanded(&mut here, unread(), &mut said_last, every, FedBy::Nothing).is_none());
         assert_eq!(
             (noted(), may_hold_none("skiff")),
             (1, 1),
@@ -476,7 +490,16 @@ mod tests {
         );
         let mut wren = Noted::of(Arc::new(Lender::handed(false, false)), "wren");
         let mut nothing_said = None;
-        assert!(unhanded(&mut wren, unread(), &mut nothing_said, every, false).is_none());
+        assert!(
+            unhanded(
+                &mut wren,
+                unread(),
+                &mut nothing_said,
+                every,
+                FedBy::Nothing
+            )
+            .is_none()
+        );
         assert_eq!(
             (nothing_said.is_none(), may_hold_none("wren")),
             (true, 1),
@@ -509,7 +532,7 @@ mod tests {
         let mut said_last = Some(Said::now(true));
         tokio::time::advance(HANDED_LASTS.saturating_sub(Duration::from_secs(1))).await;
         let unread = Unhanded::Unread("it isn't a lend at line 3, column 4".to_owned());
-        assert!(unhanded(&mut here, unread, &mut said_last, every, false).is_none());
+        assert!(unhanded(&mut here, unread, &mut said_last, every, FedBy::Nothing).is_none());
         assert_eq!(
             stands("it isn't a lend at line 3, column 4"),
             1,
@@ -517,7 +540,7 @@ mod tests {
         );
         tokio::time::advance(Duration::from_secs(1)).await;
         let unread = Unhanded::Unread("it isn't a lend at line 5, column 6".to_owned());
-        assert!(unhanded(&mut here, unread, &mut said_last, every, false).is_none());
+        assert!(unhanded(&mut here, unread, &mut said_last, every, FedBy::Nothing).is_none());
         assert_eq!(
             (
                 stands("it isn't a lend at line 5, column 6"),

@@ -128,9 +128,10 @@ impl Feeds {
     /// out within [`MINTED_AGAIN_WITHIN`], unless a mint failed within
     /// [`TRIED_AGAIN_AFTER`]. A token is fed only while it stands. A file
     /// that can't be taken, as one opened to others' writes a while, mints
-    /// nothing and feeds only the tokens held still standing, so a worker
-    /// keeps what it was fed till it runs out, and says why in the log
-    /// once a change.
+    /// nothing and feeds only the tokens held still standing, and this
+    /// lender says why in its log once a change: so a worker keeps what
+    /// it was fed till it runs out, unless none is held standing, where
+    /// a take-back carries none and ends what it was fed.
     pub async fn fed(&self, now: i64) -> Vec<Fed> {
         let written = match self.written() {
             Ok(written) => written,
@@ -602,9 +603,12 @@ type Record = BTreeMap<String, i64>;
 /// Why a feed written was taken away.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ended {
-    /// A take-back carried no token: the lender cut this machine
-    /// off, names it in no lend, or holds no token standing. One that
-    /// carries a token ends none.
+    /// A take-back carried no token, as where the lender cut this
+    /// machine off, names it in no lend, reads no lend file, took its
+    /// name as only said, was given no feeds or holds no token
+    /// standing; as each said over a link that feeds nothing does,
+    /// and each from a lender too old to feed. One that carries a
+    /// token ends none.
     TakenBack,
     /// It goes into another folder now.
     Moved,

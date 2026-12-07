@@ -60,7 +60,7 @@ use named::{Named, Vm, Whom};
 use spend::{Meter, dollars, millionths, spend_watch_allows, usd};
 
 pub use drain::{LENDS_DRAIN_WITHIN, STOPPING};
-pub use looked::{Hand, Handed, Looked};
+pub use looked::{FedBy, Hand, Handed, Looked};
 pub use noted::EndedBy;
 
 /// How much of its day's most a machine lends the rooms beside it, of

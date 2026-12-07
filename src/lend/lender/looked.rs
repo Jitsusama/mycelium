@@ -44,19 +44,39 @@ enum ToHand {
     Nothing(Option<String>),
 }
 
+/// How a machine is fed, as one link reads a look ([`Looked::fed_by`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FedBy {
+    /// The lender feeds the machine, and this link carries what it is
+    /// fed.
+    ThisLink,
+    /// The lender feeds the machine, and this link carries none of
+    /// it: it feeds nothing, as a link to an end that is no worker.
+    Another,
+    /// The lender feeds the machine nothing ([`Looked::is_fed`]).
+    Nothing,
+}
+
 /// What one look at a lender's cuts and lend file found for one machine
 /// ([`Lender::looks_at`]).
 pub struct Looked {
     /// What it is handed, or why that can't be told.
     found: Result<ToHand, Unhanded>,
-    /// Whether it is fed beside its hand.
+    /// Whether the lender feeds it beside its hand.
     fed: bool,
+    /// Whether the link that reads this look feeds: so until a link
+    /// says otherwise ([`Self::over_a_link`]).
+    feeding: bool,
 }
 
 impl Looked {
     /// A look that found `found`, of a machine fed nothing.
     const fn unfed(found: Result<ToHand, Unhanded>) -> Self {
-        Self { found, fed: false }
+        Self {
+            found,
+            fed: false,
+            feeding: true,
+        }
     }
 
     /// Whether the machine is handed a budget, and where it is handed
@@ -81,20 +101,35 @@ impl Looked {
     /// hand: only where the lender feeds, its lend file read and one
     /// lend in it was the machine's, and it wasn't cut off, so a cut
     /// stops its tokens as it stops its model calls, and a machine the
-    /// file doesn't lend to is fed nothing.
+    /// file doesn't lend to is fed nothing. This is the lender's word
+    /// of the machine, whichever link reads the look
+    /// ([`Self::fed_by`] says how one link does).
     #[must_use]
     pub const fn is_fed(&self) -> bool {
         self.fed
     }
 
-    /// This look as a link that is `feeding` or not reads it: over one
-    /// that feeds nothing, as a link to an end that is no worker, the
-    /// machine is fed nothing whatever the lender feeds, so nothing the
-    /// link says turns on a feeding it never does.
+    /// This look as a link that is `feeding` or not reads it
+    /// ([`Self::fed_by`]).
     #[must_use]
     pub const fn over_a_link(mut self, feeding: bool) -> Self {
-        self.fed = self.fed && feeding;
+        self.feeding = feeding;
         self
+    }
+
+    /// How the machine is fed, as the link that reads this look does.
+    /// A link that feeds nothing, as one to an end that is no worker,
+    /// carries no token whatever the lender feeds; it still tells a
+    /// machine the lender feeds from one it feeds nothing, since the
+    /// machine may hold tokens a link that feeds left it, and a cut
+    /// is to end those over whichever link stands.
+    #[must_use]
+    pub const fn fed_by(&self) -> FedBy {
+        match (self.fed, self.feeding) {
+            (false, _) => FedBy::Nothing,
+            (true, true) => FedBy::ThisLink,
+            (true, false) => FedBy::Another,
+        }
     }
 
     /// What the lender hands the machine to lend itself from, as this
@@ -173,6 +208,7 @@ impl Lender {
             Named::By(vm) => Looked {
                 found: self.hands_of(machine, vm, &written, &raw),
                 fed: self.feeds.is_some(),
+                feeding: true,
             },
         }
     }
