@@ -30341,6 +30341,82 @@ mod tests {
         );
     }
 
+    // A file under this machine's node's name is one any session of
+    // the node's account may lay, one held in a fence among them, and
+    // the far end takes it as the node's word. So a link sends on
+    // only one the store's record of what the node said holds, as it
+    // is kept: the node's own, a link's and a share's.
+    #[tokio::test]
+    async fn a_line_under_this_nodes_name_goes_on_only_where_the_node_said_it() {
+        let (skiff, kestrel) = (Memory::default(), Memory::default());
+        skiff.keeps_spoken().expect("skiff's node keeps records");
+        let line = |id: &str, from: &str, text: &str| {
+            json!({"id": id, "at": "2026-12-07T09:00:00.000Z", "from": from,
+                   "to": ["#quest/4uhc5q"], "text": text})
+        };
+        let recorded = |id: &str, body: &Value| {
+            let said = mesh::message(body).as_ref().and_then(mesh::digest);
+            let said = said.expect("a message with a digest").to_hex();
+            skiff.keep_spoken(id, &said).expect("the record is kept");
+        };
+        // Apart a minute, so the link carries what is said from now, and
+        // a line that crossed says it stands and tells each change.
+        apart_since(&skiff, &kestrel, 60_000);
+        let _link = linked(&skiff, &kestrel, 1 << 16);
+        let first = recent(0, "WCJQSG", 9);
+        said(&skiff, &first, "#quest/4uhc5q");
+        until(&kestrel, |store| store.message(&first).is_some()).await;
+
+        let own = recent(0, "MYCELIUM", 0);
+        let nodes = line(&own, "mycelium@skiff", "the node's");
+        recorded(&own, &nodes);
+        let laid = recent(0, "MYCELIUM", 1);
+        let changed = recent(0, "MYCELIUM", 2);
+        recorded(&changed, &line(&changed, "mycelium@skiff", "the node's"));
+        let spelled = recent(0, "MYCELIUM", 3);
+        let anothers = recent(0, "MYCELIUM", 4);
+        let after = recent(0, "WCJQSG", 5);
+        let each = [
+            (&own, nodes.clone()),
+            (&laid, line(&laid, "mycelium@skiff", "a session's")),
+            (&changed, line(&changed, "mycelium@skiff", "a session's")),
+            (&spelled, line(&spelled, "My-Celium.1@SKIFF", "a session's")),
+            (
+                &anothers,
+                line(&anothers, "mycelium@tern", "another node's"),
+            ),
+            (&after, line(&after, "WCJQSG", "a session's own")),
+        ];
+        for (id, body) in each {
+            skiff.put_message(id, &body).expect("kept");
+        }
+
+        // A link sends in the order it is told, so once the last is
+        // over, each before it went or never will.
+        until(&kestrel, |store| store.message(&after).is_some()).await;
+        assert_eq!(
+            kestrel.message(&own),
+            Some(nodes),
+            "the line skiff's node said, as its record holds it, didn't go on"
+        );
+        assert!(
+            kestrel.message(&anothers).is_some(),
+            "a line under another machine's node's name, which this store vouches for \
+             nothing of, didn't go on"
+        );
+        for (id, what) in [
+            (&laid, "one with no record"),
+            (&changed, "one that says other than its record holds"),
+            (&spelled, "one whose name only reads as the node's"),
+        ] {
+            assert_eq!(
+                kestrel.message(id),
+                None,
+                "a line under skiff's node's name went on: {what}"
+            );
+        }
+    }
+
     // A link lays what it keeps in the folder a seat reads at its next
     // turn, whoever woke it, so a line under this node's name that a
     // far end made up must not be kept at all. One this machine holds

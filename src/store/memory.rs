@@ -148,6 +148,11 @@ struct Held {
     /// The sessions whose presence file is given up unread: a reading
     /// leaves each out and stays whole, saying it left one out.
     given_up: BTreeSet<String>,
+    /// What the node's records hold of each line said under its name,
+    /// once a node has said it keeps them: none until then.
+    spoken: Option<BTreeMap<String, String>>,
+    /// The records kept before any node said it keeps them.
+    spoken_early: BTreeMap<String, String>,
     /// How many times a message has been read.
     messages_read: usize,
     /// How many times a message was asked to be put, kept or not.
@@ -829,6 +834,29 @@ impl Store for Memory {
         held.messages.insert(id.to_owned(), body);
         held.tell(&Change::Message(id.to_owned()));
         Ok(true)
+    }
+
+    fn keeps_spoken(&self) -> io::Result<()> {
+        let mut held = self.held();
+        let early = std::mem::take(&mut held.spoken_early);
+        held.spoken.get_or_insert(early);
+        Ok(())
+    }
+
+    fn keep_spoken(&self, id: &str, said: &str) -> io::Result<()> {
+        safe(id)?;
+        let mut held = self.held();
+        let (id, said) = (id.to_owned(), said.to_owned());
+        match held.spoken.as_mut() {
+            Some(spoken) => spoken.insert(id, said),
+            None => held.spoken_early.insert(id, said),
+        };
+        Ok(())
+    }
+
+    fn spoke(&self, id: &str, said: &str) -> bool {
+        let held = self.held();
+        (held.spoken.as_ref()).is_none_or(|spoken| spoken.get(id).is_some_and(|kept| kept == said))
     }
 
     fn presence_moved(&self) -> u64 {

@@ -8002,6 +8002,127 @@ mod tests {
         );
     }
 
+    /// A store with claims of its account's alone, and those claims.
+    fn with_claims() -> (tempfile::TempDir, Folders, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let claims = dir.path().join("claims");
+        fs::create_dir_all(&claims).expect("the claims");
+        fs::set_permissions(&claims, fs::Permissions::from_mode(0o700)).expect("its own");
+        let folders = Folders::open(&dir.path().join("mesh"), &claims).expect("the folders open");
+        (dir, folders, claims)
+    }
+
+    /// The id of a line sent `ago` milliseconds before now.
+    fn sent_ago(ago: i64) -> String {
+        format!("{}-MYCELIUM-1", now() - ago)
+    }
+
+    // A node from before keeps no record of what it says under its
+    // own name, and an end of this build may answer beside one, so
+    // until a node says it keeps them every such line is its own.
+    #[test]
+    fn every_line_is_the_nodes_until_a_node_says_it_keeps_records() {
+        let (_dir, folders, claims) = with_claims();
+        let id = sent_ago(0);
+        assert!(
+            folders.spoke(&id, "aa"),
+            "a node from before keeps no record, so each line under its name is its own"
+        );
+        assert!(
+            !claims.join("node.keeps-spoken").exists() && !claims.join("spoken-own").exists(),
+            "and asking lays neither the mark nor the folder"
+        );
+        folders.keeps_spoken().expect("the mark is laid");
+        assert!(
+            !folders.spoke(&id, "aa"),
+            "once a node keeps records, a line with none is none it said"
+        );
+        folders
+            .keeps_spoken()
+            .expect("said again, as at each start");
+        assert!(!folders.spoke(&id, "aa"), "and the mark stands");
+    }
+
+    #[test]
+    fn a_line_is_the_nodes_only_where_its_record_holds_all_it_says() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_dir, folders, claims) = with_claims();
+        folders.keeps_spoken().expect("the mark is laid");
+        let id = sent_ago(0);
+        folders.keep_spoken(&id, "aa").expect("the record is kept");
+        assert!(folders.spoke(&id, "aa"), "the line as it was said");
+        assert!(!folders.spoke(&id, "ab"), "the line saying anything else");
+        assert!(
+            !folders.spoke(&sent_ago(60_000), "aa"),
+            "another line saying the same"
+        );
+        assert!(!folders.spoke(&id, ""), "the line saying nothing at all");
+        assert!(
+            !folders.spoke("../claims", "aa"),
+            "an id that names no file"
+        );
+        let own = claims.join("spoken-own");
+        assert_eq!(
+            fs::read(own.join(&id)).expect("the record"),
+            b"aa",
+            "one file a line, named by its id"
+        );
+        let mode = fs::metadata(&own).expect("the folder").permissions().mode();
+        assert_eq!(mode & 0o777, 0o700, "in a folder of the account's alone");
+    }
+
+    // A link of this build beside a node from before keeps a record
+    // of each line it writes, which nothing asks of until a node
+    // that keeps its own starts.
+    #[test]
+    fn a_record_kept_before_any_node_keeps_them_counts_once_one_does() {
+        let (_dir, folders, _claims) = with_claims();
+        let id = sent_ago(0);
+        folders.keep_spoken(&id, "aa").expect("kept");
+        assert!(folders.spoke(&id, "ab"), "which is asked nothing of yet");
+        folders.keeps_spoken().expect("the mark is laid");
+        assert!(
+            folders.spoke(&id, "aa"),
+            "and holds its line once a node does"
+        );
+        assert!(!folders.spoke(&id, "ab"), "as it was said and no other way");
+    }
+
+    #[test]
+    fn a_record_goes_when_its_message_would() {
+        let (_dir, folders, claims) = with_claims();
+        let kept = crate::store::tidy::KEPT;
+        let (old, new) = (sent_ago(kept + 60_000), sent_ago(kept - 60_000));
+        folders.keep_spoken(&old, "aa").expect("kept");
+        folders.keep_spoken(&new, "bb").expect("kept");
+        let own = claims.join("spoken-own");
+        assert!(
+            own.join(&old).exists() && own.join(&new).exists(),
+            "each record is a file of its line's name"
+        );
+        fs::write(own.join("no-line"), b"cc").expect("laid");
+        fs::write(own.join(".staged"), b"dd").expect("laid");
+        folders.keeps_spoken().expect("a node starts");
+        let mut left: Vec<String> = fs::read_dir(&own)
+            .expect("the folder lists")
+            .map(|entry| entry.expect("an entry").file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(
+            left,
+            [".staged".to_owned(), new.clone()],
+            "one a week old goes, and one named as no line is; a write still staged stays"
+        );
+        folders.keep_spoken(&old, "aa").expect("kept again");
+        folders.tidy_messages(now()).expect("a tidy");
+        assert!(
+            !own.join(&old).exists() && own.join(&new).exists(),
+            "and a tidy lets go the same"
+        );
+    }
+
     /// A store whose presence folder its group may write in, as a worker
     /// machine's is, with that folder and the one of the account's own
     /// that keeps a copy of each presence it writes there.

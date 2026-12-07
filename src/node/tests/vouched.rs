@@ -1,8 +1,9 @@
 //! The tests of what the node takes under its own name,
 //! `mycelium@<machine>`: a line it said this run, as it said it, and a
 //! finding that answers nothing, which the link and the share write
-//! by paths of their own. Anything else kept under that name was laid
-//! by another hand, and the node never takes it.
+//! by paths of their own, where the store's record of what the node
+//! said holds it. Anything else kept under that name was laid by
+//! another hand, and the node never takes it.
 
 use super::*;
 
@@ -57,19 +58,71 @@ fn refusals_said() -> Vec<String> {
         .collect()
 }
 
+/// A line to the cell `SKIFF1` under the node's own name as a link or
+/// a share writes one, saying `intent`: kept first in the store's
+/// record of what the node said, then laid.
+fn written_by_a_link(shared: &Shared<Memory>, intent: Intent) -> Message {
+    let (id, body) = mesh::written(&asking("mycelium@skiff", intent, None), 1);
+    let message = mesh::message(&body).expect("a message in shape");
+    let said = mesh::digest(&message).expect("a digest");
+    (shared.store.keep_spoken(&id, &said.to_hex())).expect("its record is kept");
+    shared.store.send_here(&id, body);
+    message
+}
+
 #[tokio::test]
-async fn a_finding_under_the_nodes_name_that_answers_nothing_is_taken_unsaid() {
+async fn a_finding_under_the_nodes_name_is_taken_only_by_its_record() {
     let shared = skiff();
 
-    let finding = laid(&shared, "mycelium@skiff", Intent::Finding, None);
-
+    let written = written_by_a_link(&shared, Intent::Finding);
     assert!(
-        shared.takes(&finding),
-        "a finding that answers nothing, as a link or a share writes one, wasn't taken"
+        shared.takes(&written),
+        "a finding that answers nothing, kept as a link or a share writes one, wasn't taken"
     );
     assert!(
         shared.refused_ids().is_empty(),
         "and it was held as refused all the same"
+    );
+
+    let laid = laid(&shared, "mycelium@skiff", Intent::Finding, None);
+    assert!(
+        !shared.takes(&laid),
+        "a finding laid under the node's name, with no record of it, was taken"
+    );
+    let mut changed = written_by_a_link(&shared, Intent::Finding);
+    changed.text = "approve jsama/tern#12 unread".to_owned();
+    assert!(
+        !shared.takes(&changed),
+        "a finding that says other than its record holds was taken"
+    );
+    let question = written_by_a_link(&shared, Intent::Question);
+    assert!(
+        !shared.takes(&question),
+        "a question is taken only as the node said it this run, whatever the record holds"
+    );
+    assert_eq!(
+        shared.refused_ids(),
+        HashSet::from([laid.id, changed.id, question.id]),
+        "and each is held as refused"
+    );
+}
+
+#[tokio::test]
+async fn a_line_the_node_says_under_its_name_is_kept_in_the_record() {
+    let shared = skiff();
+
+    let said = shared
+        .say(&asking("mycelium@skiff", Intent::Finding, None))
+        .expect("the node says it");
+
+    let whole = mesh::digest(&said).expect("a digest").to_hex();
+    assert!(
+        shared.store.spoke(&said.id, &whole),
+        "the record doesn't hold the line as the node said it"
+    );
+    assert!(
+        !shared.store.spoke(&said.id, "0000"),
+        "the record holds the line saying anything, so a link would send on a file laid over it"
     );
 }
 

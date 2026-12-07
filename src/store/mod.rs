@@ -532,6 +532,33 @@ pub trait Store: Clone + Send + Sync + 'static {
     /// where its folder says nothing of who wrote it.
     fn put_message(&self, id: &str, body: &Value) -> io::Result<bool>;
 
+    /// Says that this machine's node keeps, from now on, a record of
+    /// each line said under its own name ([`Store::keep_spoken`]), as
+    /// a node does when it starts. It is never taken back: a node
+    /// from before, which keeps none, says nothing here, and until
+    /// one that does has, every such line is read as the node's.
+    fn keeps_spoken(&self) -> io::Result<()> {
+        Ok(())
+    }
+
+    /// Keeps `said`, the digest of all the message `id` says, as a
+    /// line this machine's node says under its own name: asked before
+    /// the line is put, by the node and by a link that writes one, so
+    /// whoever reads the line finds its record. It is kept where only
+    /// the node's account writes and a fence lets no session write,
+    /// for as long as its message is.
+    fn keep_spoken(&self, _id: &str, _said: &str) -> io::Result<()> {
+        Ok(())
+    }
+
+    /// Whether the message `id`, kept under this machine's node's own
+    /// name and saying what the digest `said` is of, is one that node
+    /// said: its record holds that digest. Any is, where no node here
+    /// has said it keeps records ([`Store::keeps_spoken`]).
+    fn spoke(&self, _id: &str, _said: &str) -> bool {
+        true
+    }
+
     /// Tidies the messages held as files, as of `now` in milliseconds
     /// since the epoch, and says what it did ([`tidy`]): each one six
     /// hours old moves out of where every reader lists, a standing
