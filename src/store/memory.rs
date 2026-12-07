@@ -881,9 +881,12 @@ impl Store for Memory {
         }
         let mut kept = self.held();
         let mut early = std::mem::take(&mut kept.spoken_early);
+        let ahead = jiff::Timestamp::now().as_millisecond() + super::NOTED_WITHIN;
         for (id, said) in before {
-            // One named as no file is has no record, as in a folder.
-            if safe(&id).is_ok() {
+            // One named as no file is has no record, as in a folder,
+            // nor has one stamped ahead of this clock.
+            let stamped_ahead = super::folders::sent_at(&id).is_some_and(|at| at > ahead);
+            if safe(&id).is_ok() && !stamped_ahead {
                 early.entry(id).or_insert(said);
             }
         }

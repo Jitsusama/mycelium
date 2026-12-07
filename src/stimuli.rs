@@ -445,7 +445,11 @@ pub fn speaks_as_receptor(from: &str) -> bool {
 /// Whether `from` reads as the name `machine`'s node speaks as:
 /// `mycelium` before its `@` once case, digits and punctuation are set
 /// aside, as a receptor's name is read, and `machine` after it,
-/// whatever its case and whichever of `-` and `_` it is spelled with.
+/// whatever its case, with all but its letters and digits set aside
+/// too: a space, a dot or a colon added to this machine's name, or
+/// a `-` spelled `_`, still reads as it to whoever hears the line.
+/// One that differs by a letter or a digit is another machine's
+/// name, which that machine's node speaks as.
 #[must_use]
 pub fn speaks_as_node(from: &str, machine: &str) -> bool {
     from.split_once('@').is_some_and(|(said, of)| {
@@ -454,10 +458,13 @@ pub fn speaks_as_node(from: &str, machine: &str) -> bool {
             .filter(char::is_ascii_alphabetic)
             .map(|c| c.to_ascii_lowercase())
             .collect();
-        letters == "mycelium"
-            && of
-                .replace('-', "_")
-                .eq_ignore_ascii_case(&machine.replace('-', "_"))
+        let named = |name: &str| -> String {
+            name.chars()
+                .filter(char::is_ascii_alphanumeric)
+                .map(|c| c.to_ascii_lowercase())
+                .collect()
+        };
+        letters == "mycelium" && named(of) == named(machine)
     })
 }
 
