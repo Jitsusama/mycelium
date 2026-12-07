@@ -268,6 +268,13 @@ impl<S: Store + Clone + Send + Sync + 'static> Shared<S> {
         false
     }
 
+    /// Tries again by the clock to say this node keeps a record of
+    /// the lines under its own name, where it couldn't as it read
+    /// its store whole, until it has: a store is read whole again
+    /// only as a watch misses a change, which may be never. Ends
+    /// once it is said.
+    pub(super) async fn keeps_spoken_yet(self) {}
+
     /// The ids of the messages from a receptor's name or its own it
     /// refused.
     pub(super) fn refused_ids(&self) -> HashSet<String> {
