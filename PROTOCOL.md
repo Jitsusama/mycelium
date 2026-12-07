@@ -2912,7 +2912,14 @@ Three seams shape a link:
   let NAME's link in was pinned from a way passed on to HERE, which
   is the word of whichever machine passed it on`. A build from before
   the variable reads past it, and one that went back to such a build
-  holds none of this. That link
+  holds none of this. Such a line links and does nothing else: an
+  attach is a hand at a session's terminal, and a way's key is a
+  machine's word. So an attach asked over it, in any of the words
+  above, is refused before a hold, a host or this machine's node is
+  looked for, `NAME's key here was pinned from a way passed on to
+  this machine, which is the word of whichever machine passed it on,
+  so it joins no session: one is joined only over a key a hand
+  pinned`, and kept as any refusal is. That link
   admits only NAME, since the key proved it, and refuses an end saying
   it is another; anything else asked is refused, said to the asker, and
   kept as a JSON line in `refused-keys.jsonl` in mycelium's folder.

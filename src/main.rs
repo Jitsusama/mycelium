@@ -5301,9 +5301,19 @@ fn serve_link(
 /// refuses it, keeping the refusal.
 fn run_asked(here: Here, realm: String, socket: PathBuf, from: String) -> io::Result<ExitCode> {
     let original = std::env::var("SSH_ORIGINAL_COMMAND").ok();
-    match mycelium::ssh::asked(original.as_deref(), &realm) {
+    // Read before anything else the key asks is looked for: a line
+    // that says its key came from a way, in any word or in none,
+    // links and does nothing else.
+    let way = std::env::var_os(FROM_A_WAY);
+    let asked = match mycelium::ssh::asked(original.as_deref(), &realm) {
+        Ok(joins) if way.is_some() && !matches!(joins, KeyAsked::Link) => {
+            Err(format!("{from}{WAY_JOINS_NONE}"))
+        }
+        asked => asked,
+    };
+    match asked {
         Ok(KeyAsked::Link) => {
-            let keyed = Keyed::pinned(from, std::env::var_os(FROM_A_WAY).as_deref());
+            let keyed = Keyed::pinned(from, way.as_deref());
             run_link(here, realm, socket, &keyed, REALM_AWAITED).map(|()| ExitCode::SUCCESS)
         }
         Ok(KeyAsked::Attach(id)) => {
@@ -5339,6 +5349,17 @@ fn run_asked(here: Here, realm: String, socket: PathBuf, from: String) -> io::Re
         }
     }
 }
+
+/// Why a key a way pinned joins no session, after the name its line
+/// gives it: an attach is a hand at a session's terminal, and such a
+/// key is the word of whichever machine passed the way on, under
+/// whatever name that machine chose, the maker's among them
+/// ([`Keyed::FromAWay`]). So it is refused by any of the words a key
+/// asks to join one in, before a hold, a host or this machine's node
+/// is looked for, and kept among the keys refused.
+const WAY_JOINS_NONE: &str = "'s key here was pinned from a way passed on to this machine, \
+    which is the word of whichever machine passed it on, so it joins no session: one is \
+    joined only over a key a hand pinned";
 
 /// What this machine opens a session on another for.
 const OPENS_ONLY_FOR: &str =
