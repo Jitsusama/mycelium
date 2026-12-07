@@ -160,9 +160,9 @@ struct Held {
     /// How keeping and reading a record fail, while they do, as a
     /// folder of records that can't be had fails each.
     spoken_fails: Option<io::ErrorKind>,
-    /// Whether saying the node keeps records fails, while it does,
-    /// before the lines held are asked for.
-    spoken_unasked: bool,
+    /// How saying the node keeps records fails before the lines held
+    /// are asked for, while it does.
+    spoken_unasked: Option<io::ErrorKind>,
     /// How many times a message has been read.
     messages_read: usize,
     /// How many times a message was asked to be put, kept or not.
@@ -284,7 +284,7 @@ impl Memory {
     pub fn refuse_spoken(&self, kind: Option<io::ErrorKind>) {
         let mut held = self.held();
         held.spoken_fails = kind;
-        held.spoken_unasked = false;
+        held.spoken_unasked = None;
     }
 
     /// Has the node's saying it keeps records fail as `kind` while
@@ -295,7 +295,7 @@ impl Memory {
     pub fn refuse_spoken_unasked(&self, kind: Option<io::ErrorKind>) {
         let mut held = self.held();
         held.spoken_fails = kind;
-        held.spoken_unasked = kind.is_some();
+        held.spoken_unasked = kind;
     }
 
     /// Says the process that wrote the presence kept of `session`,
@@ -885,7 +885,7 @@ impl Store for Memory {
                 }
                 (None, true) => return Ok(()),
                 // Folders fail so before they ask for what is held.
-                (Some(kind), false) if kept.spoken_unasked => {
+                (Some(kind), false) if kept.spoken_unasked.is_some() => {
                     let (open, error) = (true, kind.into());
                     return Err(super::Unmarked { open, error });
                 }
