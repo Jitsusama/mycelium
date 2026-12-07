@@ -627,7 +627,7 @@ impl Held {
             }
             lines.push(format!(
                 "mycelium: the look at this machine's processes didn't tell the fence of {}, \
-                 with {} waiting on it, refused if it isn't told within half a minute",
+                 with {} waiting on it, refused after half a minute's wait",
                 named(&waits.address),
                 counted(waits.senses, "sense")
             ));
@@ -877,8 +877,9 @@ impl Sensing {
     ///
     /// A sense that waits on a look that tells its cell's fence is
     /// left out first ([`look_waited`]), so it is lowered where it was
-    /// taken and nothing is said of it but that it waits, once, as it
-    /// begins to; while any does, a gathering is made again.
+    /// taken and nothing is said of it but that it waits, once
+    /// ([`Held::look_said`]), which may be later than it begins to or
+    /// never; while any does, a gathering is made again.
     pub(super) fn keep(&self, mut cells: BTreeMap<String, Cell>, now: i64) -> Vec<String> {
         let mut held = self.lock();
         let on_look = look_waited(&mut cells, &mut held.looks, now);
@@ -2102,8 +2103,7 @@ mod tests {
         };
         let untold = BTreeMap::new();
         let waits = "mycelium: the look at this machine's processes didn't tell the fence of \
-                     AAAAAA, with 1 sense waiting on it, refused if it isn't told within half a \
-                     minute";
+                     AAAAAA, with 1 sense waiting on it, refused after half a minute's wait";
 
         let sensing = Sensing::at(None);
         assert_eq!(
@@ -2576,8 +2576,7 @@ mod tests {
     fn look_untold(address: &str) -> String {
         format!(
             "mycelium: the look at this machine's processes didn't tell the fence of \
-             {address}, with 1 sense waiting on it, refused if it isn't told within half a \
-             minute"
+             {address}, with 1 sense waiting on it, refused after half a minute's wait"
         )
     }
 
@@ -3779,8 +3778,7 @@ mod tests {
              senses only what is open to every cell"
         );
         let untold = "mycelium: the look at this machine's processes didn't tell the fence of \
-                      EVIL, with 1 sense waiting on it, refused if it isn't told within half a \
-                      minute"
+                      EVIL, with 1 sense waiting on it, refused after half a minute's wait"
             .to_owned();
         assert!(
             crate::lines::said().contains(&untold),
