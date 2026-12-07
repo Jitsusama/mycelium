@@ -17119,14 +17119,34 @@ node's account alone, one rest at a time. It is written and read as a
 receptor's own record is: through the folder opened as itself, made
 new under the name it is written by, and read only where it is a file
 of its own, so a link or a pipe planted at either name is neither
-written through nor followed nor waited on. No cell, sense or record
-rests there. Whether the worker's account ever said into the tray
-rests beside them, as `"lanes": true`, which nothing said to the node
-clears and which goes only as the file does
-([The Worker Socket](#the-worker-socket)). A node
-that starts again counts on from it, takes what it holds as known, and
-tells each sense afresh how things stand. It reads what rests as a
-receptor's lines, so nothing else is taken from that file. Each unit
+written through nor followed nor waited on. No cell's address and no
+sense rests there. Of each record there rests, under `records`, the
+session and the want it goes by, the count it moved at, and of each
+unit it told the count, the time and the names of the fields that
+moved. Whose it is rests as a digest of its cell's address and its
+sense as said, or of why it was refused, and what a unit holds rests
+once, with the unit. The record of a sense of a unit the node had yet
+to judge doesn't rest. The records take what the rest leaves of the
+sixteen mebibytes a node reads, four at most and 4,096 of them, and
+one past that doesn't rest. Whether the worker's account ever said
+into the tray rests beside them, as `"lanes": true`, which nothing
+said to the node clears and which goes only as the file does
+([The Worker Socket](#the-worker-socket)). A node that starts again
+counts on from it and takes what it holds as known. A sense said
+again within ten minutes of that node's first gathering, by the cell
+and in the words its record rested under, takes that record up as it
+stood: at the count it moved at, told of each unit when it was and of
+the fields that moved then, with what the unit rests as holding now,
+so a field that moved with no word to the sense shows as it is. It
+moves at no count, so a node's start tells no cell and wakes no wait.
+A record whose digest is another's, that counts past the node, or
+that says of a unit what no record is told, is believed in nothing:
+its sense is newly taken and told afresh how things stand, as is one
+whose record didn't rest, one said after the ten minutes, and every
+sense under a node built before records rested, which passes over
+them. A unit let go while no node ran is told by its record no
+longer. The node reads the units that rest as a receptor's lines, so
+nothing else of them is taken from that file. Each unit
 held takes the count as it moves: the count its last record moved at,
 or the next where no record took the move, so no two units moved at
 one count and which of the units still held moved after a count is

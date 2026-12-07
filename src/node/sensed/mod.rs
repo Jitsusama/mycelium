@@ -30,8 +30,14 @@
 //! and that count, rest in one file of the receptors' folder that the
 //! node's account alone reads and writes, so a node that starts again
 //! counts on from where it was and takes no change it knew for a new
-//! one. The records themselves are made again from the presences, each
-//! told afresh how things stand. Each unit held takes the count too
+//! one. Of each record there rests the count it moved at and, of each
+//! unit it told, the count, the time and the fields that moved, with
+//! a digest of whose it is and never its cell's address or its sense
+//! ([`Record::resting`]). A sense said again by that cell in those
+//! words, within [`RESTED_FOR`] of the node's first gathering, takes
+//! its record up as it stood and moves at no count, so a node's start
+//! is no word to a cell and wakes no wait; any other is newly taken
+//! and told afresh how things stand. Each unit held takes the count too
 //! as it moves, the one its record moved at or the next where no
 //! record took the move, and rests with it, so which of the units
 //! held moved after a count is known whether or not a cell was told.
@@ -86,6 +92,12 @@ const MOST_UNITS: usize = 4096;
 /// How long what a change holds is kept with no receptor saying it
 /// again, in milliseconds: a day.
 const SAID_WITHIN: i64 = 24 * 60 * 60 * 1000;
+
+/// How long a record that rested waits for its sense to be said
+/// again, in milliseconds, from this node's first gathering: ten
+/// minutes, past which the senses of a machine have all been taken,
+/// however many wait their turn. One not taken up by then is let go.
+const RESTED_FOR: i64 = 10 * 60 * 1000;
 
 /// The field a change ends by, where a line says it.
 const STATE: &str = "state";
@@ -168,6 +180,13 @@ struct Held {
     /// Each sense's record, by the session its cell is kept by and the
     /// id its want goes by.
     records: BTreeMap<(String, String), Record>,
+    /// What rested of the records a node before this one held
+    /// ([`Record::resting`]), each by its session and want, until its
+    /// sense is said again and takes it up or [`RESTED_FOR`] has
+    /// passed.
+    rested: BTreeMap<(String, String), Value>,
+    /// When what `rested` holds is let go, set at the first gathering.
+    rested_until: Option<i64>,
     /// What each room this node tells last asked of, kept a while
     /// past its ask and never put to rest.
     rooms: rooms::Rooms,
@@ -277,9 +296,12 @@ impl Tray {
     /// session, as the senses stand at `now` (milliseconds since the
     /// epoch): one newly taken, or taken as another sense than it was,
     /// is told how things stand; one newly refused says why; one no
-    /// longer said goes. What its changes hold stays, until no receptor
-    /// has said it for a [`SAID_WITHIN`], which is judged here too so
-    /// it goes where every receptor has stopped.
+    /// longer said goes. One a node before this one held, said again
+    /// by the same cell as the same sense, is taken up as it rested
+    /// ([`Record::taken_again`]) and moves at no count, so a node's
+    /// start is no word to a cell. What its changes hold stays, until
+    /// no receptor has said it for a [`SAID_WITHIN`], which is judged
+    /// here too so it goes where every receptor has stopped.
     pub(super) fn stand(&self, cells: &BTreeMap<String, Cell>, now: i64) {
         let at = at(now);
         let mut held = self.lock();
@@ -287,11 +309,16 @@ impl Tray {
             seq,
             units,
             records,
+            rested,
+            rested_until,
             unrested,
             ..
         } = &mut *held;
         *unrested |= let_go(units, now);
-        let before = (*seq, records.len());
+        let before = (*seq, records.len() + rested.len());
+        if now >= *rested_until.get_or_insert(now.saturating_add(RESTED_FOR)) {
+            rested.clear();
+        }
         let mut standing = BTreeSet::new();
         for (session, cell) in cells {
             for wanted in &cell.taken {
@@ -301,8 +328,13 @@ impl Tray {
                         && record.stands == Stands::Taken(wanted.sense.clone())
                 });
                 if !stands {
-                    *seq += 1;
-                    let record = Record::taken(&cell.address, &wanted.sense, units, *seq, &at);
+                    let (cell, sense) = (&cell.address, &wanted.sense);
+                    let again = rested
+                        .remove(&key)
+                        .and_then(|rested| Record::taken_again(cell, sense, units, &rested, *seq));
+                    let record =
+                        again.unwrap_or_else(|| Record::taken(cell, sense, units, *seq + 1, &at));
+                    *seq = record.seq.max(*seq);
                     records.insert(key.clone(), record);
                 }
                 standing.insert(key);
@@ -314,17 +346,22 @@ impl Tray {
                         && matches!(&record.stands, Stands::Refused(stood) if stood == refused)
                 });
                 if !stands {
-                    *seq += 1;
-                    let record = Record::refused(&cell.address, refused, *seq);
+                    let again = rested.remove(&key).and_then(|rested| {
+                        Record::refused_again(&cell.address, refused, &rested, *seq)
+                    });
+                    let record =
+                        again.unwrap_or_else(|| Record::refused(&cell.address, refused, *seq + 1));
+                    *seq = record.seq.max(*seq);
                     records.insert(key.clone(), record);
                 }
                 standing.insert(key);
             }
         }
         records.retain(|key, _| standing.contains(key));
-        // The count rests too, so a node that starts again counts on.
+        // The count rests too, so a node that starts again counts on,
+        // and a record that went rests no longer.
         let moved = before.0 != *seq;
-        *unrested |= moved;
+        *unrested |= moved || records.len() + rested.len() != before.1;
         drop(held);
         if moved {
             self.told.send_modify(|told| *told += 1);

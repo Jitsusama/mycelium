@@ -7,6 +7,11 @@
 //! under another name and moved over the old, and only a file of its
 //! own read, without waiting on a writer. A link or a pipe planted at
 //! either name is never written through, followed or waited on.
+//!
+//! What a unit holds is read back as a receptor's line, and what
+//! rests of a record is believed only as its sense is said again
+//! ([`Record::taken_again`]), so the file gives no cell a word the
+//! node didn't.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -18,6 +23,7 @@ use rustix::fs::{AtFlags, FileType, Mode, OFlags};
 use rustix::io::Errno;
 use serde_json::{Map, Value, json};
 
+use super::record::Record;
 use super::source::{MOST_SAID, shown};
 use super::{FILE, Held, Kept, LARGEST, MOST_UNITS};
 use crate::receptor;
@@ -32,9 +38,46 @@ const STAGED: &str = "sensed.json.new";
 /// no node's.
 const MOST_COUNT: u64 = 1 << 52;
 
+/// The most records that rest, and the most their text takes, in
+/// bytes: a record past either is made afresh by the node that starts
+/// next.
+const MOST_RECORDS: usize = 4096;
+const RECORDS_TAKE: usize = 4 << 20;
+
+/// What the file's other words may take past what was measured of
+/// them, in bytes, as the records are given what is left of it.
+const SPARE: usize = 1024;
+
+/// Each record of `held` as it rests ([`Record::resting`]), with each
+/// that rested before this node and has yet to be taken up, up to
+/// [`MOST_RECORDS`] of them and `room` bytes. One whose sense is of
+/// a unit the node has yet to judge doesn't rest: it was told
+/// nothing of that unit, which the node that starts next may judge,
+/// and its sense newly taken then is told how the unit stands.
+fn records(held: &Held, mut room: usize) -> Vec<Value> {
+    let judged = |record: &&Record| !held.unjudged.keys().any(|unit| record.senses(unit));
+    let own = held
+        .records
+        .iter()
+        .filter(|(_, record)| judged(record))
+        .map(|((session, want), record)| record.resting(session, want));
+    own.chain(held.rested.values().cloned())
+        .take(MOST_RECORDS)
+        .take_while(|record| {
+            let takes = record.to_string().len() + 1;
+            let fits = takes <= room;
+            room = room.saturating_sub(takes);
+            fits
+        })
+        .collect()
+}
+
 /// What `held` rests as: the count, each unit with what it holds,
 /// whether it ended and when it was last said, the count each last
-/// moved at, and whether lanes say into the tray. What rested of a
+/// moved at, what each record was told when ([`records`]), and
+/// whether lanes say into the tray. The records take only what the
+/// rest leaves of a file a node reads whole ([`LARGEST`]), and
+/// [`RECORDS_TAKE`] at most. What rested of a
 /// source the table has yet to judge rests on beside the rest, so a
 /// node put to rest before it read its table loses none of it. The
 /// counts units moved at rest by unit apart from what the units
@@ -55,7 +98,11 @@ pub(super) fn resting(held: &Held) -> String {
             })
         })
         .collect();
-    json!({"seq": held.seq, "units": units, "moved": moved, "lanes": held.lanes}).to_string()
+    let mut rests = json!({"seq": held.seq, "units": units, "moved": moved, "lanes": held.lanes});
+    let largest = usize::try_from(LARGEST).unwrap_or(usize::MAX);
+    let left = largest.saturating_sub(rests.to_string().len() + SPARE);
+    rests["records"] = Value::Array(records(held, left.min(RECORDS_TAKE)));
+    rests.to_string()
 }
 
 /// Holds each unit of `held` as having moved at the count `counts`
@@ -248,5 +295,18 @@ pub(super) fn rested(file: &Path) -> Result<Option<Held>, String> {
         .as_ref()
         .and_then(|rested| rested.get("moved")?.as_object());
     counted(&mut held, counts);
+    // What each record was told when rests by its session and want,
+    // and is believed in nothing until its sense is said again: then
+    // only where it is that cell's and that sense's, and of counts
+    // this node has reached.
+    let records = rested
+        .as_ref()
+        .and_then(|rested| rested.get("records")?.as_array());
+    for record in records.into_iter().flatten().take(MOST_RECORDS) {
+        let named = |name: &str| Some(record.get(name)?.as_str()?.to_owned());
+        if let (Some(session), Some(want)) = (named("session"), named("want")) {
+            held.rested.insert((session, want), record.clone());
+        }
+    }
     Ok(Some(held))
 }
