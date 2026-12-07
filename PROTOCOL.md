@@ -16174,9 +16174,12 @@ every way one is asked (HBZALA, 7 December 2026):
   written around it.
 - A quest that keeps its documents home (`documents: home` in its
   README's front matter) has none of them opened or named: its view
-  says `home`, its holders and nothing else, and the record beside
-  it lists no document. A quest whose open items
-  carry words not meant for every cell of the realm is marked so.
+  says `home` and nothing else, naming no holder, and the record
+  beside it says the quest's id alone: no title, status, priority
+  or parent, and no document. A session's own row says its quest's
+  title, so naming who works on such a quest would name it. A quest
+  whose title or open items carry words not meant for every cell of
+  the realm is marked so.
 - A view holds at most 96 KiB of items, each counted with its
   heading. The document that reaches the bound counts its remaining
   items in `dropped`, no document after it is read, and `more` is
