@@ -82,7 +82,7 @@ pub struct Room {
     pub takes: Takes,
     /// The queue's limits the machine is at or past now, none when it is
     /// under none, or unknown from a queue too old to say. A limit this
-    /// build doesn't know is left out of what is read
+    /// build doesn't know is kept as another machine said it
     /// ([`limits_known_here`]).
     #[serde(default, deserialize_with = "limits_known_here")]
     pub over: Option<Vec<Limit>>,
@@ -273,22 +273,71 @@ pub struct Told {
     pub store_main_age: Option<u64>,
 }
 
-/// A limit of the queue's that a machine can be past.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+/// A limit of the queue's that a machine can be past, said as one
+/// word.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
 pub enum Limit {
     /// So much waits on memory that the queue starts no work.
     Memory,
     /// So much waits on a processor that the queue starts no build beside
     /// a VM test.
     Cpu,
+    /// One a later queue names that this build doesn't know, as the
+    /// plain word another machine said it in ([`Limit::try_from`]).
+    /// It is kept so that a node passes the room on as it heard it,
+    /// to a reader that may know the limit, and so that the room reads
+    /// here as past a limit, not under one
+    /// ([`crate::placement::LIMIT_UNKNOWN`]).
+    Other(String),
 }
 
-/// The limits a room is past as another machine says them, those this
-/// build knows. One it doesn't is left out, as it is from a queue's
-/// own record ([`said`]), so the room reads as under it until the
-/// reader is a build that knows it: read strictly it cost a reader
-/// the machine and every other in the answer. The log is told
+impl Limit {
+    /// The limit this build knows by `word`.
+    fn known(word: &str) -> Option<Self> {
+        match word {
+            "memory" => Some(Self::Memory),
+            "cpu" => Some(Self::Cpu),
+            _ => None,
+        }
+    }
+}
+
+impl TryFrom<String> for Limit {
+    type Error = &'static str;
+
+    /// A limit this build knows, or another's word kept as it was
+    /// said: one to 32 letters, digits, dashes or underscores, as the
+    /// log shows a word ([`crate::facts::passed_over`]), so it can be
+    /// kept, passed on and shown as it is. Any other is no limit.
+    fn try_from(word: String) -> Result<Self, Self::Error> {
+        let plain = |one: char| one.is_ascii_alphanumeric() || matches!(one, '-' | '_');
+        match Self::known(&word) {
+            Some(known) => Ok(known),
+            None if (1..=32).contains(&word.len()) && word.chars().all(plain) => {
+                Ok(Self::Other(word))
+            }
+            None => Err("a limit is a plain word of 32 characters at most"),
+        }
+    }
+}
+
+impl From<Limit> for String {
+    fn from(limit: Limit) -> Self {
+        match limit {
+            Limit::Memory => "memory".to_owned(),
+            Limit::Cpu => "cpu".to_owned(),
+            Limit::Other(word) => word,
+        }
+    }
+}
+
+/// The limits a room is past as another machine says them. One this
+/// build doesn't know is kept as the word it was said in
+/// ([`Limit::Other`]), so the room reads as past a limit and is passed
+/// on so. One that is no plain word is left out, so the room reads as
+/// under it: read strictly it cost a reader the machine and every
+/// other in the answer. The log is told of either
 /// ([`crate::facts::passed_over`]).
 fn limits_known_here<'de, D>(from: D) -> Result<Option<Vec<Limit>>, D::Error>
 where
@@ -297,10 +346,12 @@ where
     let said = Option::<Vec<serde_json::Value>>::deserialize(from)?;
     let known = |limit: &serde_json::Value| {
         let known = Limit::deserialize(limit).ok();
-        if known.is_none() {
-            let reads = "is left out, so the room reads as under it";
-            crate::facts::passed_over("a limit a room is past", limit, reads);
-        }
+        let reads = match known {
+            Some(Limit::Memory | Limit::Cpu) => return known,
+            Some(Limit::Other(_)) => "is kept as said, so the room reads as past a limit",
+            None => "is left out, so the room reads as under it",
+        };
+        crate::facts::passed_over("a limit a room is past", limit, reads);
         known
     };
     Ok(said.map(|said| said.iter().filter_map(known).collect()))
@@ -684,10 +735,13 @@ fn said(record: &[u8], now: i64) -> Option<Room> {
         pressure: queue.machine.pressure,
         takes: queue.room.takes(),
         // A limit a later queue names that this build doesn't know is
-        // left out, rather than losing the rest of the room.
-        over: queue.machine.over.map(|over| {
+        // left out, rather than losing the rest of the room. A node
+        // says of its own room only the limits it knows: a word it
+        // didn't would be refused, with every machine beside it, by
+        // each reader older than the one that passes such a word over.
+        over: (queue.machine.over).map(|over| {
             over.iter()
-                .filter_map(|limit| serde_json::from_value(limit.as_str().into()).ok())
+                .filter_map(|limit| Limit::known(limit))
                 .collect()
         }),
         saturated: None,

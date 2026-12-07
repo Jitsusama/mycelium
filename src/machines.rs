@@ -634,11 +634,12 @@ fn worth_a_look(machine: &Machine, look: &Look) -> Vec<String> {
     }
     let over = machine.room.as_ref().and_then(|room| room.over.as_deref());
     if let Some(over) = over.filter(|over| !over.is_empty()) {
-        let limits: Vec<&str> = over
+        let limits: Vec<String> = over
             .iter()
             .map(|limit| match limit {
-                Limit::Memory => "memory",
-                Limit::Cpu => "processor",
+                Limit::Memory => "memory".to_owned(),
+                Limit::Cpu => "processor".to_owned(),
+                Limit::Other(word) => format!("`{word}`"),
             })
             .collect();
         worth.push(format!(

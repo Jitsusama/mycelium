@@ -8092,8 +8092,14 @@ at or past now, as the queue judges them: `memory`, when it starts no
 work, and `cpu`, when it starts no build beside a VM test. `over` is
 empty when the machine is past none, so `takes` of none with nothing
 `over` means a full queue, not a pressed machine, and `null` from a
-queue too old to say; a limit a reader doesn't know is left out of
-what it reads, so the room reads as under it there. Its `saturated`
+queue too old to say. A limit a reader doesn't know, said as a plain
+word of 32 letters, digits, dashes or underscores at most, is kept as
+it was said: the room reads there as past a limit (`limit-unknown`,
+below), and a node passes it on with the word, for a reader behind it
+that knows the limit. Said any other way it is left out, and the room
+reads as under it. A node says of its own queue only the limits it
+knows, so a new limit is first said once every reader passes over a
+word it doesn't know. Its `saturated`
 is whether its own node judges
 its processors saturated: from processor pressure 85 or more until it
 falls under 75, a band about the line of 80, so a machine whose
@@ -8799,7 +8805,8 @@ another machine, as `mycelium run` does (`"Run"`, below).
 A machine carries the taints its configuration
 declares, and while they last, `on-battery`, `memory-pressure` (past
 its queue's memory limit), `cpu-pressure` (past its queue's processor
-limit), `cpu-saturated` (its `room` `saturated`, or at processor
+limit), `limit-unknown` (past a limit of its queue's the placing node
+doesn't know), `cpu-saturated` (its `room` `saturated`, or at processor
 pressure 80 or more where its room doesn't say)
 and `disk-filling` (its `disk_band` past `healthy`; work tolerating
 `disk-pressure`, its key before, tolerates it too, and a node older
@@ -8820,8 +8827,9 @@ Those rank in four tiers, each after the one before: heard and neither
 over nor saturated; heard and over; heard and saturated; then unheard.
 Heard, its `room` was said within three minutes either way (three of
 the minutes a link carries it in); an unheard room earns no processor
-or memory headroom. Over, it carries a `memory-pressure` or
-`cpu-pressure` the work doesn't tolerate. Saturated, it carries a
+or memory headroom. Over, it carries a `memory-pressure`,
+`cpu-pressure` or `limit-unknown` the work doesn't tolerate. Saturated,
+it carries a
 `cpu-saturated` the work doesn't tolerate, so work starts where it runs
 at once, and still goes to the roomiest where every machine is
 saturated, never refused; an unheard room is never saturated, nor

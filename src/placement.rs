@@ -511,6 +511,11 @@ pub const LACKS_FOLDER: &str = "lacks-folder";
 /// The key of the taint a machine past its queue's processor limit carries.
 pub const CPU_PRESSURE: &str = "cpu-pressure";
 
+/// The key of the taint a machine carries that is past a limit of its
+/// queue's this build doesn't know ([`Limit::Other`]): what that queue
+/// holds back can't be told here, so the machine ranks with those over.
+pub const LIMIT_UNKNOWN: &str = "limit-unknown";
+
 /// The key of the taint a machine kept lively ([`Declared::kept_lively`])
 /// carries past its ceiling, which ranks it over, as being past a limit
 /// of its queue's does.
@@ -1873,6 +1878,22 @@ fn is_cordoned(rather_not: &[Taint]) -> bool {
     rather_not.iter().any(|taint| taint.key == CORDONED)
 }
 
+/// The taint a machine carries that is past a limit of its queue's
+/// this build doesn't know ([`LIMIT_UNKNOWN`]), naming the first such
+/// as it was said.
+fn limit_unknown(machine: &Machine) -> Option<Taint> {
+    let over = machine.room.as_ref()?.over.as_deref()?;
+    let word = over.iter().find_map(|limit| match limit {
+        Limit::Other(word) => Some(word),
+        Limit::Memory | Limit::Cpu => None,
+    })?;
+    Some(Taint {
+        key: LIMIT_UNKNOWN.to_owned(),
+        effect: Effect::PreferNot,
+        why: format!("it is past its queue's `{word}` limit, which this build doesn't know"),
+    })
+}
+
 /// The taints a machine carries now: those its configuration declares,
 /// and those its conditions set while they last.
 #[must_use]
@@ -1919,6 +1940,7 @@ pub fn taints(machine: &Machine) -> Vec<Taint> {
             "it is past its processor limit, so it starts no build beside a VM test",
         ));
     }
+    taints.extend(limit_unknown(machine));
     if let Some(lively) = machine
         .declared
         .as_ref()
@@ -2225,8 +2247,9 @@ fn judge(
             Effect::PreferNot => rather_not.push(taint),
         }
     }
-    let is_over =
-        |taint: &&Taint| [MEMORY_PRESSURE, CPU_PRESSURE, KEPT_LIVELY].contains(&taint.key.as_str());
+    let is_over = |taint: &&Taint| {
+        [MEMORY_PRESSURE, CPU_PRESSURE, LIMIT_UNKNOWN, KEPT_LIVELY].contains(&taint.key.as_str())
+    };
     // Over is read from the room even where it is unheard, and harmlessly:
     // a machine unheard ranks with those over either way.
     let over = rather_not.iter().any(|taint| is_over(&taint));
