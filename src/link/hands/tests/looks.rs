@@ -546,3 +546,40 @@ async fn a_link_past_its_pace_says_a_key_not_had_again_after_its_own_look_found_
     assert!(looks(&lender, &mut only, Duration::ZERO).await.is_none());
     assert_eq!(said_of_tern(), 3, "and no more while it stands");
 }
+
+// A name only said stays the lender's last word of its machine
+// until a budget is handed, and the link whose name is more than
+// said hands again as its pace runs out: so the next link that only
+// says the name says so again, once a pace and no more.
+#[tokio::test]
+async fn a_budget_handed_again_ends_a_name_only_said_so_the_next_link_says_it() {
+    use crate::link::tests::{handing_tern, rewritten};
+
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let lender = Arc::new(handing_tern(dir.path()));
+    let file = dir.path().join("lends.json");
+    let lend = std::fs::read_to_string(&file).expect("the lend as written");
+    rewritten(&file, &lend.replace("\"prefix\"", "\"name\""));
+    let only_said = || said_starting("mycelium: tern is handed no lend:");
+    let looks_as = |more_than_said: bool| lender.looks_at_named("tern", more_than_said);
+    let mut held: Link = (Noted::of(lender.clone(), "tern"), None);
+    let handed = to_say(looks_as(true), &mut held.0, &mut held.1, WITHIN).await;
+    assert!(handed.is_some_and(|hands| !hands.is_taken_back()));
+    let mut said: Link = (Noted::of(lender.clone(), "tern"), None);
+    let taken = to_say(looks_as(false), &mut said.0, &mut said.1, WITHIN).await;
+    assert!(taken.is_some_and(|hands| hands.is_taken_back()));
+    assert_eq!(only_said(), 1, "the link whose name was only said says so");
+    let handed = to_say(looks_as(true), &mut held.0, &mut held.1, Duration::ZERO).await;
+    assert!(
+        handed.is_some_and(|hands| !hands.is_taken_back()),
+        "its pace out, the link whose name is more than said hands again"
+    );
+    let mut next: Link = (Noted::of(lender.clone(), "tern"), None);
+    let taken = to_say(looks_as(false), &mut next.0, &mut next.1, WITHIN).await;
+    assert!(taken.is_some_and(|hands| hands.is_taken_back()));
+    assert_eq!(
+        only_said(),
+        2,
+        "a budget handed ended the reason, so the next that only says the name says it"
+    );
+}
