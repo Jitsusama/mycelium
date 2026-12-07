@@ -533,6 +533,10 @@ impl<M: Membership> Membership for Proven<M> {
         true
     }
 
+    fn pinned(&self) -> Pinned {
+        self.by.pinned()
+    }
+
     fn withdrawn(&self) -> Option<String> {
         self.by.withdrawn()
     }
