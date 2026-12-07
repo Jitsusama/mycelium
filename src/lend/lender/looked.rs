@@ -34,6 +34,10 @@ pub enum Handed {
     Keyless(String),
     /// Nothing, as [`Hand::Nothing`] says.
     Nothing(Option<String>),
+    /// Nothing, the link that looked having only said the machine's
+    /// name where a lend names it whole, and why: one link's own
+    /// reason, which a look of another link's doesn't see over.
+    OnlySaid(String),
 }
 
 /// What a look finds to hand one machine.
@@ -42,6 +46,8 @@ enum ToHand {
     Budget(Vec<String>, serde_json::Value),
     /// Nothing, as [`Hand::Nothing`] says.
     Nothing(Option<String>),
+    /// Nothing, as [`Handed::OnlySaid`] says.
+    OnlySaid(String),
 }
 
 /// What one look at a lender's cuts and lend file found for one machine
@@ -73,6 +79,7 @@ impl Looked {
         match &self.found {
             Ok(ToHand::Budget(..)) => Ok(Hand::Budget),
             Ok(ToHand::Nothing(why)) => Ok(Hand::Nothing(why.clone())),
+            Ok(ToHand::OnlySaid(why)) => Ok(Hand::Nothing(Some(why.clone()))),
             Err(why) => Err(why.clone()),
         }
     }
@@ -112,6 +119,7 @@ impl Looked {
         let (command, lend) = match self.found? {
             ToHand::Budget(command, lend) => (command, lend),
             ToHand::Nothing(why) => return Ok(Handed::Nothing(why)),
+            ToHand::OnlySaid(why) => return Ok(Handed::OnlySaid(why)),
         };
         Ok(match key(&command).await {
             Ok(key) => Handed::Budget(Hands {
@@ -171,7 +179,7 @@ impl Lender {
             ))))),
             Named::BySeveral(doubled) => Looked::unfed(Err(Unhanded::Unread(doubled.why(machine)))),
             Named::By(vm) if !booked && matches!(vm.whom, Whom::Name(_)) => {
-                Looked::unfed(Ok(ToHand::Nothing(Some(name_only_said(machine)))))
+                Looked::unfed(Ok(ToHand::OnlySaid(name_only_said(machine))))
             }
             Named::By(vm) => Looked {
                 found: self.hands_of(machine, vm, &written, &raw),
