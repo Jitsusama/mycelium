@@ -1160,6 +1160,26 @@ impl Homed {
             )
     }
 
+    /// Whether the other end, no worker by its way in, reads a
+    /// session on a quest kept home as it reads any
+    /// ([`End::as_read`]): it made this machine, whose home it is
+    /// whatever either declares, or it has said it is no worker, or
+    /// its node answered that it declares nothing where it `hears`
+    /// facts and so can say. One that has yet to say what it is may
+    /// be a room, as may one whose node is slow to answer, and one
+    /// that declares itself a worker is one, whichever end dialled:
+    /// each is told as a room is until its word comes, rather than
+    /// on a guess ([`Self::tells_talks`]). An end with no node
+    /// behind it never learns what its own machine is, and takes
+    /// only the other end's word that it is a worker.
+    const fn reads_all(&self, hears: bool) -> bool {
+        self.made
+            || matches!(self.there, There::Lasting)
+            || (hears && matches!(self.there, There::Nothing))
+            || (matches!(self.here, Here::Unjudged)
+                && !matches!(self.there, There::Worker | There::Unsaid))
+    }
+
     /// Whether this end tells the other, no worker by its way in, the
     /// talks it follows ([`End::send_follow`]): the other made this
     /// machine, or this machine is no worker by what it declares, or
@@ -1670,6 +1690,7 @@ async fn run_paced(
         heard_bodies: patch::Heard::default(),
         pacing: paced::Pacing::default(),
         cuts: interest::Cuts::default(),
+        read_all: None,
         places,
         carried: HashSet::new(),
         unkept: BTreeMap::new(),
@@ -3824,6 +3845,12 @@ struct End<S: Store> {
     /// What a worker reads of each session's presence, as last cut
     /// ([`interest`]); none is cut for an end that isn't a worker.
     cuts: interest::Cuts,
+    /// Whether the other end read a session on a quest kept home as
+    /// it reads any when it was last told of one
+    /// ([`Self::as_read`]), if it has been, so what either end
+    /// says of itself after that tells it anew where that moves
+    /// ([`Self::retell`]).
+    read_all: Option<bool>,
     /// Where this machine keeps the quests it shares, if it shares
     /// any, for what a worker is told of a session on one kept home
     /// ([`Self::reads`]): held beside the exchange, which is taken
@@ -10781,7 +10808,18 @@ impl<S: Store> End<S> {
         let (few, most) = few;
         let moved = few != self.homed.tells_few();
         let more = most != self.most_between_workers();
-        if (moved || more) && (!self.untold.is_empty() || self.sent.len() > stubs::MOST_FROM) {
+        // What a quest kept home keeps from an end moves with what
+        // the end is known to be: one that turns out to read all is
+        // told at once what was kept from it, on no pace, since it
+        // may have waited on nothing but its own node's answer.
+        let reads_all = self.homed.reads_all(self.said.facts);
+        let read_moved = self.read_all.is_some_and(|read| read != reads_all);
+        if read_moved && reads_all {
+            self.pacing.unsent();
+        }
+        if read_moved
+            || ((moved || more) && (!self.untold.is_empty() || self.sent.len() > stubs::MOST_FROM))
+        {
             self.send_presence(writing).await?;
         }
         if self.homed.tells_few() && !self.homed.unheard() {
@@ -10818,6 +10856,7 @@ impl<S: Store> End<S> {
         let there = stubs::There {
             name: &self.other,
             worker: self.worker,
+            bare: self.worker || !self.homed.reads_all(self.said.facts),
             links: &self.linked.there,
         };
         let told = stubs::told_of(
@@ -10865,10 +10904,11 @@ impl<S: Store> End<S> {
     /// `session`'s `body` as the other end reads it: a worker, whose
     /// `interest` says what its own sessions work in, as far as it
     /// reads the session ([`Self::reads`]), but a `stub` of a session
-    /// living elsewhere as it was made, cut already; and a room
-    /// beside this one, which is no worker by its way in, whole or,
-    /// of one told `light`, as who it is alone, but for what a quest
-    /// kept home keeps from every room.
+    /// living elsewhere as it was made, cut already; and an end that
+    /// is no worker by its way in whole or, of one told `light`, as
+    /// who it is alone, but for what a quest kept home keeps from
+    /// every end that isn't known to read all
+    /// ([`Homed::reads_all`]), as a room beside this one isn't.
     fn as_read(
         &mut self,
         session: &str,
@@ -10877,6 +10917,8 @@ impl<S: Store> End<S> {
         (stub, light): (bool, bool),
     ) -> Arc<Value> {
         let home = interest::Reads::Home;
+        let all = self.homed.reads_all(self.said.facts);
+        self.read_all = Some(all);
         match interest {
             Some(_) if stub && !light => Arc::clone(body),
             Some(interest) => {
@@ -10887,9 +10929,9 @@ impl<S: Store> End<S> {
                 let reads = self.reads(body, false);
                 self.cuts.of(session, body, reads)
             }
-            // A room beside this one, which is no worker by its way
-            // in and wants every session it is told whole.
-            None if !stub && self.homed.tells_few() && self.reads(body, true) == home => {
+            // An end that is no worker by its way in and may be a
+            // room all the same, which wants every session whole.
+            None if !stub && !all && self.reads(body, true) == home => {
                 self.cuts.of(session, body, home)
             }
             None => Arc::clone(body),
@@ -10926,13 +10968,14 @@ impl<S: Store> End<S> {
     /// ([`Mark::Home`]), and, of a session living on a machine that
     /// is no worker, where this machine holds nothing of the quest
     /// to read a mark from. A quest a room began that nobody took up
-    /// here is the room's to name, and a room given a quest kept
-    /// home is given it from a machine that holds it.
+    /// here is the room's to name; one this machine gave that room is
+    /// none it began, and is kept though nothing of it is here just
+    /// now, as while the share moves its copy aside.
     fn kept_from_rooms(&self, quest: &str, machine: &str) -> bool {
         (self.places.as_ref()).is_some_and(|here| match mark_here(&here.quests, quest) {
             Mark::Home => true,
             Mark::Open => false,
-            Mark::Absent => !self.store.is_worker(machine),
+            Mark::Absent => !self.store.is_worker(machine) || here.given(machine, quest),
         })
     }
 

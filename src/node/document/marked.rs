@@ -9,16 +9,19 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use rustix::io::Errno;
+use tokio::time::Instant;
 
 use super::{file_in, folder_in, marked_home, root_at};
 use crate::forage;
 
-/// How long one reading of a quest's mark stands: a quest marked, or
-/// its mark taken off, is told of so this much later at the latest.
-const STANDS: Duration = Duration::from_secs(60);
+/// How long one reading of a quest's mark stands: half a link's
+/// keep, so the first telling of presence this long after a quest
+/// was marked, or its mark taken off, reads it so, and each minute's
+/// telling reads a mark laid since the last.
+const STANDS: Duration = Duration::from_secs(30);
 
 /// The most quests whose reading is kept, past which each is read
 /// afresh: a session names its own quest, so any number may be asked

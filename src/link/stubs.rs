@@ -117,10 +117,11 @@ impl Stub {
         Self { whole, bare }
     }
 
-    /// The stub a link to a `worker`, or not, is told: by how the link
-    /// was reached, its way in, which nothing the far end says moves.
-    fn told(&self, worker: bool) -> &Arc<Value> {
-        if worker { &self.bare } else { &self.whole }
+    /// The stub a link is told, `bare` where it is one to a worker
+    /// by its way in or to an end not known to read all
+    /// ([`There::bare`]).
+    fn told(&self, bare: bool) -> &Arc<Value> {
+        if bare { &self.bare } else { &self.whole }
     }
 }
 
@@ -171,10 +172,12 @@ thread_local! {
 
 /// How long the stubs made of one reading stand before they are made
 /// again though the reading is the same: whether a quest is kept home
-/// is read from its README, which no reading tells of, so a mark laid
-/// with no presence moving shows in a worker's stubs this much later
-/// at the latest, past when the mark itself is read again.
-const MADE_STANDS: Duration = Duration::from_secs(60);
+/// is read from its README, which no reading tells of. It is shorter
+/// than a reading of the mark stands, and both than a link's keep,
+/// so with every link telling of presence each minute at the least a
+/// mark laid with no presence moving shows in a worker's stubs
+/// within two minutes.
+const MADE_STANDS: Duration = Duration::from_secs(15);
 
 /// The stubs of `reading`'s sessions at `now` ([`make`]), made only by
 /// the first link to ask for that reading, and again once they have
@@ -337,6 +340,10 @@ pub struct There<'a> {
     pub name: &'a str,
     /// Whether the link is one to a worker.
     pub worker: bool,
+    /// Whether it is told each stub as a worker is told it, bare: it
+    /// is one by its way in, or isn't known to be a machine that
+    /// reads all.
+    pub bare: bool,
     /// The machines it said it links itself.
     pub links: &'a BTreeSet<String>,
 }
@@ -413,6 +420,7 @@ pub fn told(
     let there = There {
         name: there,
         worker,
+        bare: worker,
         links: &BTreeSet::new(),
     };
     chosen(
@@ -554,10 +562,8 @@ fn chosen(
             continue;
         }
         *count += 1;
-        told.stubs.insert(
-            presence.session.clone(),
-            Arc::clone(stub.told(there.worker)),
-        );
+        told.stubs
+            .insert(presence.session.clone(), Arc::clone(stub.told(there.bare)));
     }
     told
 }
@@ -936,6 +942,7 @@ mod tests {
             let there = There {
                 name,
                 worker,
+                bare: worker,
                 links: &unlinked,
             };
             told_of(
@@ -970,6 +977,7 @@ mod tests {
             let there = There {
                 name,
                 worker: true,
+                bare: true,
                 links: &unlinked,
             };
             let told = told_of(
@@ -1389,6 +1397,7 @@ mod tests {
         let kestrel = There {
             name: "kestrel",
             worker: true,
+            bare: true,
             links: &links,
         };
         let last = format!("w{MOST_FROM:03}");
