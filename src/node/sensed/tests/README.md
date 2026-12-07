@@ -21,6 +21,23 @@ a module of `tests.rs` that shares its helpers:
   is passed over and keeps none after it from resting. What the
   node's log says of how they went, and a wait open across the
   start, are tested in `../../sensing.rs`.
+- `behind.rs`: what a count covers past a node's start, on the
+  helpers of `again.rs`. Two records taken up in one gathering
+  count the node on by two. A file one move behind for each sense
+  said puts the next move past what each cell read to; one two
+  moves behind with one sense said gives that move the count its
+  cell read to, so asking on after it tells nothing, and a read
+  from nought holds the move at another time. A move a cell read
+  that never rested and was taken back while no node ran is told
+  by no count, and a read from nought holds what it came back to.
+  A record that counts past its node hands its cell no such count.
+  One past what a record takes as it is read, told what is no
+  list, of a field that is no name, or at a second not written as
+  a node writes one, is newly taken. One at the most a record
+  takes is read, and is passed over as it rests once its wait is
+  stamped. The line a gathering answers of how they went counts
+  those no node rests, and is said once. A refusal rests why, and
+  what it named, within a digest alone.
 - `bounds.rs`: what a node's log says of a room past a bound on
   what rooms ask of, and what such an ask leaves standing, on the
   helpers of `rooms.rs` and `refusals.rs`. Each room past its own
