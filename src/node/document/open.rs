@@ -9,7 +9,7 @@
 
 use std::fs;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::{Missing, Sent, Text, marked_home, shape_of, text_of};
 use crate::forage;
@@ -249,8 +249,10 @@ pub(super) fn summary(text: &str) -> Option<String> {
 /// name is ([`text_of`]): one that is too long or holds something
 /// shaped like a token says nothing and why, and one that went since
 /// the record was read, or isn't text, isn't named. A quest that keeps
-/// its documents home has none of them opened, nor named in the
-/// record that rides with the view. Past [`OPEN_MOST`]
+/// its documents home has none of them opened, and the record that
+/// rides with its view says which quest it is and no more: no title,
+/// status, priority or parent, each a word its README says, and no
+/// document's name. Past [`OPEN_MOST`]
 /// bytes of items no more are said, the document they stood in counts
 /// them, no document after it is read, and the view says there is
 /// more. It says so too where the record names fewer documents than
@@ -265,11 +267,11 @@ pub(super) fn view(
     let mut view = Open::default();
     if marked_home(readme)? {
         view.home = true;
-        // A record that names a kept-home quest's documents goes only
-        // to an end the quest was given, and a view goes to any.
-        if let Some(named) = record.get_mut("documents") {
-            *named = Value::Array(Vec::new());
-        }
+        // A record of a quest kept home goes only to an end the quest
+        // was given, and a view goes to any: what its README says of
+        // it stays home with its documents, its title first, since
+        // the title of such a quest may itself be the matter.
+        let record = json!({"id": record["id"].take(), "documents": []});
         return Ok(Sent::Open(record, Box::new(view)));
     }
     let names: Vec<String> = (record["documents"].as_array().into_iter().flatten())

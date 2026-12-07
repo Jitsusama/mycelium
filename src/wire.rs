@@ -1101,7 +1101,7 @@ impl View {
 /// names but its journey, the stage and the first line of each item
 /// left unticked; its README's Summary; and the sessions working on
 /// it. Each is cut short and none shaped like a token is said, and a
-/// quest that keeps its documents home says only who holds it.
+/// quest that keeps its documents home says only that it does.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Open {
     /// The first paragraph of its README's Summary, cut; none where it
