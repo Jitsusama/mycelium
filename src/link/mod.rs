@@ -36081,20 +36081,18 @@ mod tests {
         );
     }
 
-    // Whether a machine is fed was the lender's word of it, whichever
-    // link asked: so a link that feeds nothing, as one to an end that
-    // is no worker, said a take-back anew as its machine was cut and
-    // as the cut was lifted, of a machine it had fed nothing either
-    // side of it.
+    // A link that feeds nothing, as one to an end that is no worker,
+    // carries no token, and its machine may hold tokens a link that
+    // feeds left it. So a cut is said over it at the look that sees
+    // it, as over any link: a take-back that carries none, which ends
+    // them. Its lifting is said by no take-back: one then would end
+    // what a link that feeds had just fed the machine again.
     #[tokio::test]
-    async fn a_link_that_feeds_nothing_says_no_take_back_anew_as_its_machine_is_cut() {
-        use crate::lend::lender::feeds::Feeds;
+    async fn a_link_that_feeds_nothing_says_a_cut_at_the_next_look_and_its_lifting_never() {
         use crate::lend::lender::{Cut, cut, uncut};
 
         let dir = tempfile::tempdir().expect("a temporary folder");
-        let declarers = vec![0, 65534, rustix::process::getuid().as_raw()];
-        let feeds = Feeds::new(dir.path().join("feeds.json"), declarers);
-        let lender = Arc::new(handing_tern(dir.path()).feeding(Some(feeds)));
+        let lender = Arc::new(feeding_tern(dir.path()));
         let file = dir.path().join("lends.json");
         let lend = std::fs::read_to_string(&file).expect("the lend as written");
         rewritten(&file, &lend.replace("\"hands\":\"room\",", ""));
@@ -36114,22 +36112,40 @@ mod tests {
         let unhanded = handed_next(&mut said).await;
         assert!(
             unhanded.is_taken_back() && unhanded.feeds.is_empty() && no_lend() == 1,
-            "a lend that hands nothing, over a link that feeds nothing"
+            "a lend that hands nothing, over a link that feeds nothing, carries no token"
         );
+        // A look notes its reason and sends what it says in one turn,
+        // so once the log holds the reason, what was said is sent.
+        let noted = async |lines: usize| {
+            let seen = tokio::time::timeout(PATIENCE, async {
+                while no_lend() < lines {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+            });
+            seen.await.is_ok()
+        };
         let tern = Cut::Machine("tern".to_owned());
         cut(&dir.path().join("lend"), &tern).expect("cut");
-        let seen = tokio::time::timeout(PATIENCE, async {
-            while no_lend() < 2 {
-                tokio::time::sleep(Duration::from_millis(1)).await;
-            }
-        });
-        assert!(seen.await.is_ok(), "a look sees the cut, and says why");
-        rewritten(&file, &lend);
+        assert!(noted(2).await, "a look sees the cut, and says why");
+        assert!(
+            matches!(said.try_recv(), Ok(RunSaid::Hands(taken))
+                if taken.is_taken_back() && taken.feeds.is_empty()),
+            "and that look says the cut, by a take-back that carries no token"
+        );
         uncut(&dir.path().join("lend"), &tern).expect("the cut lifted");
+        assert!(
+            noted(3).await,
+            "a look sees the cut lifted, and says why its lend hands nothing still"
+        );
+        assert!(
+            said.try_recv().is_err(),
+            "and that look says no take-back: the lifting is none anew"
+        );
+        rewritten(&file, &lend);
         let handed = handed_next(&mut said).await;
         assert!(
             !handed.is_taken_back(),
-            "what it says next is the budget its lend hands it: the cut was no take-back anew"
+            "what it says next is the budget its lend hands it"
         );
     }
 
