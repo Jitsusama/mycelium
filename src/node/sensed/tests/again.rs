@@ -406,3 +406,199 @@ fn a_record_that_doesnt_fit_keeps_none_after_it_from_resting() {
         "so it is taken up as it stood"
     );
 }
+
+/// What a node that starts where [`told_twice`] rested counts to once
+/// AAAAAA's one sense is said again as `said` by `cells`, the file
+/// first changed by `planted`; and that node's count as it started.
+fn counted_on(said: &BTreeMap<String, Cell>, planted: impl Fn(&mut Value)) -> (u64, u64) {
+    let (dir, tray) = told_twice();
+    let count = tray.seq();
+    let again = started_again(&dir, &tray, planted);
+    again.stand(said, 61_000);
+    (again.seq(), count)
+}
+
+#[test]
+fn a_record_that_rested_is_taken_up_by_no_other_cell_or_sense() {
+    let other = cells(&[("aaaaaa", cell("BBBBBB", &[&sense()]))]);
+    let (counted, count) = counted_on(&other, as_it_rests);
+    assert_eq!(
+        counted,
+        count + 1,
+        "another cell kept by that session, its want going by that id, is newly taken"
+    );
+    let narrowed = one(&[&format!("{TERN}/12 on=state")]);
+    let (counted, count) = counted_on(&narrowed, as_it_rests);
+    assert_eq!(counted, count + 1, "and so is another sense of that cell");
+    let kept_by_another = cells(&[("bbbbbb", cell("AAAAAA", &[&sense()]))]);
+    let (counted, count) = counted_on(&kept_by_another, as_it_rests);
+    assert_eq!(counted, count + 1, "and that cell kept by another session");
+}
+
+#[test]
+fn a_record_no_sense_takes_up_in_ten_minutes_is_let_go() {
+    let (dir, tray) = told_twice();
+    let count = tray.seq();
+    let again = started_again(&dir, &tray, as_it_rests);
+    again.stand(&BTreeMap::new(), 61_000);
+    again.stand(&one(&[&sense()]), 61_000 + RESTED_FOR);
+    assert_eq!(
+        again.seq(),
+        count + 1,
+        "a sense said ten minutes after the node's first gathering is newly taken"
+    );
+}
+
+#[test]
+fn a_start_renews_no_records_ten_minutes() {
+    let (dir, tray) = told_twice();
+    let count = tray.seq();
+    let second = started_again(&dir, &tray, as_it_rests);
+    second.stand(&BTreeMap::new(), 61_000);
+    let third = started_again(&dir, &second, as_it_rests);
+    third.stand(&BTreeMap::new(), 400_000);
+    third.stand(&one(&[&sense()]), 61_000 + RESTED_FOR);
+    assert_eq!(
+        third.seq(),
+        count + 1,
+        "ten minutes after the first node that left it untaken gathered, whichever node \
+         holds it then, the sense is newly taken"
+    );
+}
+
+#[test]
+fn a_record_left_untaken_after_now_is_let_go() {
+    let (dir, tray) = told_twice();
+    let count = tray.seq();
+    let again = started_again(&dir, &tray, as_it_rests);
+    again.stand(&BTreeMap::new(), 61_000);
+    // A clock set back says the record was first left after now,
+    // which keeps it no longer than being left now would.
+    again.stand(&one(&[&sense()]), 60_000);
+    assert_eq!(again.seq(), count + 1, "its sense is newly taken");
+}
+
+#[test]
+fn a_move_made_while_a_record_waited_its_turn_is_told_its_cell() {
+    let (dir, tray) = told_twice();
+    let count = tray.seq();
+    let again = started_again(&dir, &tray, as_it_rests);
+    // Another cell's sense of the change is taken first and holds
+    // it, so what a receptor says of it moves it before AAAAAA's
+    // turn comes.
+    let beside = other(&sense());
+    again.stand(&cells(std::slice::from_ref(&beside)), 61_000);
+    let merged = found(&again, &[line(12, json!({"state": "merged"}))], 62);
+    assert_eq!(merged.moved, 1);
+    again.stand(
+        &cells(&[beside, ("aaaaaa", cell("AAAAAA", &[&sense()]))]),
+        63_000,
+    );
+    let told = read(&again, count);
+    assert_eq!(
+        told.len(),
+        1,
+        "a cell that read all it was told is told again: {told:?}"
+    );
+    assert_eq!(
+        (&told[0]["state"], &told[0]["told"][0]["fields"]["state"]),
+        (&json!("ended"), &json!("merged")),
+        "how the change stands now, which its record was never told: {told:?}"
+    );
+}
+
+#[test]
+fn a_change_first_said_while_a_record_waited_its_turn_is_told_its_cell() {
+    let (dir, tray) = told_apart();
+    let count = tray.seq();
+    let again = started_again(&dir, &tray, as_it_rests);
+    let beside = other(&format!("{TERN}/14"));
+    again.stand(&cells(std::slice::from_ref(&beside)), 61_000);
+    let opened = found(&again, &[line(14, json!({"state": "open"}))], 62);
+    assert_eq!(opened.moved, 1);
+    again.stand(
+        &cells(&[beside, ("aaaaaa", cell("AAAAAA", &[&of_all()]))]),
+        63_000,
+    );
+    let told = read(&again, count);
+    let new = json!(format!("{TERN}/14"));
+    let tells = |record: &Value| {
+        let told = record["told"].as_array();
+        told.is_some_and(|told| told.iter().any(|one| one["unit"] == new))
+    };
+    assert!(
+        told.iter().any(tells),
+        "a change its sense holds that no record of it was told of: {told:?}"
+    );
+}
+
+/// AAAAAA refused its one sense, `why` and as any reader may be told.
+fn refusing(why: &str, named: Option<&str>) -> BTreeMap<String, Cell> {
+    let refused = Refused {
+        id: "sense@1".to_owned(),
+        why: why.to_owned(),
+        named: named.map(str::to_owned),
+    };
+    let cell = Cell {
+        address: "AAAAAA".to_owned(),
+        taken: Vec::new(),
+        refused: vec![refused],
+        unshown: Vec::new(),
+    };
+    cells(&[("aaaaaa", cell)])
+}
+
+#[test]
+fn a_refusal_that_rested_stands_for_no_other_refusal_and_no_sense() {
+    let shut = "no row of the table opens it";
+    let said_again = |first: &BTreeMap<String, Cell>, then: &BTreeMap<String, Cell>| {
+        let (dir, tray) = resting_tray();
+        tray.stand(first, 1_000);
+        let count = tray.seq();
+        let again = started_again(&dir, &tray, as_it_rests);
+        again.stand(then, 61_000);
+        (read(&again, count).len(), again.seq() - count)
+    };
+    let told_anew = (1, 1);
+    assert_eq!(
+        said_again(&refusing(shut, None), &refusing("it names no unit", None)),
+        told_anew,
+        "refused for another reason, its cell is told so"
+    );
+    assert_eq!(
+        said_again(
+            &refusing(shut, None),
+            &refusing(shut, Some("a row is shut"))
+        ),
+        told_anew,
+        "and where any reader is told another thing of it"
+    );
+    assert_eq!(
+        said_again(&refusing(shut, None), &one(&[&sense()])),
+        told_anew,
+        "a sense refused before the start and taken after it is newly taken"
+    );
+    assert_eq!(
+        said_again(&one(&[&sense()]), &refusing(shut, None)),
+        told_anew,
+        "and one taken before it and refused after is newly refused"
+    );
+}
+
+#[test]
+fn a_record_past_the_most_that_rest_is_newly_taken() {
+    let (dir, tray) = told_twice();
+    let count = tray.seq();
+    let again = started_again(&dir, &tray, |rested| {
+        let own = rested.get("records").and_then(Value::as_array);
+        let own = own.cloned().unwrap_or_default();
+        let before = (0..4096).map(|at| padded(&format!("w{at}"), 0));
+        rested["records"] = before.chain(own).collect();
+    });
+    again.stand(&one(&[&sense()]), 61_000);
+    assert_eq!(
+        again.seq(),
+        count + 1,
+        "a node reads the first 4,096 records of a file and no more"
+    );
+}
