@@ -15456,6 +15456,111 @@ mod tests {
         assert_eq!(says.expect("looks"), 0, "and says nothing anew");
     }
 
+    /// The hash of each file of [`QUEST`] that `says` holds.
+    fn held_in(says: &[Say]) -> BTreeMap<String, Option<String>> {
+        let held = says.iter().filter_map(|say| match say {
+            Say::Holds { quest, files } if quest == QUEST => Some(files),
+            _ => None,
+        });
+        let held = held.flatten();
+        held.map(|(key, state)| (key.clone(), state.hash.clone()))
+            .collect()
+    }
+
+    /// A note in the record of [`QUEST`].
+    const NOTE: &str = "attachments/note.md";
+
+    /// The note's key.
+    const NOTE_KEY: &str = "record/attachments/note.md";
+
+    /// `kestrel` sharing [`QUEST`], a README and a note, looked at
+    /// once by its link to `skiff`, which walked it whole.
+    fn walked_by_a_link(kestrel: &Machine, skiff: &Machine) -> Exchange {
+        kestrel.write("README.md", "# Shared\n");
+        kestrel.write(NOTE, "a note\n");
+        share(kestrel, QUEST);
+        let mut first = kestrel.exchange(skiff);
+        let said = held_in(&first.look().expect("looks"));
+        assert!(
+            said.contains_key(NOTE_KEY),
+            "the first link says it: {said:?}"
+        );
+        first
+    }
+
+    // 7 December 2026: after a node's restart each of its links walked
+    // every shared quest whole under the quest's ledger. A walk is
+    // left to another link's only while that link stands to hear what
+    // changes after: a link new to a quest whose last walk was made by
+    // a link since ended walks it itself, and finds what no link heard.
+    #[test]
+    fn a_new_link_walks_a_quest_last_walked_by_a_link_since_ended() {
+        let kestrel = Machine::new("kestrel");
+        let (skiff, tern) = (Machine::new("skiff"), Machine::new("tern"));
+        let first = walked_by_a_link(&kestrel, &skiff);
+        drop(first);
+        kestrel.write(NOTE, "another note\n");
+
+        let mut second = kestrel.exchange(&tern);
+        let said = held_in(&second.look().expect("looks"));
+        assert_eq!(
+            said.get(NOTE_KEY),
+            Some(&Some(content(b"another note\n").hash)),
+            "what changed with no link standing is found by the next link's walk"
+        );
+    }
+
+    // Nor is a walk left to one made longer ago than a link new to the
+    // quest may leave its own to.
+    #[test]
+    fn a_new_link_walks_a_quest_last_walked_longer_ago() {
+        let kestrel = Machine::new("kestrel");
+        let (skiff, tern) = (Machine::new("skiff"), Machine::new("tern"));
+        let _first = walked_by_a_link(&kestrel, &skiff);
+        kestrel.write(NOTE, "another note\n");
+        let ledgers = kestrel.places.ledgers();
+        ledgers.walked_longer_ago(QUEST, Duration::from_secs(600));
+
+        let mut second = kestrel.exchange(&tern);
+        let said = held_in(&second.look().expect("looks"));
+        assert_eq!(
+            said.get(NOTE_KEY),
+            Some(&Some(content(b"another note\n").hash)),
+            "a walk grown old is left to by no link"
+        );
+    }
+
+    // A scan told since when a walk may be left to another's leaves
+    // its own to a whole walk begun since, with the ledger held, and
+    // scans where the walk kept began before.
+    #[test]
+    fn a_scan_leaves_its_walk_to_a_whole_one_begun_since_and_to_none_before() {
+        let kestrel = Machine::new("kestrel");
+        let (skiff, tern) = (Machine::new("skiff"), Machine::new("tern"));
+        let _first = walked_by_a_link(&kestrel, &skiff);
+        let second = kestrel.exchange(&tern);
+        let ledgers = kestrel.places.ledgers();
+        let shape = |ledger: &Ledger| second.quest(QUEST, ledger);
+        let walk = BTreeSet::new();
+        let scanned = |after: Instant| {
+            let scans = (true, Some(after));
+            let by = &second.standing;
+            let held = Exchange::scan_held(&ledgers, QUEST, shape, "kestrel", scans, &walk, by);
+            held.expect("scanned").expect("shared").unread
+        };
+        let long_before = Instant::now().checked_sub(Duration::from_secs(600));
+        assert_eq!(
+            scanned(long_before.expect("a time before the walk")),
+            None,
+            "a whole walk begun since is left to: nothing is scanned"
+        );
+        assert_eq!(
+            scanned(Instant::now()),
+            Some(Vec::new()),
+            "a walk begun before is none since: the scan is made"
+        );
+    }
+
     // 7 December 2026: a room given quests to read ran its node at
     // five cores. Each quest's ledger names the scratch folders the
     // quest shares, and a reader is sent none of their files, so no
