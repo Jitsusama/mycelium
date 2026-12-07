@@ -17538,7 +17538,22 @@ with it. A count lasts only as the rest that wrote it does: a node
 stopped before it rests counts on from the count that last rested, so
 it may count other moves by counts it gave before, and one that reads
 by count past a node's own run reads from nought once that node began
-again. A wait is woken only by a record that moved or was newly
+again. What a count doesn't cover past a node's start is the
+reader's to know, as it is a room's once its link opens anew (a
+link's `Senses`): one whose wait ended with no answer, as a node's
+stop ends it, is to read after nought and hold each record against
+what it last read of it, by the record's count and the time of each
+unit it tells. Asking on after the count it held, it may miss two
+moves. One is a later move given a count it read to before, where
+the file rested further behind what it read than the node counts on
+as it starts, by one for each sense said to it. The other is a move
+it read that never rested, the
+node stopped between telling and resting it or the rest failing,
+and that its unit took back before the node began again: the file
+never held it, so its record is taken up at its rested count,
+holding what the unit rests as, past no count the reader waits
+after, and tells of it only as the unit next moves. A wait is woken
+only by a record that moved or was newly
 held. Those
 counts rest in the same file under `moved`, by unit and apart from the
 units' lines, which a node built before them reads as a receptor's
