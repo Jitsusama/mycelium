@@ -250,6 +250,7 @@ fn asking<S: Store>(
         quest: Some(quest),
         proven: false,
         made: false,
+        made_alike: false,
     };
     // Asked as the node, vouched for as the session the kernel named,
     // as a sprout is, since no client of the node's own socket asks.
