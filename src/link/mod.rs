@@ -112,6 +112,7 @@ use crate::lend::lender::{self, Lender};
 use crate::lend::{BACKLOG, Hands, Lend, Lent};
 use crate::listed::{self, Why};
 use crate::mesh;
+use crate::node::document::{Mark, mark_here};
 use crate::own_health;
 use crate::record::Intent;
 use crate::share::exchange::{Exchange, Made, Marking, Places, Say};
@@ -1540,6 +1541,7 @@ async fn run_paced(
         waiting::Waiting::default()
     };
     let sharing = shares.is_some();
+    let places = shares.clone();
     let exchange = shares.map(|places| {
         let here = Hello {
             releases,
@@ -1668,6 +1670,7 @@ async fn run_paced(
         heard_bodies: patch::Heard::default(),
         pacing: paced::Pacing::default(),
         cuts: interest::Cuts::default(),
+        places,
         carried: HashSet::new(),
         unkept: BTreeMap::new(),
         waiting: taken_up,
@@ -3821,6 +3824,11 @@ struct End<S: Store> {
     /// What a worker reads of each session's presence, as last cut
     /// ([`interest`]); none is cut for an end that isn't a worker.
     cuts: interest::Cuts,
+    /// Where this machine keeps the quests it shares, if it shares
+    /// any, for what a worker is told of a session on one kept home
+    /// ([`Self::reads`]): held beside the exchange, which is taken
+    /// out of the end while it acts.
+    places: Option<Places>,
     /// The realm's folder of held sessions on this machine, if this end
     /// says which hold its sessions.
     held: Option<PathBuf>,
@@ -10564,11 +10572,7 @@ impl<S: Store> End<S> {
             // worker is told past those it is told whole is cut to that.
             let stub = stubbed.contains(&session);
             let light = self.light.contains(&session);
-            let body = match &interest {
-                _ if light => self.cuts.of(&session, &body, false),
-                Some(interest) if !stub => self.cuts.of(&session, &body, interest.wants(&body)),
-                _ => body,
-            };
+            let body = self.as_read(&session, &body, interest.as_ref(), (stub, light));
             let started_by = held
                 .as_deref()
                 .and_then(|held| self.starters.of(held))
@@ -10821,7 +10825,10 @@ impl<S: Store> End<S> {
             there,
             |machine| self.store.is_worker(machine),
             |session| self.sent.contains_key(session),
-            |machine| self.store.admitted_at(machine),
+            (
+                |machine| self.store.admitted_at(machine),
+                |quest, machine| self.kept_from_rooms(quest, machine),
+            ),
             now(),
         );
         self.stubs_lapse = told.lapses;
@@ -10855,6 +10862,80 @@ impl<S: Store> End<S> {
         stubbed
     }
 
+    /// `session`'s `body` as the other end reads it: a worker, whose
+    /// `interest` says what its own sessions work in, as far as it
+    /// reads the session ([`Self::reads`]), but a `stub` of a session
+    /// living elsewhere as it was made, cut already; and a room
+    /// beside this one, which is no worker by its way in, whole or,
+    /// of one told `light`, as who it is alone, but for what a quest
+    /// kept home keeps from every room.
+    fn as_read(
+        &mut self,
+        session: &str,
+        body: &Arc<Value>,
+        interest: Option<&interest::Interest>,
+        (stub, light): (bool, bool),
+    ) -> Arc<Value> {
+        let home = interest::Reads::Home;
+        match interest {
+            Some(_) if stub && !light => Arc::clone(body),
+            Some(interest) => {
+                let reads = self.reads(body, !light && interest.wants(body));
+                self.cuts.of(session, body, reads)
+            }
+            None if light => {
+                let reads = self.reads(body, false);
+                self.cuts.of(session, body, reads)
+            }
+            // A room beside this one, which is no worker by its way
+            // in and wants every session it is told whole.
+            None if !stub && self.homed.tells_few() && self.reads(body, true) == home => {
+                self.cuts.of(session, body, home)
+            }
+            None => Arc::clone(body),
+        }
+    }
+
+    /// How far the room at the other end reads the session of this
+    /// machine saying `body`, which it reads whole where it is
+    /// `wanted` ([`interest::Interest::wants`]) and else as a stub.
+    /// Of a session on a quest this machine keeps home a stub says
+    /// nothing in the session's own words
+    /// ([`interest::Reads::Home`]), and the room's want counts for
+    /// nothing unless the person gave it that quest: what a worker
+    /// wants it says itself, of its own sessions, and a stub tells it
+    /// the id to say. A quest this machine holds nothing of is kept
+    /// so too, since no mark of it is here to read ([`Mark::Absent`]).
+    /// A machine that shares no quests keeps none home.
+    fn reads(&self, body: &Value, wanted: bool) -> interest::Reads {
+        let kept = (self.places.as_ref())
+            .zip(interest::quest_of(body))
+            .filter(|(places, quest)| mark_here(&places.quests, quest) != Mark::Open);
+        match kept {
+            Some((places, quest)) => {
+                let given = wanted && places.given_by_a_person(&self.other, quest);
+                interest::Reads::of(given, true)
+            }
+            None => interest::Reads::of(wanted, false),
+        }
+    }
+
+    /// Whether the quest `quest` is kept home from a room told a stub
+    /// of a session on it that lives on `machine`: where this
+    /// machine's copy is marked, or can't be read
+    /// ([`Mark::Home`]), and, of a session living on a machine that
+    /// is no worker, where this machine holds nothing of the quest
+    /// to read a mark from. A quest a room began that nobody took up
+    /// here is the room's to name, and a room given a quest kept
+    /// home is given it from a machine that holds it.
+    fn kept_from_rooms(&self, quest: &str, machine: &str) -> bool {
+        (self.places.as_ref()).is_some_and(|here| match mark_here(&here.quests, quest) {
+            Mark::Home => true,
+            Mark::Open => false,
+            Mark::Absent => !self.store.is_worker(machine),
+        })
+    }
+
     /// Sends, of the sessions `ended` here, each last body the pace still
     /// held back, so the far end keeps the gone record as the session
     /// last read rather than as it was last sent: to a worker, cut as
@@ -10872,17 +10953,9 @@ impl<S: Store> End<S> {
             {
                 continue;
             }
-            let body = match interest {
-                _ if self.light.contains(&presence.session) => {
-                    self.cuts.of(&presence.session, &presence.body, false)
-                }
-                Some(interest) => self.cuts.of(
-                    &presence.session,
-                    &presence.body,
-                    interest.wants(&presence.body),
-                ),
-                None => Arc::clone(&presence.body),
-            };
+            let light = self.light.contains(&presence.session);
+            let (session, body) = (&presence.session, &presence.body);
+            let body = self.as_read(session, body, interest, (false, light));
             let Some(said) = self.sent.get(&presence.session) else {
                 continue;
             };

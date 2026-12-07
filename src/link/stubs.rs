@@ -48,6 +48,7 @@ use std::time::Duration;
 use serde_json::{Map, Value, json};
 use tokio::time::Instant;
 
+use super::interest::quest_of;
 use crate::facts::Machine;
 use crate::store::folders::safe;
 use crate::store::{Presence, Reading};
@@ -75,6 +76,9 @@ const FENCES: [&str; 3] = ["none", "fence", "strict"];
 /// The field a stub says its session's fence in.
 const FENCE: &str = "fence";
 
+/// The field a stub says its session's title in.
+const TITLE: &str = "title";
+
 /// A session's stub, as each kind of link is told it.
 #[derive(Clone)]
 struct Stub {
@@ -82,28 +86,33 @@ struct Stub {
     whole: Arc<Value>,
     /// As a link reached as a worker is told it, with no fence: a
     /// worker is lent, and told to one a fence said only which lanes
-    /// of other machines run unfenced. The same stub as `whole` where
-    /// that says none.
+    /// of other machines run unfenced. And with no title where its
+    /// session works on a quest this machine keeps home, whose title
+    /// is said to no room. The same stub as `whole` where that says
+    /// neither.
     bare: Arc<Value>,
 }
 
 impl Stub {
-    /// `whole` with the stub a worker is told of it, which is the one
-    /// `before` held where that says the same: a fence that moves
-    /// alone makes no worker's stub anew, so a worker's link still
-    /// sees by the pointer that nothing it is told moved.
-    fn new(whole: Value, before: Option<&Self>) -> Self {
+    /// `whole` with the stub a worker is told of it, `untitled` where
+    /// its session's quest is kept home, each the one `before` held
+    /// where that says the same: a fence that moves alone, or a title
+    /// kept home, makes no worker's stub anew, so a worker's link
+    /// still sees by the pointer that nothing it is told moved.
+    fn new(whole: Value, untitled: bool, before: Option<&Self>) -> Self {
         let mut bare = whole.clone();
-        let fenced = bare
-            .as_object_mut()
-            .is_some_and(|said| said.remove(FENCE).is_some());
+        let less = bare.as_object_mut().is_some_and(|said| {
+            let fenced = said.remove(FENCE).is_some();
+            let titled = untitled && said.remove(TITLE).is_some();
+            fenced || titled
+        });
         let bare = before
             .filter(|was| *was.bare == bare)
             .map_or_else(|| Arc::new(bare), |was| Arc::clone(&was.bare));
-        let whole = if fenced {
-            Arc::new(whole)
-        } else {
-            Arc::clone(&bare)
+        let whole = match before.filter(|was| *was.whole == whole) {
+            Some(was) => Arc::clone(&was.whole),
+            None if less => Arc::new(whole),
+            None => Arc::clone(&bare),
         };
         Self { whole, bare }
     }
@@ -147,8 +156,9 @@ const KEPT_MOST: usize = 4096;
 struct Kept {
     /// Each stub last made, by its session's id.
     stubs: HashMap<String, Stub>,
-    /// The stubs of the reading last asked for, and its id.
-    read: Option<(u64, Arc<Made>)>,
+    /// The stubs of the reading last asked for, its id, and when
+    /// they were made.
+    read: Option<(u64, Instant, Arc<Made>)>,
 }
 
 thread_local! {
@@ -159,19 +169,33 @@ thread_local! {
     static KEPT: RefCell<Kept> = RefCell::default();
 }
 
+/// How long the stubs made of one reading stand before they are made
+/// again though the reading is the same: whether a quest is kept home
+/// is read from its README, which no reading tells of, so a mark laid
+/// with no presence moving shows in a worker's stubs this much later
+/// at the latest, past when the mark itself is read again.
+const MADE_STANDS: Duration = Duration::from_secs(60);
+
 /// The stubs of `reading`'s sessions at `now` ([`make`]), made only by
-/// the first link to ask for that reading: one that stood as they were
-/// made and stands no longer is still among them, and left out as each
-/// link's are chosen.
-fn made(reading: &Reading, now: i64, linked: impl Fn(&str) -> Option<i64>) -> Arc<Made> {
+/// the first link to ask for that reading, and again once they have
+/// stood [`MADE_STANDS`]: one that stood as they were made and stands
+/// no longer is still among them, and left out as each link's are
+/// chosen.
+fn made(
+    reading: &Reading,
+    now: i64,
+    linked: impl Fn(&str) -> Option<i64>,
+    home: impl Fn(&str, &str) -> bool,
+) -> Arc<Made> {
     KEPT.with_borrow_mut(|kept| {
-        if let Some((id, made)) = &kept.read
+        if let Some((id, at, made)) = &kept.read
             && *id == reading.id
+            && at.elapsed() < MADE_STANDS
         {
             return Arc::clone(made);
         }
-        let made = Arc::new(make(&reading.presences, &mut kept.stubs, now, linked));
-        kept.read = Some((reading.id, Arc::clone(&made)));
+        let made = Arc::new(make(&reading.presences, &mut kept.stubs, now, linked, home));
+        kept.read = Some((reading.id, Instant::now(), Arc::clone(&made)));
         made
     })
 }
@@ -183,11 +207,16 @@ fn made(reading: &Reading, now: i64, linked: impl Fn(&str) -> Option<i64>) -> Ar
 /// session in `before` says is that stub, and `before` then holds each
 /// made. When a link was last let in with a machine is asked of
 /// `linked` once a machine, and only of one whose own hold is spent.
+/// Whether a quest is kept home from a room is asked of `home`, by
+/// the id a session says it works on ([`quest_of`]) and the machine
+/// the session lives on: a worker's stub of such a session says no
+/// title, which is the quest's own.
 fn make(
     presences: &[Presence],
     before: &mut HashMap<String, Stub>,
     now: i64,
     linked: impl Fn(&str) -> Option<i64>,
+    home: impl Fn(&str, &str) -> bool,
 ) -> Made {
     let held = held_by(presences, now);
     let linked = asked_once(linked);
@@ -197,10 +226,10 @@ fn make(
             if !living(presence, now, &linked) || presence.body.get(RELAYED_FROM).is_some() {
                 return None;
             }
-            let stub = stub_of(presence, presence.elsewhere.as_deref()?, &held);
-            let was = before.get(&presence.session);
-            let same = was.filter(|was| *was.whole == stub);
-            Some(same.cloned().unwrap_or_else(|| Stub::new(stub, was)))
+            let machine = presence.elsewhere.as_deref()?;
+            let stub = stub_of(presence, machine, &held);
+            let untitled = quest_of(&presence.body).is_some_and(|quest| home(quest, machine));
+            Some(Stub::new(stub, untitled, before.get(&presence.session)))
         })
         .collect();
     if before.len() + made.iter().flatten().count() > KEPT_MOST {
@@ -346,16 +375,18 @@ pub fn out_of_reach(presences: &[Presence]) -> BTreeSet<&str> {
 /// milliseconds since the epoch, as [`chosen`] says, each stub the one
 /// every link of its kind, a worker's or not, is told of that reading
 /// ([`made`]). `linked` says when a link was last let in with a
-/// machine, in the same measure.
+/// machine, in the same measure, and `home` whether a quest, by its
+/// id, is kept home from a room that is told of a session on it
+/// living on a machine, by its name ([`make`]).
 pub fn told_of(
     reading: &Reading,
     there: There<'_>,
     is_worker: impl Fn(&str) -> bool,
     told_before: impl Fn(&str) -> bool,
-    linked: impl Fn(&str) -> Option<i64>,
+    (linked, home): (impl Fn(&str) -> Option<i64>, impl Fn(&str, &str) -> bool),
     now: i64,
 ) -> Told {
-    let made = made(reading, now, &linked);
+    let made = made(reading, now, &linked, home);
     chosen(
         (&reading.presences, &made),
         there,
@@ -377,7 +408,8 @@ pub fn told(
     told_before: impl Fn(&str) -> bool,
 ) -> Told {
     let now = super::now();
-    let made = KEPT.with_borrow_mut(|kept| make(presences, &mut kept.stubs, now, |_| None));
+    let made =
+        KEPT.with_borrow_mut(|kept| make(presences, &mut kept.stubs, now, |_| None, |_, _| false));
     let there = There {
         name: there,
         worker,
@@ -906,7 +938,14 @@ mod tests {
                 worker,
                 links: &unlinked,
             };
-            told_of(&reading, there, workers, |_| false, |_| None, 0)
+            told_of(
+                &reading,
+                there,
+                workers,
+                |_| false,
+                (|_| None, |_, _| false),
+                0,
+            )
         };
         assert!(
             Arc::ptr_eq(
@@ -933,7 +972,14 @@ mod tests {
                 worker: true,
                 links: &unlinked,
             };
-            let told = told_of(&twins, there, workers, |_| false, |_| None, 0);
+            let told = told_of(
+                &twins,
+                there,
+                workers,
+                |_| false,
+                (|_| None, |_, _| false),
+                0,
+            );
             told.stubs["twin"][RELAYED_FROM].clone()
         };
         assert_eq!(from("wren"), "kestrel", "wren is told kestrel's");
@@ -1337,7 +1383,8 @@ mod tests {
                 ..lane(&format!("w{n:03}"), "wren", &[&format!("W{n:03}")])
             })
             .collect();
-        let made = KEPT.with_borrow_mut(|kept| make(&presences, &mut kept.stubs, now, |_| None));
+        let made = KEPT
+            .with_borrow_mut(|kept| make(&presences, &mut kept.stubs, now, |_| None, |_, _| false));
         let links = BTreeSet::from(["wren".to_owned()]);
         let kestrel = There {
             name: "kestrel",
