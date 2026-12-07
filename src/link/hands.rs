@@ -172,6 +172,12 @@ async fn to_say(
             }
             taken_back(said_last, every, fed)
         }
+        // A name only said is this link's own reason, which no look of
+        // another link's ends.
+        Ok(Handed::OnlySaid(why)) => {
+            noted.note(&why, EndedBy::NothingShort);
+            taken_back(said_last, every, fed)
+        }
         Err(why) => unhanded(noted, why, said_last, every, fed),
     }
 }
@@ -337,7 +343,8 @@ impl Noted {
     /// Forgets the reason a look sees over, here and at the lender,
     /// whichever link noted it: as a look finds the budget the
     /// machine's own with no key asked, its lend is read and one lend
-    /// names it. A key not had, which no look sees, stays noted at the
+    /// names it. A name only said, one link's own, stays noted too.
+    /// A key not had, which no look sees, stays noted at the
     /// lender for the link that asked it until a key is had or another
     /// reason is said in its place: a handing that asked one is past
     /// its pace until a key is had, so none it noted itself is

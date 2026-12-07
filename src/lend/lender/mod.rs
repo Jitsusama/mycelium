@@ -948,7 +948,8 @@ impl Lender {
     /// which is that it is cut off, its lend not read, more than one
     /// lend naming it or none, a lend naming no budget to hand it, or
     /// a budget refused it. A key not had is kept, since such a look
-    /// asks no key.
+    /// asks no key, and a name only said, since that is one link's own
+    /// reason and another's look says nothing of it.
     pub fn notes_none_a_look_sees(&self, machine: &str) {
         self.noted
             .lock()

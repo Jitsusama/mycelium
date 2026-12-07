@@ -21,6 +21,11 @@ pub enum EndedBy {
     /// A key had, and no look: a look that finds the budget standing
     /// asks no key, so it can't tell a key not had is over.
     AKeyHad,
+    /// Nothing short of a budget handed or another reason said: a
+    /// name only said is one link's own reason, so a look of another
+    /// link's, its name booked, that finds the budget standing
+    /// doesn't see it over.
+    NothingShort,
 }
 
 /// The reason kept of one machine.
