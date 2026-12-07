@@ -542,9 +542,7 @@ pub trait Store: Clone + Send + Sync + 'static {
     /// node's as it stood, and stays so. `held` is asked only then.
     /// It is never taken back, and an error says it couldn't be said:
     /// the store then reads as it did before.
-    fn keeps_spoken(&self, _held: &dyn Fn() -> Vec<(String, String)>) -> io::Result<()> {
-        Ok(())
-    }
+    fn keeps_spoken(&self, held: &dyn Fn() -> Vec<(String, String)>) -> io::Result<()>;
 
     /// Keeps `said`, the digest of all the message `id` says, as a
     /// line this machine's node says under its own name: asked before
@@ -554,9 +552,7 @@ pub trait Store: Clone + Send + Sync + 'static {
     /// for as long as its message is. Where no node here has said it
     /// keeps records, one that can't be kept is no error, since none
     /// is asked of yet.
-    fn keep_spoken(&self, _id: &str, _said: &str) -> io::Result<()> {
-        Ok(())
-    }
+    fn keep_spoken(&self, id: &str, said: &str) -> io::Result<()>;
 
     /// Whether the message `id`, kept under this machine's node's own
     /// name and saying what the digest `said` is of, is one that node
@@ -564,9 +560,7 @@ pub trait Store: Clone + Send + Sync + 'static {
     /// has said it keeps records ([`Store::keeps_spoken`]). An error
     /// where the store can't tell, which says neither: asked again,
     /// it may.
-    fn spoke(&self, _id: &str, _said: &str) -> io::Result<bool> {
-        Ok(true)
-    }
+    fn spoke(&self, id: &str, said: &str) -> io::Result<bool>;
 
     /// Tidies the messages held as files, as of `now` in milliseconds
     /// since the epoch, and says what it did ([`tidy`]): each one six
