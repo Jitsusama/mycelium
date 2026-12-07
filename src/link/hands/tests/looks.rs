@@ -222,6 +222,48 @@ async fn a_key_not_had_is_said_once_more_after_another_reason_took_its_place_and
     );
 }
 
+// A name only said is one link's own reason, yet the lender forgot
+// it at the look of any link that found the budget standing: so
+// each link whose name was only said, coming up beside one whose
+// name was more than said, said it again.
+#[tokio::test]
+async fn a_name_only_said_outlasts_the_look_of_a_link_whose_name_is_more_than_said() {
+    use crate::link::tests::{handing_tern, rewritten};
+
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let lender = Arc::new(handing_tern(dir.path()));
+    let file = dir.path().join("lends.json");
+    let lend = std::fs::read_to_string(&file).expect("the lend as written");
+    // The lend names tern whole, so a name only said is handed nothing.
+    rewritten(&file, &lend.replace("\"prefix\"", "\"name\""));
+    let only_said = || said_starting("mycelium: tern is handed no lend:");
+    let looks_as = |more_than_said: bool| lender.looks_at_named("tern", more_than_said);
+    let mut held: Link = (Noted::of(lender.clone(), "tern"), None);
+    let handed = to_say(looks_as(true), &mut held.0, &mut held.1, WITHIN).await;
+    assert!(
+        handed.is_some_and(|hands| !hands.is_taken_back()),
+        "the link whose name is more than said hands the budget"
+    );
+    let mut said: Link = (Noted::of(lender.clone(), "tern"), None);
+    let taken = to_say(looks_as(false), &mut said.0, &mut said.1, WITHIN).await;
+    assert!(taken.is_some_and(|hands| hands.is_taken_back()));
+    assert_eq!(only_said(), 1, "the link whose name was only said says so");
+    assert!(
+        to_say(looks_as(true), &mut held.0, &mut held.1, WITHIN)
+            .await
+            .is_none(),
+        "the other's look finds the budget standing"
+    );
+    let mut next: Link = (Noted::of(lender.clone(), "tern"), None);
+    let taken = to_say(looks_as(false), &mut next.0, &mut next.1, WITHIN).await;
+    assert!(taken.is_some_and(|hands| hands.is_taken_back()));
+    assert_eq!(
+        only_said(),
+        1,
+        "another whose name was only said says it no more: no look ended that reason"
+    );
+}
+
 // A link asked the lender only as its reason changed, so one that
 // stood for weeks with one reason was asked of once and, past the
 // most, forgotten before a machine that linked once a day later.
