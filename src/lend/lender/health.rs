@@ -4,17 +4,19 @@
 
 use serde_json::json;
 
-use super::{EVERY, Lender, Source, Whom, Written, cuts};
+use super::{EVERY, Lender, Source, Whom, Written, cuts, named, plain_file};
 
 impl Lender {
     /// How the lend stands, as the daemon interface's `health` names a
     /// source: `refused` with why while its file isn't taken, its cuts
     /// can't be read, every machine is cut off, a machine it lends to
-    /// names a budget it doesn't keep, or more than one of its lends
-    /// names one machine whole or says one prefix, the first of them
-    /// that holds, and `answering` otherwise. What stops every machine
-    /// is so said before what stops some, and whoever mends it mends
-    /// the wider fault first. Read
+    /// names a budget it doesn't keep, more than one of its lends
+    /// names one machine whole or says one prefix, or the file says a
+    /// key twice in one object, the first of them that holds, and
+    /// `answering` otherwise. What stops every machine is so said
+    /// before what stops some, and that before what may stop none: a
+    /// lend is read with the last saying of a key, so one said twice
+    /// drops what the first said and refuses nobody by itself. Read
     /// afresh at each ask and said nowhere else, since health is asked
     /// often and the log already has each lend's why.
     #[must_use]
@@ -27,7 +29,9 @@ impl Lender {
             (Ok(_), Ok(cut)) if cut.iter().any(|cut| cut == EVERY) => {
                 Some("every machine is cut off from it".to_owned())
             }
-            (Ok(written), Ok(_)) => unkept(&written).or_else(|| written.doubled()),
+            (Ok(written), Ok(_)) => unkept(&written)
+                .or_else(|| written.doubled())
+                .or_else(|| self.says_a_key_twice()),
         };
         // The node asks health only of a lender reading its file; one
         // handed its lend reads none, and names what it holds instead.
@@ -39,6 +43,21 @@ impl Lender {
             Some(why) => json!({"name": "lend", "file": file, "state": "refused", "why": why}),
             None => json!({"name": "lend", "file": file, "state": "answering"}),
         }
+    }
+
+    /// Where the lend's file says a key twice in one object, for
+    /// whoever mends it. The text is read again for it, here alone and
+    /// never at an ask: a file changed between the two reads says its
+    /// own at the next `health`.
+    fn says_a_key_twice(&self) -> Option<String> {
+        let Source::File(file, _) = &self.source else {
+            return None;
+        };
+        let (line, column) = named::said_twice(&plain_file::read(file).ok()?)?;
+        Some(format!(
+            "its file says a key twice at line {line}, column {column}, and it is read with \
+             only the last saying of it"
+        ))
     }
 }
 

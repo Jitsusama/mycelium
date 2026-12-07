@@ -26,7 +26,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use tokio::sync::{mpsc, watch};
 
@@ -180,6 +180,9 @@ async fn to_say(
 /// What a link's handing said last, and when.
 struct Said {
     at: tokio::time::Instant,
+    /// When by the clock, which counts on while this machine sleeps,
+    /// as the time since `at` doesn't.
+    on_the_clock: SystemTime,
     /// Whether it handed a budget, rather than took one back.
     handed: bool,
     /// Whether a take-back was said of a machine fed then, one a lend
@@ -192,6 +195,7 @@ impl Said {
     fn now(handed: bool) -> Self {
         Self {
             at: tokio::time::Instant::now(),
+            on_the_clock: SystemTime::now(),
             handed,
             fed: false,
         }
@@ -199,9 +203,13 @@ impl Said {
 
     /// Whether it handed a budget that may stand yet: a handing lives
     /// as long as its link, and with a link a hand ends
-    /// [`HANDED_LASTS`] after it was made.
+    /// [`HANDED_LASTS`] after it was made. The machine handed to counts
+    /// that while this one sleeps, so the longer of the time this one
+    /// was awake and the time by its clock is weighed: a clock set
+    /// forward only says sooner that nothing stands.
     fn may_stand(&self) -> bool {
-        self.handed && self.at.elapsed() < HANDED_LASTS
+        let by_the_clock = self.on_the_clock.elapsed().unwrap_or_default();
+        self.handed && self.at.elapsed().max(by_the_clock) < HANDED_LASTS
     }
 }
 
@@ -537,6 +545,36 @@ mod tests {
         assert!(
             said_last.as_ref().is_some_and(|said| said.handed),
             "and what was said last is as it was: nothing is sent or taken back"
+        );
+    }
+
+    // The 25 minutes were counted by the time this machine was awake,
+    // where the machine handed to counts them while this one sleeps: a
+    // lender that slept an hour said a hand stood that had lapsed.
+    #[test]
+    fn a_hand_made_before_this_machine_slept_is_weighed_by_the_clock() {
+        let handed = |clock_ago: Duration| Said {
+            on_the_clock: SystemTime::now()
+                .checked_sub(clock_ago)
+                .expect("a time before now"),
+            ..Said::now(true)
+        };
+        assert!(
+            handed(Duration::ZERO).may_stand(),
+            "a hand just made may stand"
+        );
+        assert!(
+            !handed(HANDED_LASTS + Duration::from_secs(60)).may_stand(),
+            "one made longer ago by the clock than a hand lasts doesn't, though this machine \
+             was awake for none of it"
+        );
+        let ahead = Said {
+            on_the_clock: SystemTime::now() + Duration::from_secs(3600),
+            ..handed(Duration::ZERO)
+        };
+        assert!(
+            ahead.may_stand(),
+            "a clock set back since says nothing: the time awake is weighed alone"
         );
     }
 
