@@ -2388,6 +2388,116 @@ mod tests {
         assert_eq!(sensing.keep(judged(), 2_001), [""; 0], "each once");
     }
 
+    // A cell that waited on the machine's room and is gone waits on
+    // it no longer, so it holds no look's line back.
+    #[test]
+    fn a_cell_gone_from_the_rooms_wait_holds_back_no_look_line() {
+        let said = [&format!("{SKIFF}/3")[..]];
+        let sessions = [
+            cell("AAAAAA", "skiff", "idle", &said),
+            cell("BBBBBB", "skiff", "idle", &said),
+        ];
+        let seen = BTreeMap::from([
+            ("aaaaaa".to_owned(), Kind::None),
+            ("bbbbbb".to_owned(), Kind::None),
+        ]);
+        let pace = Pace {
+            all: 5,
+            within: 1_000,
+            ..Pace::default()
+        };
+        let sensing = Sensing::paced(None, pace);
+        let three: Vec<String> = (1..=3).map(|change| format!("{TERN}/{change}")).collect();
+        let judged = |waiting: bool| {
+            let mut cells = gathered(&sessions, "skiff", &open(), &BTreeMap::new(), &seen);
+            cells.extend(one("cell01", &three));
+            if waiting {
+                cells.extend(one("cell00", &three));
+            }
+            cells
+        };
+
+        sensing.keep(one("cell01", &three), 0);
+        assert_eq!(
+            sensing.keep(judged(true), 1),
+            [machine_waits("3 senses of 1 cell")],
+            "a cell waits on the machine's room, so no look's line takes any"
+        );
+        assert_eq!(
+            sensing.keep(judged(false), 2),
+            [look_untold("AAAAAA"), look_untold("BBBBBB")],
+            "the cell that waited is gone, so each look's line takes the room left"
+        );
+        assert_eq!(sensing.keep(judged(false), 3), [""; 0], "each once");
+    }
+
+    // A look's line is counted against its own cell's bound as a
+    // sense's line is: held back while the cell has said all it may,
+    // then said, and counted, once the cell has room.
+    #[test]
+    fn a_look_line_waits_on_its_own_cells_bound_and_counts_against_it() {
+        let (twelve, thirteen) = (format!("{TERN}/12"), format!("{TERN}/13"));
+        let three = format!("{SKIFF}/3");
+        let seen = BTreeMap::from([("aaaaaa".to_owned(), Kind::None)]);
+        let judged = |said: &[&str]| {
+            let sessions = [cell("AAAAAA", "skiff", "idle", said)];
+            gathered(&sessions, "skiff", &open(), &BTreeMap::new(), &seen)
+        };
+        let pace = Pace {
+            most: 1,
+            within: 1_000,
+            ..Pace::default()
+        };
+        let sensing = Sensing::paced(None, pace);
+        assert_eq!(
+            sensing.keep(judged(&[&twelve, &three]), 1),
+            [format!("mycelium: AAAAAA senses {twelve} (sense@0)")],
+            "the cell's one line is its sense's, so the look's has no room"
+        );
+        assert_eq!(
+            sensing.keep(judged(&[&twelve, &three]), 2),
+            [""; 0],
+            "nor while its cell has none"
+        );
+        assert_eq!(
+            sensing.keep(judged(&[&twelve, &three]), 1_001),
+            [look_untold("AAAAAA")],
+            "and is said once its cell has room"
+        );
+        assert_eq!(
+            sensing.keep(judged(&[&twelve, &three, &thirteen]), 1_002),
+            [NO_MORE],
+            "which it takes, so a sense said next waits on the cell's bound"
+        );
+    }
+
+    // A sense refused at a look wait's end is held refused, not only
+    // left unsaid, once the clock is set back.
+    #[test]
+    fn a_sense_refused_at_a_look_waits_end_is_held_so_across_a_clock_set_back() {
+        let said = [&format!("{SKIFF}/3")[..]];
+        let sessions = [cell("AAAAAA", "skiff", "idle", &said)];
+        let unfenced = BTreeMap::from([("aaaaaa".to_owned(), Kind::None)]);
+        let untold = BTreeMap::new();
+        let judged = || gathered(&sessions, "skiff", &open(), &untold, &unfenced);
+        let sensing = Sensing::at(None);
+        let refused = || {
+            let held = sensing.lock();
+            held.cells.get("aaaaaa").map(|cell| cell.refused.len())
+        };
+
+        sensing.keep(judged(), 1_000);
+        assert_eq!(refused(), None, "while it waits, no cell holds it");
+        sensing.keep(judged(), 31_000);
+        assert_eq!(refused(), Some(1), "refused at the wait's end");
+        sensing.keep(judged(), 2_000);
+        assert_eq!(
+            refused(),
+            Some(1),
+            "and held refused still once the clock is set back"
+        );
+    }
+
     #[test]
     fn a_sense_said_anew_under_its_id_is_said_lowered_and_taken() {
         let sensing = Sensing::at(None);
