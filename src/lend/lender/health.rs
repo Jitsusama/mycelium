@@ -369,6 +369,59 @@ mod tests {
         );
     }
 
+    // A lend that reads is read with the last of a key said twice, and
+    // nothing said the first was dropped: a second `vms` pasted under
+    // the first read answering, and showed only as machines refused.
+    #[test]
+    fn a_lend_that_reads_with_a_key_said_twice_says_where() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let file = folder.path().join("lend.json");
+        let lend = taken();
+        let (vms, budgets) = (&lend["vms"], &lend["budgets"]);
+        let cuts = folder.path().join("state");
+        fs::create_dir(&cuts).expect("the cuts' folder");
+        let lender = Lender::new(
+            file.clone(),
+            vec![0, 65534, rustix::process::getuid().as_raw()],
+            cuts,
+            Some(folder.path().to_owned()),
+        );
+        fs::write(
+            &file,
+            format!("{{\n  \"vms\": [],\n  \"vms\"\n  : {vms},\n  \"budgets\": {budgets}\n}}"),
+        )
+        .expect("the lend is written");
+        let health = lender.health();
+        assert_eq!(
+            (health["state"].as_str(), health["why"].as_str()),
+            (
+                Some("refused"),
+                Some(
+                    "its file says a key twice at line 3, column 7, and it is read with only \
+                     the last saying of it"
+                )
+            ),
+            "the second saying's own place, though its colon stands on the line below"
+        );
+        let entry = vms[0].clone();
+        fs::write(
+            &file,
+            format!(
+                "{{\"vms\": [], \"vms\": {}, \"budgets\": {budgets}}}",
+                json!([entry.clone(), entry])
+            ),
+        )
+        .expect("the lend is written");
+        assert!(
+            lender.health()["why"]
+                .as_str()
+                .is_some_and(|why| why.starts_with("2 lends here say the prefix ")),
+            "a lend said twice stops a machine, so it is said before a key said twice"
+        );
+        fs::write(&file, lend.to_string()).expect("the lend is written");
+        assert_eq!(state(&lender), "answering", "each key said once");
+    }
+
     #[test]
     fn a_lend_cut_off_from_every_machine_says_so() {
         let folder = tempfile::tempdir().expect("a folder");
