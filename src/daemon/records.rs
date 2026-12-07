@@ -48,6 +48,13 @@ impl Record {
     pub fn heard(&self) -> i64 {
         self.heard
     }
+
+    /// Whether this record and `other` are the very same bytes in
+    /// memory, for the test that holds a kept record to no copy.
+    #[cfg(test)]
+    pub(crate) fn shares_bytes_with(&self, other: &Self) -> bool {
+        std::ptr::eq(self.as_str(), other.as_str())
+    }
 }
 
 impl From<Value> for Record {
