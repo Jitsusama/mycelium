@@ -36255,6 +36255,12 @@ mod tests {
             refused.is_taken_back() && refused.feeds.len() == 1,
             "a budget its lend lacks is taken back, and the machine is fed all the same"
         );
+        let why = "mycelium: tern is handed no lend: the budget gone isn't in this machine's lend";
+        let said_why = crate::lines::said()
+            .iter()
+            .filter(|line| *line == why)
+            .count();
+        assert_eq!(said_why, 1, "which the log says as a budget refused");
         let tern = Cut::Machine("tern".to_owned());
         cut(&dir.path().join("lend"), &tern).expect("cut");
         let taken = handed_next(&mut said).await;

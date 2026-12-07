@@ -19,10 +19,12 @@ async fn a_take_back_is_said_again_as_its_pace_runs_out_or_what_is_fed_changes()
     tokio::time::advance(Duration::from_secs(300)).await;
     assert!(due(false), "a machine fed no more is told at once");
     assert!(!due(false), "and no more while it is fed nothing still");
-    tokio::time::advance(Duration::from_secs(300)).await;
+    // Said again within the first saying's pace, so a pace kept from
+    // a saying before it would be out too soon below.
+    tokio::time::advance(Duration::from_secs(200)).await;
     assert!(due(true), "one fed again is told at once");
-    // The first was said 1,199 seconds ago by now, and the last 599.
     tokio::time::advance(Duration::from_secs(599)).await;
+    // The first was said 1,099 seconds ago by now, and the last 599.
     assert!(
         !due(true),
         "within its pace, counted from when it was last said, it is said no more"
