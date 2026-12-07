@@ -12784,7 +12784,10 @@ finds another reason asks no key, so the link that said the key not
 had is such a link itself once a look of its own found the other.
 Until then,
 which where no such link is left is until one comes up, the log's
-last word of the machine is the reason since ended. It keeps them
+last word of the machine is the reason since ended. Whoever reads
+the log for why a machine holds no budget can have the reason that
+stands said by ending a link to it: the one that comes up in its
+place asks anew. The lender keeps reasons
 of 1,024 machines: past
 those the one asked of longest ago is forgotten for each new one, a
 machine being asked of as its link comes up and at each look while
