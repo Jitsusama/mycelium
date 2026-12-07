@@ -3127,6 +3127,14 @@ pub struct Exchange {
     /// whole walk it made is known as one whose link still hears
     /// ([`Walked::since`]).
     standing: Arc<()>,
+    /// The quests whose walk this link left to another link's
+    /// ([`Self::scanned`]), each by when it did. What its watch had
+    /// heard of the quest until then went unwalked, so the walk is
+    /// owed ([`Self::walk_due`]).
+    walks_left: BTreeMap<String, Instant>,
+    /// How many quests this look left to another link's walk, for
+    /// the log ([`Self::says_walks_left`]).
+    left_unwalked: usize,
     /// The keys of the files a look found changed, by quest, until the
     /// look stands: where it fails after, it said none of them, and the
     /// next look says them ([`Self::says_what_failed`]).
@@ -3571,6 +3579,12 @@ impl Scanned {
     }
 }
 
+/// How long ago at most a whole walk of a quest began that a link new
+/// to the quest leaves its own walk to ([`Exchange::scanned`]): what
+/// changed between the two is entered by the link that walked, at its
+/// next look, and found by the walk the new link owes.
+const WALKED_OF_LATE: Duration = Duration::from_secs(30);
+
 /// How long an ended quest's scratch found in use is let be before it is
 /// tried again: reading every process's open files once a second, for as
 /// long as a session sits in it, would wake the node for nothing.
@@ -3983,6 +3997,8 @@ impl Exchange {
             look_failed: None,
             unlooked: BTreeSet::new(),
             standing: Arc::default(),
+            walks_left: BTreeMap::new(),
+            left_unwalked: 0,
             took_in: BTreeMap::new(),
             unsaid_told: None,
             gates: None,
@@ -6324,19 +6340,53 @@ impl Exchange {
     /// those folders are other than the ledger holds, and the ledger
     /// as it was looked at otherwise. None where the quest was
     /// stopped since the look.
+    ///
+    /// A quest this link has yet to say leaves its walk to another
+    /// link's, where a link of this process that stands yet walked it
+    /// whole within [`WALKED_OF_LATE`] ([`Walked::since`]): it is
+    /// said as its ledger holds it, which is looked at and not held,
+    /// and the same once the ledger is had, for a look that waited on
+    /// that walk. Every link of a node new to a quest at once, as
+    /// after its restart, would else walk it whole in turn, each
+    /// under the ledger and each ask of the quest behind them. A walk
+    /// so left is owed, and where it is due ([`Self::walk_due`])
+    /// this look makes it, of every folder, which `walk` then names.
     fn scanned(
-        &self,
+        &mut self,
         ledgers: &Ledgers,
         id: &str,
         (looked, carried): (Arc<Ledger>, &Quest),
-        (walk, record): (&BTreeSet<String>, bool),
+        (walk, record): (&mut BTreeSet<String>, bool),
     ) -> io::Result<Option<Scanned>> {
+        // Read once the watch was asked what it heard: a walk begun
+        // after this looks at all that was heard until now.
+        let heard = Instant::now();
+        let due = self.walk_due(ledgers, id, &carried.clone().record_waits(looked.aside));
+        if due {
+            walk.clone_from(&looked.scratch);
+        }
         // A record waiting to move aside is none of the shared quest's,
         // so only its scratch is walked.
         let quest = carried.clone().walking(walk).record_waits(looked.aside);
         // A quest nothing was heard to change in isn't walked, so an
         // idle look reads no file's size and time.
-        let scans = record || !walk.is_empty();
+        let scans = record || due || !walk.is_empty();
+        let first = scans && !due && !self.told.contains_key(id);
+        // The walk owed is left only to one begun since this look.
+        let after = match (due, first) {
+            (true, _) => Some(heard),
+            (false, true) => heard.checked_sub(WALKED_OF_LATE),
+            (false, false) => None,
+        };
+        let walked = ledgers.walked(id).zip(after);
+        if walked.is_some_and(|(walked, after)| walked.since(after, &quest)) {
+            let kept = ledgers.look(id)?;
+            // Shaped as it was looked at, or it is held and shaped anew.
+            if kept.scratch == looked.scratch && kept.aside == looked.aside {
+                self.left_walk(id, heard);
+                return Ok(Some(Scanned::of_none(kept)));
+            }
+        }
         let found = quest.clones()?;
         let writes = scans || clones_from(&looked, walk, &found) != looked.clones;
         if !writes {
@@ -6347,7 +6397,60 @@ impl Exchange {
             quest.record_waits(ledger.aside)
         };
         let by = &self.standing;
-        Self::scan_held(ledgers, id, shape, &self.machine, (scans, None), walk, by)
+        let held = Self::scan_held(ledgers, id, shape, &self.machine, (scans, after), walk, by)?;
+        // Scanned, it says what it couldn't read, were that nothing.
+        if first && held.as_ref().is_some_and(|held| held.unread.is_none()) {
+            self.left_walk(id, heard);
+        }
+        Ok(held)
+    }
+
+    /// Keeps that this link left its walk of quest `id` to another
+    /// link's at `heard`, when it last asked its watch what changed.
+    fn left_walk(&mut self, id: &str, heard: Instant) {
+        self.walks_left.insert(id.to_owned(), heard);
+        self.left_unwalked += 1;
+    }
+
+    /// Whether this look makes the walk this link left of quest `id`
+    /// to another link's ([`Self::walks_left`]), the quest carried
+    /// `whole` as this link carries it. It is owed no longer once a
+    /// whole walk begun since it was left is kept, and is made now
+    /// where the one it was left to is one no link new to the quest
+    /// would leave its walk to: begun longer ago than
+    /// [`WALKED_OF_LATE`], or by a link since ended.
+    fn walk_due(&mut self, ledgers: &Ledgers, id: &str, whole: &Quest) -> bool {
+        let Some(left) = self.walks_left.get(id).copied() else {
+            return false;
+        };
+        let walked = ledgers.walked(id);
+        let serves = |after: Option<Instant>| {
+            let walked = walked.as_ref().zip(after);
+            walked.is_some_and(|(walked, after)| walked.since(after, whole))
+        };
+        let paid = serves(Some(left));
+        let due = !paid && !serves(Instant::now().checked_sub(WALKED_OF_LATE));
+        if paid || due {
+            self.walks_left.remove(id);
+        }
+        due
+    }
+
+    /// Tells the log how many quests this look left to another
+    /// link's walk ([`Self::scanned`]), where it left any.
+    fn says_walks_left(&mut self) {
+        let left = std::mem::take(&mut self.left_unwalked);
+        if left == 0 {
+            return;
+        }
+        said!(
+            "{left} of the quests shared with {} are said as their ledgers hold them, \
+             unwalked by this link: another link of this node walked each whole within \
+             {} s, and this link walks each once that walk is older or its link ends, \
+             unless a whole walk begun since is kept",
+            self.other,
+            WALKED_OF_LATE.as_secs()
+        );
     }
 
     /// What of quest `id` to walk at this look, of the scratch folders
@@ -6843,9 +6946,10 @@ impl Exchange {
             let anew = !self.told.contains_key(&id)
                 || reopened
                 || self.whole.contains(&id) == carried.readme_alone;
-            let (walk, record, due) = self.walks(&id, &looked.scratch);
+            let (mut walk, record, due) = self.walks(&id, &looked.scratch);
             let record = record || anew;
-            let held = self.scanned(&ledgers, &id, (looked, &carried), (&walk, record))?;
+            let walks = (&mut walk, record);
+            let held = self.scanned(&ledgers, &id, (looked, &carried), walks)?;
             // Stopped since the look, so it is left out as a quest stopped
             // before it would be.
             let Some(held) = held else {
@@ -6870,6 +6974,7 @@ impl Exchange {
             let reads = self.worker && !self.sent_whole(&id);
             shares.insert(id, told_of(&ledger, (carried.readme_alone, reads), ended));
         }
+        self.says_walks_left();
         let reached = self.name_given(&mut shares);
         // Which folders are shared is said first, so the other end carries
         // a newly named folder's files by the time it hears of them.
@@ -7681,6 +7786,7 @@ impl Exchange {
         self.sent_here.remove(id);
         self.by_name.remove(id);
         self.looked_at.remove(id);
+        self.walks_left.remove(id);
         self.held_back.remove(id);
         self.refused.remove(id);
         self.refused_holds.remove(id);

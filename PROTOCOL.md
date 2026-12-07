@@ -5247,6 +5247,22 @@ it, and is then left out of what a look walks until a look finds it
 there; a walk of everything still takes it in. A folder that can't be
 told to be there or not is walked at every look.
 
+A link that has yet to say a quest leaves that first walk to another
+link's, where a link of the same node's process that still stands
+walked the quest whole within thirty seconds and looked at all this
+link carries of it. The quest is then said as its ledger holds it,
+and the ledger is looked at and not held, so the link waits on no
+other's hold of it; a look that waited on such a walk leaves its own
+once the ledger is its to hold. What changed between that walk and
+this link's first look is entered by the link that walked, at its
+next look, and said by this one at its own. The walk is owed all the
+same: this link makes it once the walk it was left to began more
+than thirty seconds ago or its link has ended, unless a whole walk
+begun since is kept by then. The log says once a look how many
+quests it left unwalked. A whole walk is kept by one process alone,
+so a link that is a process of its own leaves its walk only to one
+it made itself.
+
 A watcher whose stream doesn't start hears nothing of anything it
 holds, what it watched before among it: macOS's starts only while it
 holds no more paths than a twelfth of the process's limit on open
