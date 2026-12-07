@@ -3013,7 +3013,12 @@ Three seams shape a link:
   owned by a user other than the node's or root, or that its group
   or anyone may write, or that isn't a plain file, is refused, since
   each line names a program
-  the node runs; root may own it, as Nix's store does), for a machine
+  the node runs; root may own it, as Nix's store does; a line may
+  say after a blank the name of the machine its place is,
+  `PROGRAM:PLACE NAME`, which holds its way to that name as a make's
+  is held to the name it booked, only in a file that is the node's
+  own all the way up ([Borrowing a Lend](#borrowing-a-lend)), so a place that
+  holds a blank is no place a line can say), for a machine
   SSH can't reach: run as
   `PROGRAM link --realm REALM PLACE`, it carries the link over its own
   input and output to `mycelium link` on that machine, let in there by
@@ -12713,19 +12718,49 @@ An entry that says a `name` is the lend of no machine whose link
 only said that name: where no make of the lender's booked it, a lend
 is refused 403, as `this machine lends nothing to NAME by the lend
 that names it whole, as its link only said that name: no make of
-this machine's booked it`, and nothing is handed or fed, so a hand
+this machine's booked it, and no line of its file of ways names
+it`, and nothing is handed or fed, so a hand
 an older link gave is taken back at the next look. A key a link
 came in by proves no name for a lend, since no link that lends is
 keyed. The first name said over a way in is held to that way after
 and is only said all the same, as any machine the way let in first
 could have said it. No `prefix` that starts the name stands in for
 that entry, which may hold less than the prefix's does; the machine
-is lent again once a make books its name, or the entry is written
+is lent again once a make books its name, a line of the lender's
+file of ways names it, or the entry is written
 as a `prefix`, which then lends to every name it starts. The
 take-back only asks a machine to drop a key, and one that kept it
 holds it until the key itself is changed. And a `name` caps only
 the machine a make booked: a `prefix` beside it still lends to any
-other name the far end of a way in chooses to say. A
+other name the far end of a way in chooses to say. A line of
+`--vias-file` that says `PROGRAM:PLACE NAME` names the machine its
+place is, and its way is held to that name as a made machine's is:
+an end that says another over it is refused at its first hello and
+at each dial after, and a lend that names NAME whole follows it. The
+name is the file's word alone, so it is taken only where the file,
+as its links resolve, and every folder from it up to the root are
+owned by the node's user or root and may be written by no group and
+no one else: a folder above that another may write lets the file be
+swapped, a folder only its owner may take from is still one others
+may write, and a file in a Nix store, whose folder its builders'
+group may write, names no machine. Where it fails, a line that names
+its machine is not dialled at all, never dialled unnamed, which the
+node's log says once for each reason, and a link it had ends as one
+whose line was taken out; lines that name none dial as before. A
+NAME is one machine's: of two lines that say it for two places the
+first in the file is dialled and the other is said once and left.
+A NAME that is changed takes hold only once its line was out of the
+file and is put back, the way being held to the name it was dialled
+under while the line stands; a NAME that isn't letters, digits,
+dashes, dots and underscores, 64 at most, or a line of more than a
+way and a name, is said once and never dialled. `--via` takes no
+name. Two things the node can't hold are whoever writes the file's
+to keep. A line proves a place, so a NAME binds the name to whatever
+answers there: it lends as a made machine's way does only where its
+PROGRAM holds the far end to a host key this node was told, as a
+make's dial does. And the test trusts the node's own user: what
+runs as that user can write the file, which is the trust the lend
+file itself is given and no wider. A
 file whose entries overlap, or that says a `name`, is written only
 once every lender that reads it runs a build that knows this rule:
 an older one refuses the machines two entries start, or the whole

@@ -1202,7 +1202,11 @@ struct Node {
     /// line each as `--via` takes it, read again every 30 seconds, so a
     /// machine added to it is linked without the node starting again,
     /// and one taken out of it has its link ended once two reads running
-    /// don't name it, since one may catch it half written.
+    /// don't name it, since one may catch it half written. A line may
+    /// say its machine's name after a blank, `PROGRAM:PLACE NAME`: its
+    /// way is held to that name, and a lend that names the machine
+    /// whole follows it, only where none but this node's user or root
+    /// may write the file or any folder above it.
     #[arg(long)]
     vias_file: Option<PathBuf>,
     /// A file of taints to give the machines this node links with, a
@@ -1561,6 +1565,7 @@ impl Node {
                 command: self.remote_command.clone(),
             }),
             every: READ_EVERY,
+            own_from: PathBuf::from("/"),
         }
     }
 

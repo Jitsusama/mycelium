@@ -46,8 +46,10 @@ pub struct Connection {
     /// SSH's known hosts and the realm's keys do.
     pub named: Option<Arc<OnceLock<String>>>,
     /// The name a make booked for the machine this way reaches, known
-    /// before any link said it, which its provider said as it made it
-    /// ([`Program::booked`]); none for any other way. The first name
+    /// before any link said it, which its provider said as it made it,
+    /// or the name a line of this node's own file of ways says of the
+    /// machine it reaches ([`Program::booked`]); none for any other
+    /// way. The first name
     /// said over a way is held to that way after and was still only
     /// said: any machine the way let in first could have said it. The
     /// name itself is carried, never a mark beside `named`, which a
@@ -295,10 +297,12 @@ pub struct Program {
     /// provider said it made, or else the first it says, kept across
     /// redials so a machine can't come back as another.
     pub named: Arc<OnceLock<String>>,
-    /// The name a provider said of the machine it made, where the way
-    /// was made with one, rather than left for the machine's first
-    /// hello to fill. A lend that names one machine whole follows such
-    /// a name, and none a hello alone said ([`Connection::booked`]).
+    /// The name a provider said of the machine it made, or a line of
+    /// this node's own file of ways said of the machine it reaches
+    /// ([`Self::filed`]), where the way was made with one, rather than
+    /// left for the machine's first hello to fill. A lend that names
+    /// one machine whole follows such a name, and none a hello alone
+    /// said ([`Connection::booked`]).
     pub booked: Option<String>,
     /// Whether the machine it reaches is a worker ([`Connection::worker`]),
     /// as every one is but a machine the node made for the person, which
@@ -326,6 +330,43 @@ impl Program {
                 "{via} isn't a program and a place, written PROGRAM:PLACE, such as aquifer-link:sandbox-1"
             )),
         }
+    }
+
+    /// Reads a line of a file of ways: `PROGRAM:PLACE`, as [`Self::parse`]
+    /// reads it, or `PROGRAM:PLACE NAME`, which names the machine the
+    /// way reaches as a make names the one it made. A way so named is
+    /// held to that name from its first hello, and a lend that names
+    /// the machine whole follows it ([`Self::booked`]). The name is the
+    /// file's word alone, so only a file nobody but this node's own
+    /// user may write is read so ([`super::discovery`]).
+    ///
+    /// # Errors
+    ///
+    /// When the way isn't one, more than a name follows it, or the name
+    /// is none a machine may say.
+    pub fn filed(line: &str) -> Result<Self, String> {
+        let mut words = line.split_whitespace();
+        let (Some(way), name, None) = (words.next(), words.next(), words.next()) else {
+            return Err(format!(
+                "{line} isn't a program and a place, or those and its machine's name, written \
+                 PROGRAM:PLACE NAME"
+            ));
+        };
+        let way = Self::parse(way)?;
+        let Some(name) = name else {
+            return Ok(way);
+        };
+        if !crate::node::demand::names_a_machine(name) {
+            return Err(format!(
+                "{line} names its machine what no machine may be named: letters, digits, \
+                 dashes, dots and underscores, 64 at most"
+            ));
+        }
+        Ok(Self {
+            named: Arc::new(OnceLock::from(name.to_owned())),
+            booked: Some(name.to_owned()),
+            ..way
+        })
     }
 
     /// Releases the machine it reaches, its words waited on for `within`
@@ -982,6 +1023,56 @@ mod tests {
             named: None,
         });
         assert!(ssh.release().await.is_none(), "SSH releases nothing");
+    }
+
+    #[test]
+    fn a_line_of_a_file_of_ways_may_say_the_name_of_the_machine_it_reaches() {
+        let read = |line: &str| {
+            Program::filed(line).map(|way| {
+                let named = way.named.get().cloned();
+                (way.program, way.place, named, way.booked)
+            })
+        };
+        let way = |named: Option<&str>| {
+            let named = named.map(str::to_owned);
+            let way = ("aquifer-link".to_owned(), "sandbox-1".to_owned());
+            Ok((way.0, way.1, named.clone(), named))
+        };
+        assert_eq!(
+            read("aquifer-link:sandbox-1"),
+            way(None),
+            "as --via reads it"
+        );
+        assert_eq!(
+            read("aquifer-link:sandbox-1 tern"),
+            way(Some("tern")),
+            "held to the name, which a lend that names tern whole follows"
+        );
+        assert_eq!(
+            read("aquifer-link:sandbox-1 \t tern.2_a-b"),
+            way(Some("tern.2_a-b")),
+            "however many blanks stand between"
+        );
+        let longest = "t".repeat(64);
+        assert_eq!(
+            read(&format!("aquifer-link:sandbox-1 {longest}")),
+            way(Some(&longest))
+        );
+        for line in [
+            "aquifer-link:sandbox-1 tern osprey",
+            "aquifer-link:sandbox-1 tern/osprey",
+            "aquifer-link:sandbox-1 t\u{e9}rn",
+            &format!("aquifer-link:sandbox-1 {longest}t"),
+            ":sandbox-1 tern",
+            "aquifer-link: tern",
+            "aquifer-link tern",
+        ] {
+            let refused = read(line).expect_err("no way and no name");
+            assert!(
+                refused.starts_with(line.split(' ').next().unwrap_or(line)),
+                "{refused}"
+            );
+        }
     }
 
     // A way says the name a make booked only where one did, however

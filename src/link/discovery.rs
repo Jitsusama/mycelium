@@ -176,6 +176,15 @@ pub const READ_EVERY: Duration = Duration::from_secs(30);
 /// write, is refused, saying so on the log, as SSH refuses a key file
 /// others may write. Root may own it, as a file a Nix build put in the
 /// store, linked from where the node reads it, is owned.
+///
+/// A line may say the name of the machine its place is, after a
+/// blank ([`Program::filed`]), which holds its way to that name as a
+/// make's is held to the name it booked. The name is the file's word
+/// alone, so it is taken only from a file that is the node's own all
+/// the way up ([`own`]), and elsewhere such a line is not dialled at
+/// all. The first line of the file that says a name is that
+/// machine's, and a name changed takes hold only once its line was
+/// taken out and is put back.
 #[derive(Debug, Clone)]
 pub struct Filed {
     /// The machines named up front.
@@ -187,6 +196,10 @@ pub struct Filed {
     /// How often the files are read again: [`READ_EVERY`], but where a
     /// test says.
     pub every: Duration,
+    /// The folder the file is held this node's own from, each folder
+    /// from the file up to it asked after ([`own`]): the root, but
+    /// where a test says.
+    pub own_from: PathBuf,
 }
 
 /// Files of machines to keep linked with over SSH, a destination a line
@@ -227,7 +240,10 @@ impl Discovery for Filed {
         if let Some(file) = self.file {
             let sender = sender.clone();
             let dialled = dialled.clone();
-            follow(vec![file], Reading::Programs, self.every, dialled, sender);
+            let reading = Reading::Programs {
+                own_from: self.own_from,
+            };
+            follow(vec![file], reading, self.every, dialled, sender);
         }
         if let Some(ssh) = self.ssh_file {
             let reading = Reading::Ssh {
@@ -249,8 +265,13 @@ impl Discovery for Filed {
 /// place it reaches, or as a machine reached over SSH.
 #[derive(Debug, Clone)]
 enum Reading {
-    /// `PROGRAM:PLACE`, as `--via` takes it.
-    Programs,
+    /// `PROGRAM:PLACE`, as `--via` takes it, or that and the name of
+    /// the machine it reaches ([`Program::filed`]).
+    Programs {
+        /// The folder the file is held this node's own from
+        /// ([`Filed::own_from`]).
+        own_from: PathBuf,
+    },
     /// A destination, as `--ssh` takes it, dialled with these.
     Ssh {
         /// SSH options, each as `-o` takes it.
@@ -264,7 +285,7 @@ impl Reading {
     /// How `line` is dialled, or why it can't be.
     fn dial(&self, line: &str) -> Result<Way, String> {
         match self {
-            Self::Programs => Program::parse(line).map(Way::Program),
+            Self::Programs { .. } => Program::filed(line).map(Way::Program),
             // The node's own `--ssh` comes from its configuration, but a
             // file's line could be read by SSH as a flag, such as one
             // naming a command to run in place of the link.
@@ -283,11 +304,82 @@ impl Reading {
         }
     }
 
-    /// How `line` is known: as the way it dials describes it, where it is
-    /// one.
-    fn described(&self, line: &str) -> Option<String> {
-        self.dial(line).ok().map(|dial| dial.describe())
+    /// How each of `lines`, one read of a file in its order, is
+    /// dialled, or why it can't be. A line that names its machine is
+    /// dialled only where the file is this node's `own`, since the
+    /// name is the file's word alone and a lend that names the machine
+    /// whole follows it: where it isn't, the line is not dialled at
+    /// all, rather than dialled unnamed. A name is one machine's, so
+    /// of two lines that name one machine at two places the first in
+    /// the file is dialled and the other is not.
+    fn dials<'line>(
+        &self,
+        lines: impl Iterator<Item = &'line str>,
+        own: &Result<(), String>,
+    ) -> Vec<(&'line str, Result<Way, String>)> {
+        let mut named: HashMap<String, String> = HashMap::new();
+        lines
+            .map(|line| {
+                let dial = self.dial(line).and_then(|dial| {
+                    let Way::Program(Program {
+                        booked: Some(name), ..
+                    }) = &dial
+                    else {
+                        return Ok(dial);
+                    };
+                    if let Err(why) = own {
+                        return Err(format!(
+                            "{line} names its machine, which only a file of this node's own \
+                             may: {why}"
+                        ));
+                    }
+                    let described = dial.describe();
+                    match named.get(name) {
+                        Some(first) if *first != described => Err(format!(
+                            "{line} names {name}, which the line of {first} names before it, \
+                             and a name is one machine's"
+                        )),
+                        _ => {
+                            named.insert(name.clone(), described);
+                            Ok(dial)
+                        }
+                    }
+                });
+                (line, dial)
+            })
+            .collect()
     }
+
+    /// The folder a file read so is held this node's own from, where
+    /// a line of it may name its machine.
+    fn own_from(&self) -> Option<&Path> {
+        match self {
+            Self::Programs { own_from } => Some(own_from),
+            Self::Ssh { .. } => None,
+        }
+    }
+}
+
+/// Whether the file at `file` is the user `me`'s own for a line of it
+/// to name its machine, or why it isn't: the file as its links
+/// resolve, and each folder from it up to `from`, the root where
+/// `from` isn't above it, is owned by `me` or root and may be written
+/// by no group and no one else. A folder above that another could
+/// write lets the file be swapped under what is asked of it, and one
+/// that only its owner may take from, as a shared temporary folder
+/// is, is still one others may write. So a file in a Nix store, whose
+/// folder its builders' group may write, names no machine.
+fn own(file: &Path, from: &Path, me: u32) -> Result<(), String> {
+    let whole = std::fs::canonicalize(file).map_err(|error| error.to_string())?;
+    for at in whole.ancestors() {
+        let about = std::fs::symlink_metadata(at).map_err(|error| error.to_string())?;
+        judged(true, about.uid(), about.mode(), me)
+            .map_err(|why| format!("of {}, {why}", at.display()))?;
+        if at == from {
+            break;
+        }
+    }
+    Ok(())
 }
 
 /// Reads each of the links `files` every `every`, in the order given,
@@ -321,7 +413,7 @@ fn follow(
             // file names, and whether it can be read, is this read's.
             let mut read = Vec::with_capacity(files.len());
             for file in &mut files {
-                let taken = file.read().await;
+                let taken = file.read(&reading).await;
                 if let Some(taken) = &taken {
                     file.names(taken, &reading);
                 }
@@ -339,7 +431,7 @@ fn follow(
                     }
                 }
                 let file = &mut files[at];
-                for dial in file.dials(taken, &reading) {
+                for dial in file.dials(&taken, &reading) {
                     let described = dial.describe();
                     if ended.contains(&described) || !dialled.insert(described.clone()) {
                         continue;
@@ -387,7 +479,7 @@ fn passed_on(files: &mut [Followed], from: usize, gone: String, naming: Naming) 
 struct Followed {
     /// The file.
     file: PathBuf,
-    /// Each line of it said on the log as one that can't be dialled.
+    /// Why each line of it can't be dialled, as said on the log.
     misread: HashSet<String>,
     /// Why it couldn't be read at the last read, where it couldn't.
     unreadable: Option<String>,
@@ -406,6 +498,9 @@ struct Taken {
     said: String,
     /// Its lines to dial.
     lines: Vec<String>,
+    /// Whether the file is this node's own for a line of it to name
+    /// its machine, or why it isn't ([`own`]).
+    own: Result<(), String>,
 }
 
 impl Followed {
@@ -421,16 +516,22 @@ impl Followed {
         }
     }
 
-    /// Reads the file again, or says once why it can't be, and again
-    /// once it can.
-    async fn read(&mut self) -> Option<Taken> {
+    /// Reads the file again as `reading` takes it, or says once why it
+    /// can't be, and again once it can.
+    async fn read(&mut self, reading: &Reading) -> Option<Taken> {
         // Read on a thread of its own, so a file on a stalled disk
         // holds up nothing but the files of links.
         let path = self.file.clone();
-        let said = tokio::task::spawn_blocking(move || read(&path))
-            .await
-            .unwrap_or_else(|error| Err(error.to_string()));
-        let said = match said {
+        let from = reading.own_from().map(Path::to_path_buf);
+        let said = tokio::task::spawn_blocking(move || {
+            let said = read(&path)?;
+            let me = rustix::process::getuid().as_raw();
+            let own = from.map_or(Ok(()), |from| own(&path, &from, me));
+            Ok((said, own))
+        })
+        .await
+        .unwrap_or_else(|error| Err(error.to_string()));
+        let (said, own) = match said {
             Ok(said) => said,
             Err(error) => {
                 if self.unreadable.as_ref() != Some(&error) {
@@ -445,14 +546,19 @@ impl Followed {
             said!("the links file {} can be read again", self.file.display());
         }
         let lines = self.lines.read(&said);
-        Some(Taken { said, lines })
+        Some(Taken { said, lines, own })
     }
 
     /// Keeps what `taken`, this read of the file, names.
     fn names(&mut self, taken: &Taken, reading: &Reading) {
         let still = taken.lines.iter().map(String::as_str);
         let still = still.chain(self.lines.unended());
-        self.named = still.filter_map(|line| reading.described(line)).collect();
+        self.named = reading
+            .dials(still, &taken.own)
+            .into_iter()
+            .filter_map(|(_, dial)| dial.ok())
+            .map(|dial| dial.describe())
+            .collect();
     }
 
     /// Each line dialled from the file that `taken`, the read just
@@ -463,13 +569,16 @@ impl Followed {
 
     /// How each line `taken` names is dialled, one that can't be said
     /// on the log the once.
-    fn dials(&mut self, taken: Taken, reading: &Reading) -> Vec<Way> {
+    fn dials(&mut self, taken: &Taken, reading: &Reading) -> Vec<Way> {
         let mut dials = Vec::new();
-        for line in taken.lines {
-            match reading.dial(&line) {
+        let lines = taken.lines.iter().map(String::as_str);
+        for (_, dial) in reading.dials(lines, &taken.own) {
+            match dial {
                 Ok(dial) => dials.push(dial),
                 Err(why) => {
-                    if self.misread.insert(line) {
+                    // Each reason is said the once, so a line refused for
+                    // another reason after is said again.
+                    if self.misread.insert(why.clone()) {
                         said!("the links file {}: {why}", self.file.display());
                     }
                 }
@@ -754,6 +863,7 @@ mod tests {
             file: Some(dir.path().join("vias")),
             ssh_file: None,
             every: Duration::from_millis(10),
+            own_from: PathBuf::from("/"),
         }
         .found();
         let first = named(&mut found, 3).await;
@@ -799,6 +909,7 @@ mod tests {
             file: Some(dir.path().join("vias")),
             ssh_file: None,
             every: Duration::from_millis(10),
+            own_from: PathBuf::from("/"),
         }
         .found();
         let first = named(&mut found, 1).await;
@@ -922,6 +1033,7 @@ mod tests {
             file: Some(file.clone()),
             ssh_file: None,
             every: Duration::from_millis(10),
+            own_from: PathBuf::from("/"),
         }
         .found();
 
@@ -1047,6 +1159,7 @@ mod tests {
             file: Some(file.clone()),
             ssh_file: None,
             every: Duration::from_millis(10),
+            own_from: PathBuf::from("/"),
         }
         .found();
         let first = named(&mut found, 1).await;
@@ -1077,6 +1190,7 @@ mod tests {
             file: None,
             ssh_file: None,
             every: READ_EVERY,
+            own_from: PathBuf::from("/"),
         }
         .found();
 
@@ -1115,6 +1229,7 @@ mod tests {
                 command: "/bin/mycelium".to_owned(),
             }),
             every: Duration::from_millis(10),
+            own_from: PathBuf::from("/"),
         }
         .found();
         let (machine, held) = named(&mut found, 1).await.remove(0);
@@ -1168,6 +1283,7 @@ mod tests {
                 command: "/bin/mycelium".to_owned(),
             }),
             every: Duration::from_millis(10),
+            own_from: PathBuf::from("/"),
         }
         .found();
         let mut dialled = named(&mut found, 2).await;
@@ -1215,6 +1331,7 @@ mod tests {
                 command: "/bin/mycelium".to_owned(),
             }),
             every: Duration::from_millis(10),
+            own_from: PathBuf::from("/"),
         }
         .found();
 
@@ -1233,6 +1350,274 @@ mod tests {
             described(&mut found, 1).await,
             ["ssh mycelium@osprey"],
             "only the new line, neither a flag nor a line with a space dialled"
+        );
+    }
+
+    /// Reads `found` until it has `count` ways through a program,
+    /// failing past [`PATIENCE`].
+    async fn programs(
+        found: &mut mpsc::UnboundedReceiver<Found<Way>>,
+        count: usize,
+    ) -> Vec<(Program, Named)> {
+        let mut ways = Vec::new();
+        while ways.len() < count {
+            let found = tokio::time::timeout(PATIENCE, found.recv())
+                .await
+                .expect("a dial in time")
+                .expect("a dial");
+            let Way::Program(way) = found.dial else {
+                panic!("a way through a program: {:?}", found.dial);
+            };
+            ways.push((way, found.named));
+        }
+        ways
+    }
+
+    // A lend that names one machine whole follows only a name this
+    // node holds a way to, and a room a file's line reached was known
+    // by whatever its far end first said. The file is the node's own
+    // word, so a line of it may say which machine its place is.
+    #[tokio::test]
+    async fn a_line_that_names_its_machine_is_dialled_held_to_that_name() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let file = dir.path().join("vias");
+        put(
+            &file,
+            "aquifer-link:sandbox-1 tern\naquifer-link:sandbox-2\n",
+        );
+        let mut found = Filed {
+            listed: Vec::new(),
+            file: Some(file),
+            ssh_file: None,
+            every: Duration::from_millis(10),
+            own_from: dir.path().canonicalize().expect("the folder, whole"),
+        }
+        .found();
+
+        let ways = programs(&mut found, 2).await;
+        let held: Vec<_> = ways
+            .iter()
+            .map(|(way, _)| (way.place.as_str(), way.named.get().map(String::as_str)))
+            .collect();
+        assert_eq!(
+            held,
+            [("sandbox-1", Some("tern")), ("sandbox-2", None)],
+            "the line that says a name is its place held to that name, and the other \
+             waits on what its far end says"
+        );
+        assert_eq!(
+            ways[0].0.booked.as_deref(),
+            Some("tern"),
+            "and a lend that names tern whole follows it, as a name a make booked"
+        );
+        assert_eq!(ways[1].0.booked, None, "which no name only said is");
+    }
+
+    /// A folder `named` under `dir`, made for whoever `mode` says.
+    fn folder(dir: &Path, named: &str, mode: u32) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt as _;
+        let folder = dir.join(named);
+        std::fs::create_dir(&folder).expect("made");
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).expect("set");
+        folder
+    }
+
+    #[test]
+    fn a_file_is_the_nodes_own_only_where_none_else_may_write_it_or_a_folder_above() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let top = dir.path().canonicalize().expect("the folder, whole");
+        let me = rustix::process::getuid().as_raw();
+        let inner = folder(&folder(&top, "outer", 0o755), "inner", 0o755);
+        let file = inner.join("vias");
+        put(&file, "aquifer-link:sandbox-1 tern\n");
+        let set = |at: &Path, mode: u32| {
+            std::fs::set_permissions(at, std::fs::Permissions::from_mode(mode)).expect("set");
+        };
+
+        assert_eq!(own(&file, &top, me), Ok(()), "its own all the way up");
+        std::os::unix::fs::symlink(&file, top.join("linked")).expect("linked");
+        assert_eq!(
+            own(&top.join("linked"), &top, me),
+            Ok(()),
+            "and as a link to it resolves"
+        );
+
+        set(&file, 0o664);
+        let why = own(&file, &top, me).expect_err("a file its group may write");
+        assert!(
+            why.ends_with("its group or anyone may write it") && why.contains("vias"),
+            "{why}"
+        );
+        set(&file, 0o644);
+
+        // A folder above the file's own: whoever may write it may move
+        // another folder in under the name asked after.
+        for mode in [0o775, 0o757, 0o1777] {
+            set(&top.join("outer"), mode);
+            let why = own(&file, &top, me).expect_err("a folder above others may write");
+            assert!(
+                why.contains("outer,") && !why.contains("inner"),
+                "mode {mode:o} names the folder: {why}"
+            );
+            assert_eq!(
+                own(&file, &inner, me),
+                Ok(()),
+                "and nothing above where it is held from is asked after"
+            );
+            let linked = own(&top.join("linked"), &top, me);
+            assert!(linked.is_err(), "nor is a link to it past that folder");
+        }
+        set(&top.join("outer"), 0o755);
+
+        if !rustix::process::getuid().is_root() {
+            let why = own(&file, &top, me + 1).expect_err("another user's file");
+            assert!(why.ends_with("another user owns it"), "{why}");
+        }
+        assert!(
+            own(&inner.join("gone"), &top, me).is_err(),
+            "one that isn't there is nobody's own"
+        );
+    }
+
+    // The name is the file's word alone, so it is taken only from a
+    // file none but the node's own user may write: elsewhere the line
+    // is not dialled at all, since dialled unnamed its far end would
+    // be known by whatever it said.
+    #[tokio::test]
+    async fn a_line_names_its_machine_only_in_a_file_that_is_the_nodes_own() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let top = dir.path().canonicalize().expect("the folder, whole");
+        let within = folder(&top, "within", 0o777);
+        let set = |mode: u32| {
+            std::fs::set_permissions(&within, std::fs::Permissions::from_mode(mode)).expect("set");
+        };
+        let file = within.join("vias");
+        put(
+            &file,
+            "aquifer-link:sandbox-1 tern\naquifer-link:sandbox-2\n",
+        );
+        let mut found = Filed {
+            listed: Vec::new(),
+            file: Some(file),
+            ssh_file: None,
+            every: Duration::from_millis(10),
+            own_from: top,
+        }
+        .found();
+
+        let first = programs(&mut found, 1).await;
+        assert_eq!(
+            first[0].0.place, "sandbox-2",
+            "the line that names none is dialled as it was"
+        );
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), found.recv())
+                .await
+                .is_err(),
+            "and the one that names its machine is not, named or unnamed"
+        );
+
+        set(0o755);
+        let then = programs(&mut found, 1).await;
+        let (tern, named) = &then[0];
+        assert_eq!(
+            (tern.place.as_str(), tern.booked.as_deref()),
+            ("sandbox-1", Some("tern")),
+            "once the folder is the node's own, the line is dialled under its name"
+        );
+
+        set(0o777);
+        tokio::time::timeout(PATIENCE, named.unnamed())
+            .await
+            .expect("and its link ends once others may write the folder again");
+    }
+
+    #[tokio::test]
+    async fn a_name_is_one_machines_so_the_first_line_that_says_it_is_dialled() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let file = dir.path().join("vias");
+        put(
+            &file,
+            "aquifer-link:sandbox-1 tern\naquifer-link:sandbox-2 tern\n\
+             aquifer-link:sandbox-3 skiff\naquifer-link:sandbox-1 tern\n",
+        );
+        let mut found = Filed {
+            listed: Vec::new(),
+            file: Some(file.clone()),
+            ssh_file: None,
+            every: Duration::from_millis(10),
+            own_from: dir.path().canonicalize().expect("the folder, whole"),
+        }
+        .found();
+
+        let first = programs(&mut found, 2).await;
+        let places = |ways: &[(Program, Named)]| -> Vec<String> {
+            ways.iter().map(|(way, _)| way.place.clone()).collect()
+        };
+        assert_eq!(
+            places(&first),
+            ["sandbox-1", "sandbox-3"],
+            "the second place that says tern is not dialled, and a line said twice is one"
+        );
+
+        // The first line gone, the name is the next line's that says it.
+        put(
+            &file,
+            "aquifer-link:sandbox-2 tern\naquifer-link:sandbox-3 skiff\n",
+        );
+        let then = programs(&mut found, 1).await;
+        assert_eq!(
+            (then[0].0.place.as_str(), then[0].0.booked.as_deref()),
+            ("sandbox-2", Some("tern"))
+        );
+        tokio::time::timeout(PATIENCE, first[0].1.unnamed())
+            .await
+            .expect("and the place that held the name before is named no longer");
+    }
+
+    #[tokio::test]
+    async fn a_name_changed_takes_hold_once_its_line_is_out_and_back() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let file = dir.path().join("vias");
+        put(&file, "aquifer-link:sandbox-1 tern\n");
+        let mut found = Filed {
+            listed: Vec::new(),
+            file: Some(file.clone()),
+            ssh_file: None,
+            every: Duration::from_millis(10),
+            own_from: dir.path().canonicalize().expect("the folder, whole"),
+        }
+        .found();
+        let first = programs(&mut found, 1).await;
+        let (tern, named) = &first[0];
+        assert_eq!(tern.booked.as_deref(), Some("tern"));
+
+        put(&file, "aquifer-link:sandbox-1 osprey\n");
+        let moved = async {
+            tokio::select! {
+                () = named.unnamed() => "its link ended",
+                _ = found.recv() => "it was dialled again",
+            }
+        };
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), moved)
+                .await
+                .is_err(),
+            "a way stays held to the name it was dialled under while its line stands"
+        );
+
+        put(&file, "");
+        tokio::time::timeout(PATIENCE, named.unnamed())
+            .await
+            .expect("taken out, its link ends");
+        put(&file, "aquifer-link:sandbox-1 osprey\n");
+        let then = programs(&mut found, 1).await;
+        assert_eq!(
+            then[0].0.booked.as_deref(),
+            Some("osprey"),
+            "and put back it is dialled under the name it says now"
         );
     }
 }

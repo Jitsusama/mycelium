@@ -34776,7 +34776,7 @@ mod tests {
     /// lend names whole.
     const ONLY_SAID: &str = "this machine lends nothing to tern by the lend that names it \
                              whole, as its link only said that name: no make of this \
-                             machine's booked it";
+                             machine's booked it, and no line of its file of ways names it";
 
     /// How the first lend among `said` was answered.
     fn lent_among(said: &[Frame]) -> Option<Lent> {
@@ -34808,7 +34808,11 @@ mod tests {
         // pin left for the hello to fill.
         for (named, booked, how) in [
             (None, None, "a name only said"),
-            (Some(OnceLock::new()), None, "the first name said over a way"),
+            (
+                Some(OnceLock::new()),
+                None,
+                "the first name said over a way",
+            ),
             (Some(tern()), None, "a name a way held that no make booked"),
             (
                 Some(OnceLock::new()),

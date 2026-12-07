@@ -1649,7 +1649,8 @@ const CUTS_UNREAD: &str = "this machine's lend cuts can't be read, so it lends n
 const LENDS_NOTHING_TO: &str = "this machine lends nothing to ";
 
 /// Why `machine` is lent and handed nothing by the lend that names it
-/// whole, where no make booked its name: its link's word alone doesn't
+/// whole, where no make booked its name and no line of this node's
+/// own file of ways says it: its link's word alone doesn't
 /// say which machine asks. The lend's refusal and the hand's say it
 /// alike, and it begins as the refusal of a machine no lend names
 /// does, so a borrower on any build knows it for a refusal of its
@@ -1657,7 +1658,8 @@ const LENDS_NOTHING_TO: &str = "this machine lends nothing to ";
 fn name_only_said(machine: &str) -> String {
     format!(
         "{LENDS_NOTHING_TO}{machine} by the lend that names it whole, as its link only said \
-         that name: no make of this machine's booked it"
+         that name: no make of this machine's booked it, and no line of its file of ways \
+         names it"
     )
 }
 
