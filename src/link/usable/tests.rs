@@ -8,6 +8,13 @@ use super::*;
 const NOW: i64 = 1_796_321_306_621;
 
 impl Lives {
+    /// Where the sessions of `presences` live at `now`, those `there`
+    /// sent standing for a link's far end, a `worker` or not, built
+    /// for the one case that asks.
+    fn of(presences: &[Presence], there: &str, worker: bool, now: i64) -> Self {
+        Self::among(Arc::new(Known::of(presences, now)), there, worker)
+    }
+
     /// Whether the far end can use `body`, as [`Lives::judged`] says,
     /// for the cases below, which keep nothing of it.
     fn use_for(&self, body: &Value, earlier: impl Fn(&str) -> Option<Value>) -> bool {

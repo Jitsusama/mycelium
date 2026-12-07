@@ -10501,8 +10501,8 @@ impl<S: Store> End<S> {
     /// ([`Self::sends_to_a_worker`]).
     fn lives(&self) -> usable::Lives {
         let worker = self.sends_to_a_worker();
-        usable::Lives::of(&self.store.presences(), &self.other, worker, now())
-            .hearing(self.spoken.values())
+        let known = usable::known(&self.store.reading(), now());
+        usable::Lives::among(known, &self.other, worker).hearing(self.spoken.values())
     }
 
     /// The messages a catch-up judges: those within reach, and those the
@@ -15264,9 +15264,7 @@ mod tests {
             let body = json!({"id": id, "from": "FIRST1", "to": [to], "text": "words"});
             skiff.put_message(id, &body).expect("the message kept");
         };
-        let message_of = |frame: &Frame, id: &str| {
-            matches!(frame, Frame::Message { id: heard, .. } if heard == id)
-        };
+        let message_of = |frame: &Frame, id: &str| matches!(frame, Frame::Message { id: heard, .. } if heard == id);
         write("s-first", "FIRST1");
         let mut ends = Vec::new();
         for machine in FAR {
