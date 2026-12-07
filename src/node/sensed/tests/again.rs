@@ -184,3 +184,81 @@ fn a_sense_said_again_within_ten_minutes_takes_its_record_up() {
         "a record waits for its sense as long as senses wait their turn"
     );
 }
+
+/// What a node that starts where [`told_twice`] rested counts to once
+/// AAAAAA's one sense is said again as `said` by `cells`, the file
+/// first changed by `planted`; and that node's count as it started.
+fn counted_on(said: &BTreeMap<String, Cell>, planted: impl Fn(&mut Value)) -> (u64, u64) {
+    let (dir, tray) = told_twice();
+    let count = tray.seq();
+    let again = started_again(&dir, &tray, planted);
+    again.stand(said, 61_000);
+    (again.seq(), count)
+}
+
+#[test]
+fn a_record_that_rested_is_taken_up_by_no_other_cell_or_sense() {
+    let other = cells(&[("aaaaaa", cell("BBBBBB", &[&sense()]))]);
+    let (counted, count) = counted_on(&other, as_it_rests);
+    assert_eq!(
+        counted,
+        count + 1,
+        "another cell kept by that session, its want going by that id, is newly taken"
+    );
+    let narrowed = one(&[&format!("{TERN}/12 on=state")]);
+    let (counted, count) = counted_on(&narrowed, as_it_rests);
+    assert_eq!(counted, count + 1, "and so is another sense of that cell");
+    let kept_by_another = cells(&[("bbbbbb", cell("AAAAAA", &[&sense()]))]);
+    let (counted, count) = counted_on(&kept_by_another, as_it_rests);
+    assert_eq!(counted, count + 1, "and that cell kept by another session");
+}
+
+#[test]
+fn a_record_planted_as_no_node_rests_one_is_newly_taken() {
+    type Planted = (&'static str, fn(&mut Value));
+    let planted: [Planted; 7] = [
+        ("a count past the node's", |record| {
+            record["seq"] = json!(99);
+        }),
+        ("no count", |record| {
+            record["seq"] = json!("3");
+        }),
+        ("a unit told past the record's count", |record| {
+            record["told"][0]["seq"] = json!(99);
+        }),
+        ("a time that is none", |record| {
+            record["told"][0]["at"] = json!("yesterday");
+        }),
+        ("a time not to the second", |record| {
+            record["told"][0]["at"] = json!("1970-01-01T00:00:03.5Z");
+        }),
+        ("a field moved that the change doesn't hold", |record| {
+            record["told"][0]["changed"] = json!(["title"]);
+        }),
+        ("a unit the sense isn't of", |record| {
+            record["told"][0]["unit"] = json!(format!("{TERN}/13"));
+        }),
+    ];
+    for (what, plant) in planted {
+        let (counted, count) = counted_on(&one(&[&sense()]), |rested| {
+            if let Some(record) = rested.get_mut("records").and_then(|all| all.get_mut(0)) {
+                plant(record);
+            }
+        });
+        assert_eq!(counted, count + 1, "{what}: the sense is newly taken");
+    }
+}
+
+#[test]
+fn a_record_no_sense_takes_up_in_ten_minutes_is_let_go() {
+    let (dir, tray) = told_twice();
+    let count = tray.seq();
+    let again = started_again(&dir, &tray, as_it_rests);
+    again.stand(&BTreeMap::new(), 61_000);
+    again.stand(&one(&[&sense()]), 61_000 + RESTED_FOR);
+    assert_eq!(
+        again.seq(),
+        count + 1,
+        "a sense said ten minutes after the node's first gathering is newly taken"
+    );
+}
