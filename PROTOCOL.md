@@ -1590,13 +1590,32 @@ The lines are:
    next pace. Both cuts are the
    sender's alone, so a worker of any build takes them, and they save
    bandwidth rather than keep anything from a worker, which says its
-   own sessions' groups. One thing is kept from it: neither form
+   own sessions' groups. Two things are kept from it. Neither form
    says the session's `fence` to a machine linked as a worker, by
    its way in, since a worker is lent, nothing on one decides by
    another machine's fence, and which sessions here run unfenced
    says where a word of its own would land hardest. A fence that
    moves alone so sends a worker nothing; a lasting machine is told
-   it as it moves.
+   it as it moves. And a session whose `quest` this machine keeps
+   home (`documents: home` in the README of its own copy, read as
+   [A Quest's Open View](#a-quests-open-view) reads it, so a mark
+   that can't be read keeps it) goes to a worker as a stub without
+   `title`, `worksOn` and `subjects`, in each of which a session
+   says what its quest is called: the title of such a quest is
+   said to no room, and a session's row said it to every one. Its
+   `quest` stays, an id, and its `addresses` and `groups`, so a
+   word still reaches it; a need asked on a worker finds no such
+   session by what it works on, which is the mark's own meaning.
+   Such a session goes whole only to a worker this machine gave
+   that quest, one of whose sessions wants it as above: what a
+   worker wants it says itself, and a stub tells it the id to say,
+   so its want alone moves nothing kept home. The mark is read at
+   most once a minute a quest, so a quest newly marked is named to
+   workers for up to a minute more. A quest this machine holds
+   nothing of, as one a room began that nobody took up here, is
+   marked by nothing here and named as any. What is left out so
+   moving alone sends a worker nothing, and a machine that is no
+   worker reads such a session as it reads any.
    To an end saying `patches`, a session this link has sent goes again
    as `{"Patch": {"session", "set", "unset", "leases", "held",
    "started_by"}}`: `set` holds each field at the top of its body that
@@ -3135,7 +3154,11 @@ Three seams shape a link:
   session living through another link: it is lent, and the field
   told it only which lanes of other machines run unfenced. This
   node's own sessions go to it without theirs too, whole or cut
-  to who they are. It
+  to who they are. Nor is it told the `title` of a session living
+  through another link whose `quest` this node keeps home, as it
+  is told none of this node's own on such a quest (`Presence`
+  above): a session of the person's other machine says the
+  quest's title in its own. It
   says no `at`, and one told with it is kept without: a stub that
   said an address and the time it was written would read, at the node
   it lands on, as a session of the machine that relayed it, and each
