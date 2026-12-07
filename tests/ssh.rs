@@ -250,6 +250,66 @@ fn a_key_asking_for_no_host_fails_rather_than_being_asked_wrongly() {
     );
 }
 
+/// As [`asking`], over a line of the file of keys that says, in
+/// `word`, that its key was pinned from a way passed on to this
+/// machine.
+fn asking_from_a_way(dir: &std::path::Path, asked: &str, word: &str) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_mycelium"))
+        .args(["--realm", "work", "ssh", "--from", "kestrel", "--state"])
+        .arg(dir)
+        .env("SSH_ORIGINAL_COMMAND", asked)
+        .env("MYCELIUM_FROM_A_WAY", word)
+        .env("XDG_RUNTIME_DIR", dir)
+        .env_remove("AGENTS_RUNTIME_DIR")
+        .output()
+        .expect("mycelium runs")
+}
+
+// Machine security's ruling fee457a0, 7 December 2026: an attach is
+// a hand at a session's terminal, and a key a way pinned is a
+// machine's word, never a hand's, under whatever name the way gave
+// it, the maker's among them. So a line that says its key came from
+// a way, in any word or in none, joins no session by any of the
+// words a key may ask one in: it is told so in words of its own,
+// before a hold, a host or this machine's node is looked for, and
+// the refusal is kept as any other is.
+#[test]
+fn a_key_a_way_pinned_joins_no_session_however_it_asks() {
+    const JOINS_NONE: &str = "kestrel's key here was pinned from a way passed on to this \
+        machine, which is the word of whichever machine passed it on, so it joins no \
+        session: one is joined only over a key a hand pinned";
+    let asks = [
+        "mycelium --realm work attach 0123abcd",
+        "mycelium --realm work holds 0123abcd attach",
+        "mycelium --realm work attach --host work-attended --session s1",
+        "mycelium --realm work attach --on tern 0123abcd",
+    ];
+    for word in ["1", ""] {
+        for asked in asks {
+            let dir = tempfile::tempdir().expect("a temporary folder");
+            let attaching = asking_from_a_way(dir.path(), asked, word);
+            let refusal = String::from_utf8_lossy(&attaching.stderr);
+            assert_eq!(attaching.status.code(), Some(1), "{asked}: {refusal}");
+            assert!(
+                refusal.contains(JOINS_NONE),
+                "{asked}, its line saying {word:?}: {refusal}"
+            );
+            let kept = std::fs::read_to_string(dir.path().join("refused-keys.jsonl"))
+                .expect("the refusal is kept");
+            let line: serde_json::Value = serde_json::from_str(kept.trim()).expect("one line");
+            assert_eq!(
+                (&line["from"], &line["asked"], &line["why"]),
+                (
+                    &serde_json::json!("kestrel"),
+                    &serde_json::json!(asked),
+                    &serde_json::json!(JOINS_NONE)
+                ),
+                "who asked what, and why it was refused: {kept}"
+            );
+        }
+    }
+}
+
 #[test]
 fn the_build_a_program_runs_as_is_said_with_no_realm_or_environment() {
     // As a link's far end asks the program its search path names.
