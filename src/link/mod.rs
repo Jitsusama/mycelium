@@ -38915,6 +38915,90 @@ mod tests {
         );
     }
 
+    // Sibling rooms' links with each other drop and are dialled again
+    // within seconds where one of a pair runs a build that takes the
+    // other's dial over. K205V7 read fifteen siblings leave one room's
+    // `links` one at a time on 7 December 2026 and return 1 to 4
+    // seconds on, four to nine times each in five minutes, the room
+    // saying its machine to its home at each, and its home choosing
+    // that room's stubs again at each. A home holds a machine a room
+    // linked off its stubs for twenty seconds after the room last
+    // said so, so a link said gone at once gains the room no stub. So
+    // a sibling whose link drops is said still as one whose session
+    // ended is.
+    #[tokio::test(start_paused = true)]
+    async fn a_room_says_it_links_a_sibling_still_whose_link_drops_and_comes_back() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let store = Memory::default();
+        let (mut lines, _far, _ended) = skiff_linking_wren(&store, dir.path()).await;
+
+        let left = now();
+        store.mark_ended("wren", left).expect("the drop marked");
+        store::out_of_reach(&store, "wren", left, Some(left));
+        tokio::time::sleep(4 * LOOK_EVERY).await;
+        let mut heard = said_before(&store, &mut lines, "tide01").await;
+        store
+            .mark_admitted("wren", now())
+            .expect("wren's link let in again");
+        store
+            .put_presence("wren01", "wren", &wrens_seat())
+            .expect("wren's session kept again");
+        heard.extend(said_before(&store, &mut lines, "tide02").await);
+
+        let moved: Vec<_> = heard.iter().filter_map(links_said).collect();
+        assert!(
+            moved.is_empty(),
+            "wren's link dropped and came back four seconds on, within the time an \
+             end is held, so skiff says to tern no machine it links moved: {moved:?}"
+        );
+    }
+
+    // The wait for a link that dropped is as long as an end is held
+    // and no longer, as it is for a session that ended: a sibling
+    // whose link stays down is said gone at the first look after.
+    #[tokio::test(start_paused = true)]
+    async fn a_room_says_a_sibling_gone_whose_link_stayed_down_as_long_as_an_end_is_held() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let store = Memory::default();
+        let (mut lines, _far, _ended) = skiff_linking_wren(&store, dir.path()).await;
+
+        let (began, left) = (tokio::time::Instant::now(), now());
+        store.mark_ended("wren", left).expect("the drop marked");
+        store::out_of_reach(&store, "wren", left, Some(left));
+        heard_until(&mut lines, |frame| links_said(frame) == Some(Vec::new())).await;
+
+        let took = began.elapsed();
+        assert!(
+            took >= ENDS_AFTER && took < ENDS_AFTER + 2 * LOOK_EVERY,
+            "wren's link stayed down with its session held out of reach, so skiff \
+             says it links it no longer once the time an end is held is up, at the \
+             first look after: {took:?}"
+        );
+    }
+
+    // A room's own node that stops, as to take a build, ends its links
+    // with no drop marked and marks each session held through them out
+    // of reach, and the room's end with its home runs on apart. Its
+    // links are dialled again as it starts, so each is said still as
+    // long as any that dropped.
+    #[tokio::test(start_paused = true)]
+    async fn a_room_says_a_sibling_gone_as_late_whose_session_went_out_of_reach_unmarked() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let store = Memory::default();
+        let (mut lines, _far, _ended) = skiff_linking_wren(&store, dir.path()).await;
+
+        let (began, left) = (tokio::time::Instant::now(), now());
+        store::out_of_reach(&store, "wren", left, Some(left));
+        heard_until(&mut lines, |frame| links_said(frame) == Some(Vec::new())).await;
+
+        let took = began.elapsed();
+        assert!(
+            took >= ENDS_AFTER && took < ENDS_AFTER + 2 * LOOK_EVERY,
+            "wren's session is held out of reach with no drop marked, so skiff says \
+             it links it no longer once the time an end is held is up: {took:?}"
+        );
+    }
+
     /// What the log says of an end whose word that it made this
     /// machine is taken as unsaid against the record.
     const AGAINST_ITS_RECORD: &str = "whose record names another as the machine that made it";
