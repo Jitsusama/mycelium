@@ -1,8 +1,8 @@
 //! What the walk that says which quests an end reaches reads of this
 //! machine's quests, each the same whichever machine is asked of.
 
-#[cfg(test)]
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::io;
 
 use crate::node::document::kept_home;
@@ -22,11 +22,23 @@ pub(super) struct Stood {
 /// What the walk reads of this machine's quests to judge by, each
 /// the same whichever machine is asked of: a quest's ledger, the
 /// quests its README and those above it name, and whether it keeps
-/// its documents home. Whether a machine was given a quest, a quest
-/// was begun by a worker or its share was stopped is never read
-/// through here: each is asked where it is weighed.
+/// its documents home. Each is read once and kept for as long as
+/// this is: one look's judging, which asks of every machine this one
+/// made for every quest and read each README and ledger over for
+/// each. Whether a machine was given a quest, a quest was begun by a
+/// worker or its share was stopped is never read through here: each
+/// is asked where it is weighed, so no judgement is made from a mark
+/// kept.
 #[derive(Default)]
 pub(super) struct Reads {
+    /// What each quest's ledger says, or why it couldn't be read.
+    ledgers: RefCell<HashMap<String, Result<Stood, String>>>,
+    /// The quest each one's README names above it, or why it couldn't
+    /// be read: the error's kind and its words, as an error is no
+    /// copy of itself.
+    named: RefCell<HashMap<String, Result<Option<String>, (io::ErrorKind, String)>>>,
+    /// Whether each keeps its documents home.
+    kept_home: RefCell<HashMap<String, bool>>,
     /// Each read made, for a test to count.
     #[cfg(test)]
     pub(super) made: RefCell<Vec<String>>,
@@ -36,15 +48,20 @@ impl Reads {
     /// What the ledger of the quest `id` says, or why it can't be
     /// read, as the log says it.
     pub(super) fn ledger(&self, ledgers: &Ledgers, id: &str) -> Result<Stood, String> {
+        if let Some(read) = self.ledgers.borrow().get(id) {
+            return read.clone();
+        }
         #[cfg(test)]
         self.made.borrow_mut().push(format!("ledger {id}"));
-        match ledgers.look(id) {
+        let read = match ledgers.look(id) {
             Ok(ledger) => Ok(Stood {
                 above: ledger.above,
                 wrote_readme: wrote_readme(&ledger),
             }),
             Err(error) => Err(format!("{id}'s ledger can't be read: {error}")),
-        }
+        };
+        self.ledgers.borrow_mut().insert(id.to_owned(), read.clone());
+        read
     }
 
     /// The quests above `id` ([`Places::above_read`]), and, where the
@@ -59,16 +76,28 @@ impl Reads {
     /// The quest the README of the quest `id` names above it
     /// ([`Places::named_above`]).
     fn named_above(&self, places: &Places, id: &str) -> io::Result<Option<String>> {
+        let again = |(kind, why): (io::ErrorKind, String)| io::Error::new(kind, why);
+        if let Some(read) = self.named.borrow().get(id) {
+            return read.clone().map_err(again);
+        }
         #[cfg(test)]
         self.made.borrow_mut().push(format!("readme {id}"));
-        places.named_above(id)
+        let read = places.named_above(id);
+        let read = read.map_err(|error| (error.kind(), error.to_string()));
+        self.named.borrow_mut().insert(id.to_owned(), read.clone());
+        read.map_err(again)
     }
 
     /// Whether the quest `id` keeps its documents home ([`kept_home`]).
     pub(super) fn kept_home(&self, places: &Places, id: &str) -> bool {
+        if let Some(read) = self.kept_home.borrow().get(id) {
+            return *read;
+        }
         #[cfg(test)]
         self.made.borrow_mut().push(format!("home {id}"));
-        kept_home(&places.quests, id)
+        let read = kept_home(&places.quests, id);
+        self.kept_home.borrow_mut().insert(id.to_owned(), read);
+        read
     }
 }
 
