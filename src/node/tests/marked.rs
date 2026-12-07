@@ -232,7 +232,12 @@ async fn a_running_node_that_couldnt_say_it_keeps_records_does_by_the_clock() {
     let (id, body) = mesh::written(&asking("SKIFF2", Intent::Fyi, None), 1);
     store.send_here(&id, body);
     store.refuse_spoken(Some(io::ErrorKind::PermissionDenied));
-    let (_stop, _node) = alone(&store, "skiff", &dir.path().join("work.sock"));
+    // A socket binds only in a folder of its owner's alone.
+    let folder = dir.path().join("skiff");
+    DirBuilderExt::mode(&mut fs::DirBuilder::new(), 0o700)
+        .create(&folder)
+        .expect("the machine's folder, its owner's alone");
+    let (_stop, _node) = alone(&store, "skiff", &folder.join("work.sock"));
     let tried = async {
         while store.messages_read() == 0 {
             tokio::time::sleep(Duration::from_secs(1)).await;
