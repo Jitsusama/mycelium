@@ -675,6 +675,22 @@ mod tests {
             .expect("the machine")
     }
 
+    // A limit this build doesn't know, kept as its queue said it, is
+    // a limit the machine is past.
+    #[test]
+    fn a_load_past_a_limit_unknown_here_is_over() {
+        let one = machine("osprey", 12, 48, 41, 10.0, 40);
+        let mut said = serde_json::to_value(&one).expect("a machine is json");
+        said["room"]["over"] = serde_json::json!(["disk"]);
+        let one: Machine = serde_json::from_value(said).expect("the machine reads");
+        let load = load(&one, &[], now());
+        assert_eq!(
+            (load.over, serde_json::to_value(&load.past).expect("json")),
+            (true, serde_json::json!(["disk"])),
+            "over, and past the limit as it was said"
+        );
+    }
+
     #[test]
     fn a_load_says_each_limit_it_is_past_once_and_an_older_one_parses() {
         let past = |over: Option<Vec<Limit>>| {

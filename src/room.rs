@@ -966,21 +966,20 @@ mod tests {
         );
     }
 
-    // A later queue may name a limit this build doesn't know, and read
-    // strictly in another machine's word that cost a reader the
-    // machine, and with it every machine in the answer.
+    // A later queue may name a limit this build doesn't know. Left
+    // out, the room read as under it, and the node kept and passed
+    // the room on without the word, so a reader behind it that knew
+    // the limit read a room past none.
     #[test]
-    fn a_limit_unknown_here_in_a_room_said_is_left_out_and_the_rest_read() {
+    fn a_limit_unknown_here_in_a_room_said_is_kept_as_it_was_said() {
         let room = said(&record(1, KEPT_AT), KEPT_AT + 30).expect("a room");
         let mut later = serde_json::to_value(&room).expect("a room is json");
         later["over"] = serde_json::json!(["disk", "cpu", 7, "disk"]);
-        let read = serde_json::from_value::<Room>(later)
-            .map(|room| room.over)
-            .map_err(|refused| refused.to_string());
+        let read: Room = serde_json::from_value(later).expect("the room reads");
         assert_eq!(
-            read,
-            Ok(Some(vec![Limit::Cpu])),
-            "the limit known here is kept"
+            serde_json::to_value(&read).expect("a room is json")["over"],
+            serde_json::json!(["disk", "cpu", "disk"]),
+            "each word is passed on as it was said, in its order"
         );
         let told: Vec<String> = (crate::lines::said().into_iter())
             .filter(|line| line.contains("a limit a room is past"))
@@ -989,11 +988,11 @@ mod tests {
             told,
             [
                 "a limit a room is past was said as `disk`, which this build doesn't know and \
-                 is left out, so the room reads as under it",
+                 is kept as said, so the room reads as past a limit",
                 "a limit a room is past was said as a number, which this build doesn't know \
                  and is left out, so the room reads as under it",
             ],
-            "and each left out is said once"
+            "and each is said once"
         );
     }
 

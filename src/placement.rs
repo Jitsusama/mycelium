@@ -4566,6 +4566,51 @@ pub(crate) mod tests {
         );
     }
 
+    // A limit left out read the room as under it, so work went
+    // first to a machine whose queue had said it was past one.
+    #[test]
+    fn a_machine_past_a_limit_unknown_here_ranks_with_those_over() {
+        let past = |machine: Machine| {
+            let mut said = serde_json::to_value(&machine).expect("a machine is json");
+            said["room"]["over"] = serde_json::json!(["disk"]);
+            serde_json::from_value::<Machine>(said).expect("the machine reads")
+        };
+        let osprey = past(machine("osprey", "linux", 60, &[]));
+        let realm = [osprey, machine("kestrel", "linux", 2, &[])];
+        let Placement::Placed {
+            machine: chosen,
+            passed,
+        } = place(&needing(Vec::new()), &realm)
+        else {
+            panic!("kestrel takes it")
+        };
+        assert_eq!(
+            chosen, "kestrel",
+            "one under every limit goes before one past a limit this build doesn't know"
+        );
+        let rather_not: Vec<(&str, &str)> = (passed[0].because.iter())
+            .filter_map(|why| match why {
+                Because::RatherNot(taint) => Some((taint.key.as_str(), taint.why.as_str())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            rather_not,
+            [(
+                "limit-unknown",
+                "it is past its queue's `disk` limit, which this build doesn't know"
+            )],
+            "osprey says which: {passed:?}"
+        );
+        let mut tolerant = needing(Vec::new());
+        tolerant.tolerates = vec!["limit-unknown".to_owned()];
+        assert_eq!(
+            placed(&place(&tolerant, &realm)),
+            Some("osprey"),
+            "and work that tolerates it sees no limit there"
+        );
+    }
+
     #[test]
     fn a_machine_whose_room_is_unheard_goes_after_one_heard_lately() {
         let mut kestrel = machine("kestrel", "linux", 60, &[]);

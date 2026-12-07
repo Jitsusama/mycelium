@@ -1721,6 +1721,17 @@ mod tests {
     }
 
     #[test]
+    fn a_limit_unknown_here_is_named_as_it_was_said_among_whats_worth_a_look() {
+        let mut said = serde_json::to_value(kestrel()).expect("a machine is json");
+        said["room"]["over"] = json!(["memory", "disk"]);
+        let past: Machine = serde_json::from_value(said).expect("the machine reads");
+        assert_eq!(
+            worth_a_look(&past, &look(120)),
+            ["kestrel is at its queue's memory and `disk` limit, so it starts no more heavy work"],
+        );
+    }
+
+    #[test]
     fn an_ailing_health_and_an_unsettled_update_are_worth_a_look() {
         let mut ailing = kestrel();
         ailing.room = None;

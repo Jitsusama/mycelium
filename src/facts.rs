@@ -2388,6 +2388,11 @@ mod tests {
             (&HeldFor::AsBooked, Some(&[][..])),
             "held as it is booked, with no accelerator of a kind known here"
         );
+        assert_eq!(
+            serde_json::to_value(osprey).expect("a machine is json")["room"]["over"],
+            serde_json::json!(["disk"]),
+            "and its room is passed on past the limit as it was said"
+        );
     }
 
     #[test]
