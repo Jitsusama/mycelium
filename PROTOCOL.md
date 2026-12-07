@@ -15422,9 +15422,13 @@ starts or loads again, so a sense that only the look's silence shuts,
 one the fence its cell claims and was seen in would open, isn't
 refused at once: it is lowered if it was taken, held by no cell and
 judged again each second, and refused in those words only once the
-look has left its cell out for half a minute. The log says once, as
+look has left its cell out for half a minute, and stays refused while
+it does. A sense its source could never answer waits on no look. Its
+cell is told nothing of the wait: a sense that waits is in nothing
+the cell reads, until it is there taken or refused. The log says, as
 the wait begins, whose fence the look didn't tell and how many of its
-senses wait. Each of two presences that name one session is
+senses wait, where a line has room and no cell waits on that room.
+Each of two presences that name one session is
 still a cell of its own, so each senses what is open to every cell and
 neither takes the other's place. No look is made where no cell says a
 sense, nor where no unit is open, when every sense is refused saying

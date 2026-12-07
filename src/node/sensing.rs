@@ -343,7 +343,8 @@ pub(super) fn sensing<'a>(sessions: &'a [Session], here: &str) -> Vec<(&'a Sessi
 /// ([`changes::answers`]) or a unit of a source the table says
 /// ([`Sources::answers`](crate::sense::Sources::answers)), so no cell
 /// waits on it. Only a sense the look alone shuts waits
-/// ([`Cell::unshown`]).
+/// ([`Cell::unshown`]), and only one its source could answer: any
+/// other is refused at once, saying the fence.
 pub(super) fn taken_by(asked: Asked, address: &str, open: &Open, fence: Fence) -> Cell {
     let mut cell = Cell {
         address: address.to_owned(),
@@ -365,7 +366,8 @@ pub(super) fn taken_by(asked: Asked, address: &str, open: &Open, fence: Fence) -
             continue;
         }
         let (why, named) = shut_to(unit, open, fence);
-        let waits = matches!(fence, Fence::Unshown(known) if open.opens(unit, known));
+        let waits = matches!(fence, Fence::Unshown(known) if open.opens(unit, known))
+            && unanswered(&wanted, open).is_none();
         let refused = Refused {
             id: wanted.id,
             why,
@@ -601,9 +603,14 @@ impl Held {
     /// at this gathering, as of `now`, each counted against its cell's
     /// bound and all cells' as a sense's line is ([`Pace`]). Where
     /// either has no room it goes unsaid: the wait ends within an
-    /// [`UNSHOWN_AT_MOST`], in lines of its own.
+    /// [`UNSHOWN_AT_MOST`], in lines of its own. None is said while a
+    /// cell waits on room for its senses' lines, so no session that
+    /// begins to wait takes room ahead of one.
     fn look_said(&mut self, on_look: &[LookedFor], pace: Pace, now: i64) -> Vec<String> {
         let mut lines = Vec::new();
+        if !self.waits.is_empty() {
+            return lines;
+        }
         for waits in on_look.iter().filter(|waits| waits.began) {
             let counted_by = counted_by(&waits.session).to_owned();
             let said = self.paced.entry(counted_by).or_default();
@@ -641,9 +648,10 @@ struct LookedFor {
 /// counted in `looks`, from the first gathering at which it did:
 /// within an [`UNSHOWN_AT_MOST`] of that, what waits is left out of
 /// its cell, neither taken nor refused; past it, each is refused, so
-/// no cell waits for longer on a look that never tells. A session
-/// none of whose senses wait is forgotten, so a look that tells and
-/// then stops is waited on anew.
+/// no cell waits for longer on a look that never tells, and they stay
+/// refused while the look leaves it out, whatever the clock does. A
+/// session none of whose senses wait is forgotten, so a look that
+/// tells and then stops is waited on anew.
 fn look_waited(
     cells: &mut BTreeMap<String, Cell>,
     looks: &mut BTreeMap<String, i64>,
@@ -666,6 +674,9 @@ fn look_waited(
         let since = looks.entry(session.clone()).or_insert(now);
         *since = (*since).min(now);
         if now.saturating_sub(*since) >= UNSHOWN_AT_MOST {
+            // Dated before any clock, so one set back takes back no
+            // refusal.
+            *since = i64::MIN;
             cell.refused.extend(unshown);
             continue;
         }
