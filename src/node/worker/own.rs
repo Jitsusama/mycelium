@@ -446,6 +446,10 @@ pub(super) fn ending(
     }
 }
 
+/// What a process that runs in no hold the node keeps is told
+/// ([`hold_of`]).
+pub(super) const NO_HOLD: &str = "this process runs in no hold here";
+
 /// The id of the one hold kept in `held` whose program process `pid`
 /// runs in, as `processes` tell its forebears, or why there is none: it
 /// may run in none, or the holds may nest, when its nearest isn't known.
@@ -456,7 +460,7 @@ pub(super) fn hold_of(held: &Path, pid: i32, processes: &Processes) -> Result<St
         .filter(|one| super::super::runs_in(&holds, &one.id, pid, processes).is_ok());
     match (within.next(), within.next()) {
         (Some(one), None) => Ok(one.id.clone()),
-        (None, _) => Err("this process runs in no hold here".to_owned()),
+        (None, _) => Err(NO_HOLD.to_owned()),
         (Some(_), Some(_)) => Err("this process runs in more than one hold here".to_owned()),
     }
 }

@@ -126,6 +126,38 @@ pub(super) fn reader<S: Store>(shared: &Shared<S>, asker: Asker) -> Result<(Stri
     judged
 }
 
+/// The hold the process `asker` names runs in where it reads the realm
+/// ([`reader`]), or none where it runs in no hold the node keeps, for
+/// an ask a process in no hold is answered too: a quest's view
+/// ([`crate::wire::View`]), which a unit or a timer of the worker's
+/// own account asks with no session to ask through. A process below
+/// any hold the node keeps, however deep, is judged by that hold as
+/// every reader is, a strict one refused among them, and never as one
+/// in no hold; one in more than one hold is refused as ever. Which it
+/// is, is the kernel's word of the asking process's forebears, and it
+/// is that process only where it started when the one that connected
+/// did.
+pub(super) fn viewer<S: Store>(shared: &Shared<S>, asker: Asker) -> Result<Option<String>, String> {
+    let (pid, started) = asker;
+    match own::hold_of(&shared.held, pid, &shared.processes) {
+        Err(why) if why == own::NO_HOLD => {}
+        _ => return reader(shared, asker).map(|(held, _)| Some(held)),
+    }
+    let why = if !shared.starts_apart {
+        "this node's sessions run as its own account, so none is told from a process in no \
+         hold; the realm is read on the node's own socket"
+    } else if started.is_none() || super::super::started_at(Some(pid), &shared.processes) != started
+    {
+        "the process that asked can't be told from one that took its number since"
+    } else {
+        return Ok(None);
+    };
+    told(format!(
+        "a process in no hold here was refused a quest's view: {why}"
+    ));
+    Err(why.to_owned())
+}
+
 /// [`reader`], saying nothing to the node's log.
 fn judged<S: Store>(shared: &Shared<S>, (pid, started): Asker) -> Result<(String, Kind), String> {
     let held = own::hold_of(&shared.held, pid, &shared.processes)?;
