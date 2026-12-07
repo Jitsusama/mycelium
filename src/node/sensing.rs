@@ -3672,6 +3672,108 @@ mod tests {
         );
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn a_wait_open_as_a_node_starts_again_is_answered_only_past_its_count() {
+        use crate::wire::Response;
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let receptors = dir.path().join("receptors");
+        let (one, mine) = ((58, 500), format!("{TERN}/12"));
+        runs_pi(dir.path(), one, "aaaaaa", "HOME=/home/jsama\0");
+        let started = || {
+            let shared = sensing_node_keeping(dir.path(), Some(receptors.clone()));
+            let store = &shared.store;
+            store.start_here("aaaaaa", presence("AAAAAA", Some(one), &[&mine]), true);
+            shared
+        };
+        let shared = started();
+        let (open, _) = Open::read(shared.sensing.file.as_deref(), &shared.runs.declarers);
+        shared.gather_senses_once(&open).await;
+        let before = shared.sensing.tray.seq();
+        let line = json!({"unit": mine, "fields": {"draft": "no"}});
+        let found = shared.sensing.tray.found("changes", &[line], 2_000);
+        assert_eq!(found.map(|found| found.moved), Ok(1));
+        let told = shared.sensing.tray.seq();
+        assert!(told > before, "the cell's record moved");
+        shared.sensing.tray.rest().expect("it rests");
+
+        // The node starts again, and the cell asks before its sense
+        // is gathered: once having read the move, and once behind it.
+        let mut again = started();
+        (again.client, again.client_started) = (Some(one.0), Some(one.1));
+        let wait = |after: u64| {
+            let shared = again.clone();
+            tokio::spawn(async move { shared.sensed_within("AAAAAA".to_owned(), after, 30).await })
+        };
+        let (behind, read) = (wait(before), wait(told));
+        settled().await;
+        assert!(
+            !behind.is_finished() && !read.is_finished(),
+            "no sense of the cell's is held yet, so both wait"
+        );
+        again.gather_senses_once(&open).await;
+        let answered = tokio::time::timeout(Duration::from_secs(1), behind).await;
+        let Ok(Ok(Ok(Response::Sensed(moved)))) = answered else {
+            panic!("a wait behind its record is answered as the record is held: {answered:?}");
+        };
+        assert_eq!(
+            moved[0]["seq"],
+            json!(told),
+            "at the count it moved at: {moved:?}"
+        );
+        settled().await;
+        assert!(
+            !read.is_finished(),
+            "and a wait that read the record is told nothing by the node's start"
+        );
+    }
+
+    #[test]
+    fn a_node_says_once_how_the_records_that_rested_went() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let folder = dir.path().join("receptors");
+        let sensing = Sensing::at(None).resting_in(Some(&folder));
+        let held = |address: &str, said: &str| {
+            let cell = taken(address, &[said], Kind::None);
+            (address.to_ascii_lowercase(), cell)
+        };
+        let (twelve, all) = (format!("{TERN}/12"), TERN.to_owned());
+        let three = [
+            held("AAAAAA", &twelve),
+            held("BBBBBB", &all),
+            held("CCCCCC", &twelve),
+        ];
+        sensing.keep(BTreeMap::from(three.clone()), 1_000);
+        sensing.tray.rest().expect("it rests");
+
+        let again = Sensing::at(None).resting_in(Some(&folder));
+        let of_rested = |lines: Vec<String>| -> Vec<String> {
+            let rested = |line: &String| line.contains("rested as this node started");
+            lines.into_iter().filter(rested).collect()
+        };
+        // One says its sense again, one another sense, and one none.
+        let [first, _, _] = three.clone();
+        let two = BTreeMap::from([first, held("BBBBBB", &twelve)]);
+        assert_eq!(
+            of_rested(again.keep(two.clone(), 61_000)),
+            [""; 0],
+            "nothing while a record still waits for its sense"
+        );
+        assert_eq!(
+            of_rested(again.keep(two.clone(), 61_000 + 10 * 60 * 1000)),
+            [
+                "mycelium: records of what cells sense that rested as this node started: 3, of \
+              them taken up as rested 1, newly taken 1, let go untaken 1, not ones a node \
+              rests 0"
+            ],
+            "how each went, once none waits"
+        );
+        assert_eq!(
+            of_rested(again.keep(two, 61_000 + 11 * 60 * 1000)),
+            [""; 0],
+            "once"
+        );
+    }
+
     /// Lets every task run until each waits on something. The clock is
     /// paused, so it moves only once none has work left, and then no
     /// further than this.
