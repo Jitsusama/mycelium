@@ -30855,6 +30855,11 @@ mod tests {
             Some(marked.as_str()),
             "the README whose mark an answer reads stands"
         );
+        let beside = skiff.read(&theirs_beside("README.md", "kestrel"));
+        assert!(
+            beside.is_some_and(|beside| beside.len() > 1 << 20),
+            "and the worker's crossed whole, and is beside it"
+        );
     }
 
     // A worker's README written apart from this end's, and without
