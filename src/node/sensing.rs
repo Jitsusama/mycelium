@@ -2541,6 +2541,46 @@ mod tests {
         );
     }
 
+    // The line says how long is left of the wait as it is said, and
+    // that a look that tells first refuses nothing, so a reader
+    // needn't know when the wait began to know when it ends.
+    #[test]
+    fn a_look_line_says_what_is_left_of_its_wait() {
+        let twelve = format!("{TERN}/12");
+        let three = format!("{SKIFF}/3");
+        let seen = BTreeMap::from([("aaaaaa".to_owned(), Kind::None)]);
+        let sessions = [cell("AAAAAA", "skiff", "idle", &[&twelve, &three])];
+        let judged = || gathered(&sessions, "skiff", &open(), &BTreeMap::new(), &seen);
+        let left = |seconds: &str| {
+            format!(
+                "mycelium: the look at this machine's processes didn't tell the fence of \
+                 AAAAAA, with 1 sense waiting on it, refused in {seconds} unless a look \
+                 tells it first"
+            )
+        };
+
+        let sensing = Sensing::at(None);
+        assert_eq!(
+            sensing.keep(judged(), 1_000)[1..],
+            [left("30 seconds")],
+            "said as the wait begins, the whole half minute is left"
+        );
+        for (within, at, seconds) in [(1_000, 1_001, "29 seconds"), (29_000, 29_001, "1 second")] {
+            let pace = Pace {
+                most: 1,
+                within,
+                ..Pace::default()
+            };
+            let sensing = Sensing::paced(None, pace);
+            sensing.keep(judged(), 1);
+            assert_eq!(
+                sensing.keep(judged(), at),
+                [left(seconds)],
+                "said once its cell has room, what is left of the wait then"
+            );
+        }
+    }
+
     #[test]
     fn a_sense_said_anew_under_its_id_is_said_lowered_and_taken() {
         let sensing = Sensing::at(None);
