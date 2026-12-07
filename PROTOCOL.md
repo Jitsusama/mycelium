@@ -12723,7 +12723,10 @@ a machine handed nothing and then cut off, or named by no lend, has
 its tokens taken away within that look, and one whose cut is lifted
 is fed again then. Over a link that feeds nothing, as one to an end
 that is no worker, the machine is fed nothing either side of a cut,
-so the cut says no take-back anew. The worker's log says of each
+so the cut says no take-back anew. No token stands by that: one
+link carries a machine at a time, so such a link carries it alone,
+and a take-back it said before the cut, carrying none, took away
+each token a link before it had fed. The worker's log says of each
 token so taken away that a take-back fed this machine nothing. A
 node takes its hands and its
 looks on one thread, and a hand's turn waits on nothing, so no
