@@ -15660,19 +15660,86 @@ what intent, in answer to what and in what words. A file rewritten
 under an id the node said is refused as one it never said is, and so
 is a receptor's. So a question laid in the messages folder under the
 node's name starts no cell's turn on this machine through the node.
-A link asks the node nothing of a line: it carries what the messages
-folder holds, a line under this node's name among them, and the node
-at the other end takes it, as it holds only its own machine's name
-so. A link handed a line under the name of the node it reaches
+A link carries what the messages folder holds, but of the lines under
+this node's name only those the node's record holds, and the node at the
+other end takes each, as it holds only its own machine's name so. The
+record is kept among the node's claims, in `spoken-own/`, a folder of
+the node's account alone: one file a line, named by the line's id and
+holding a digest of all a node reads of the line. The node writes a
+line's record before it writes the line, and so does a link or a share
+for a line it writes under that name; where the record can't be kept the
+line isn't written. A line kept under the node's name with no record, or
+that says other than its record holds, or that reads as no message, was
+laid by another hand: no link sends it, and each link says so once, of
+the first, as the node's log does below.
+
+This rests on what a fence shows its sessions: the claims read-only at
+most. The folder's mode keeps other accounts out, never a session of the
+node's own account, so whoever builds the fence holds that, and nothing
+here tests it. A session with no fence may write a record as the node
+does. A record speaks for its line's id and all the line says, for as
+long as it is kept: a file laid again under that id, saying the same, is
+the node's line again.
+
+A record is let go once its line was sent a week before and its file is
+kept no longer, as a node says it keeps records and at each tidy of the
+messages, and with it each write left staged in the folder over an hour.
+None is let go while no record is of a line sent within the week, since
+a clock ahead makes each look old.
+
+Where the store can't tell, as where the folder of records or a record
+can't be read, the line is neither the node's nor another hand's. A link
+leaves it and asks again at each catch-up, which each keep brings a
+minute apart, and says so once. The node takes it at no read, says so
+once, and judges it again only when it next reads the messages folder
+whole, which a watch that missed a change brings and its next start
+does: nothing tells a node of a record that reads again, so until one of
+those the line is taken by no session here.
+
+A node that keeps records says so by `node.keeps-spoken` among the
+claims, written in its first read of the messages folder whole, as it
+starts, once the folder of records is had, and never taken away; it
+holds when the first did, which nothing reads. Until it stands, as
+beside a node from before, which keeps none, every line under the node's
+name reads as the node's and is carried as any other. The node that
+first lays it keeps a record of each such line the folder holds then,
+whoever laid it, since each read as the node's until then. One whose
+record can't be kept, as one whose id is too long to stage a write
+under, is left with none, and the log says how many: the mark is laid
+all the same. A node that can't lay it says once what follows and tries
+again at each read of the folder whole: where no mark stands, every line
+under its name reads as the node's still, and that is so wherever the
+claims can't be reached safely, as where another account may write on
+the way to them; where one stands, or what is in its place can't be
+read, no line under the name is taken or sent on, and the node says
+none, until the records can be had.
+
+Once the mark stands only a node's start makes the folder of records.
+One lost since is told as that, never as a folder holding no record:
+nothing under the name is taken, sent or said until a node starts, which
+makes it again, empty, so each line kept before then is none the node
+said.
+
+An end from before, still answering beside a node that keeps records,
+writes its lines with none, and they are refused as laid ones are until
+its link is dialled again. A machine that runs an older build's node
+again takes `node.keeps-spoken` away first: that node keeps no record,
+so a later build's end would send on none of its lines. Nothing checks
+that it was done. The record speaks for this machine's node's name
+alone: a file laid here under another machine's node's name, or under a
+spelling that reads as one, is carried and taken as any line is.
+
+A link handed a line under the name of the node it reaches
 refuses it, as it refuses a receptor's, unless its machine holds a
 line of that id already, as it does one its node said that a far end
 carries back, which it leaves as held and puts nothing of: so no link
 lays in the messages folder, where a seat reads at its next turn, a
 line a far end handed it under its own node's name. One kind is
-taken unsaid, since a link and a share tell a sender of a refusal so by
-paths of their own: a finding that answers nothing, replaces nothing,
-ends no hold, crosses no realm and invites nobody, which wakes no
-parked seat. After a restart the node's earlier questions and answers
+taken though this node didn't say it, since a link and a share tell a
+sender of a refusal so by paths of their own: a finding that answers
+nothing, replaces nothing, ends no hold, crosses no realm and invites
+nobody, which wakes no parked seat, where the record holds all it
+says. After a restart the node's earlier questions and answers
 drop out of what it serves, as its signals do, and a desk's standing
 change is asked of its cell again at the next pass. The node's log
 says each line it refuses under its own name, by the first 80

@@ -1701,6 +1701,8 @@ async fn run_paced(
         judging: Judging::default(),
         unended: BTreeSet::new(),
         told_first: HashSet::new(),
+        unsure_said: std::sync::Once::new(),
+        unheld_said: std::sync::Once::new(),
         health: health_of(starting.as_ref()),
         declared: declared_of(starting.as_ref()),
         heard_declared: declared_heard::DeclaredHeard::default(),
@@ -4485,6 +4487,14 @@ struct End<S: Store> {
     /// every other session's, once, at the first pass that tells of
     /// it.
     told_first: HashSet<String>,
+    /// Run when the log is told that the store couldn't tell whether
+    /// this machine's node said a line kept under its name: once a
+    /// link.
+    unsure_said: std::sync::Once,
+    /// Run when the log is told that a line kept under this machine's
+    /// node's name isn't sent, the store holding no record of it:
+    /// once a link.
+    unheld_said: std::sync::Once,
     /// The unkept a worker said while what judges them couldn't be read:
     /// each gets in only once the carries told say this machine's node
     /// carried its session to the other end, and is dropped where they
@@ -5527,6 +5537,96 @@ impl<S: Store> End<S> {
         false
     }
 
+    /// Writes `body`, a line this link says under its machine's node's
+    /// name, as the message `id`: kept first in the store's record of
+    /// what that node said ([`Store::keep_spoken`]), as the node keeps
+    /// its own, so the node takes it and a link sends it on. One that
+    /// reads as no message, or whose record can't be kept, isn't
+    /// written: with no record it would stand under the node's name
+    /// as a line another hand laid, for good.
+    fn says_as_node(&self, id: &str, body: &Value) -> io::Result<()> {
+        let said = (mesh::message(body).as_ref())
+            .and_then(mesh::digest)
+            .ok_or_else(|| io::Error::other("the message didn't read back"))?;
+        (self.store.keep_spoken(id, &said.to_hex())).map_err(|error| {
+            let whose = format!("a line this link says as {}'s node", self.here);
+            io::Error::new(
+                error.kind(),
+                format!("{whose}, whose record couldn't be kept: {error}"),
+            )
+        })?;
+        self.store.put_message(id, body).map(drop)
+    }
+
+    /// Whether `body`, kept as the message `id`, is the word of whom
+    /// it says it is from, as far as this machine's store can tell:
+    /// any is but one under this machine's node's own name, which is
+    /// only where the store's record of what that node said holds all
+    /// the line says ([`Store::spoke`]). Any session of the node's
+    /// account may lay a file that reads as such a line, one held in
+    /// a fence among them, and the far end takes a line under another
+    /// machine's node's name as that node's word. One that reads as
+    /// no message has no digest, and the store holds no record of an
+    /// empty one, so it is the node's only where no node here keeps
+    /// records. An error where the store can't tell, which says
+    /// neither.
+    fn said_by_whom_it_names(&self, id: &str, body: &Value) -> io::Result<bool> {
+        let from = body.get("from").and_then(Value::as_str);
+        if !from.is_some_and(|from| stimuli::speaks_as_node(from, &self.here)) {
+            return Ok(true);
+        }
+        let said = mesh::message(body).as_ref().and_then(mesh::digest);
+        let said = said.map(|said| said.to_hex().to_string());
+        self.store.spoke(id, &said.unwrap_or_default())
+    }
+
+    /// Whether the message `id`, kept as `body`, is left out of this
+    /// send as none of whom it names ([`Self::said_by_whom_it_names`]).
+    /// One the record doesn't hold is never this end's to send, so
+    /// it is taken as had: another hand laid it, or an end from
+    /// before wrote it. The first is said, once a link, and the
+    /// node that reads one refuses it too and says so in its log,
+    /// the first few of a run. One the store couldn't tell of is
+    /// left for the next catch-up to ask again, which a watch that
+    /// missed a change brings and each keep does, a minute apart
+    /// ([`KEEP_EVERY`]), and the first is said once a link.
+    fn withheld(&mut self, id: &str, body: &Value) -> bool {
+        let escaped = crate::declared::controls_escaped;
+        match self.said_by_whom_it_names(id, body) {
+            Ok(true) => false,
+            Ok(false) => {
+                self.unheld_said.call_once(|| {
+                    said!(
+                        "{} holds no record of its node saying {}, a line kept under its \
+                         node's name, so another hand laid it, or an end from before this \
+                         build wrote it, and it isn't sent to {}, nor is any other so, unsaid",
+                        self.here,
+                        escaped(id),
+                        self.other
+                    );
+                });
+                self.held_back.let_go(id);
+                self.has.insert(id.to_owned());
+                true
+            }
+            Err(error) => {
+                self.unsure_said.call_once(|| {
+                    said!(
+                        "couldn't read whether {}'s node said {}, a line kept under its \
+                         name, so it isn't sent to {} until a catch-up of this link's, \
+                         each minute at most, finds that can be read, nor is any other \
+                         so, unsaid: {}",
+                        self.here,
+                        escaped(id),
+                        self.other,
+                        escaped(&error.to_string())
+                    );
+                });
+                true
+            }
+        }
+    }
+
     /// Wakes each session parked on this machine that the message `id`,
     /// carried in saying `body`, gives a turn, as its sender would have
     /// on its own machine: no sender here sees this machine's markers. A
@@ -6105,7 +6205,7 @@ impl<S: Store> End<S> {
                 continue;
             };
             let (finding, said) = mesh::written(&draft, std::process::id());
-            let put = self.store.put_message(&finding, &said).map(drop);
+            let put = self.says_as_node(&finding, &said);
             if put.is_ok() {
                 told += 1;
                 self.told_refused.insert(name);
@@ -10729,7 +10829,7 @@ impl<S: Store> End<S> {
         // any message does, the other's.
         for draft in exchange.findings() {
             let (id, body) = mesh::written(&draft, std::process::id());
-            self.kept(&id, self.store.put_message(&id, &body).map(drop));
+            self.kept(&id, self.says_as_node(&id, &body));
         }
         self.exchange = Some(exchange);
         match says {
@@ -10840,6 +10940,9 @@ impl<S: Store> End<S> {
             let Some(body) = self.store.message(&id) else {
                 continue;
             };
+            if self.withheld(&id, &body) {
+                continue;
+            }
             if mesh::stays_here(&body, |earlier| self.store.message(earlier)) {
                 self.has.insert(id);
                 continue;

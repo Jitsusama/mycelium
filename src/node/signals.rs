@@ -5,11 +5,13 @@
 //! only when this node said it this run. Its own name,
 //! `mycelium@<machine>`, is held the same way on this machine, but for
 //! a finding that answers nothing, which a link and a share write by
-//! paths of their own. A link asks the node nothing of a line under
-//! that name: it carries one as any other, and one carried in to the
-//! machine whose node it names is kept and wakes no parked seat. What
-//! reads the store's folder itself, as a session does, isn't the node's
-//! to vouch for.
+//! paths of their own: that is taken where the store's record of what
+//! the node said holds it ([`Store::spoke`]), which each of them keeps
+//! before it writes, as the node does of each line under its name. A
+//! link sends on a line under that name only where the record holds
+//! it too, and one carried in to the machine whose node it names is
+//! kept and wakes no parked seat. What reads the store's folder
+//! itself, as a session does, isn't the node's to vouch for.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -17,7 +19,7 @@ use jiff::Timestamp;
 use serde_json::Value;
 
 use super::Shared;
-use crate::mesh;
+use crate::mesh::{self, digest};
 use crate::record::{Intent, Message};
 use crate::stimuli::{Signals, Table, speaks_as_receptor};
 use crate::store::Store;
@@ -59,6 +61,25 @@ pub(super) struct Refused {
     held: Held,
     /// Whether that first read has ended.
     read: bool,
+    /// Whether the log was told that a record couldn't be read.
+    unsure: bool,
+    /// How far this run got in saying to the store that it keeps
+    /// records.
+    marked: Marked,
+}
+
+/// How far a run got in saying to the store that its node keeps a
+/// record of each line under its name.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Marked {
+    /// It hasn't tried.
+    #[default]
+    Untried,
+    /// It tried and couldn't, so it tries again at the next read of
+    /// its store whole.
+    Failed,
+    /// It has.
+    Laid,
 }
 
 /// The lines under the node's own name that it held when it started:
@@ -89,14 +110,6 @@ impl Refused {
             self.said
         })
     }
-}
-
-/// All `message` says, as one digest: a line read back from the store
-/// is the one the node wrote only where every field of it is. None
-/// where it can't be written out, which then matches nothing.
-fn digest(message: &Message) -> Option<blake3::Hash> {
-    let said = serde_json::to_vec(message).ok()?;
-    Some(blake3::hash(&said))
 }
 
 /// The first of `said` the log is given, with nothing in it that could
@@ -134,11 +147,17 @@ impl<S: Store + Clone + Send + Sync + 'static> Shared<S> {
     }
 
     /// Holds `body`, a line the node is about to write under a name
-    /// only it speaks as, as its own: its id with all it says.
+    /// only it speaks as, as its own: its id with all it says. One
+    /// under its own name is kept in the store's record too, so a
+    /// link sends it on.
     pub(super) fn vouch(&self, body: &Value) -> Result<Message, String> {
         let unread = || "the message didn't read back".to_owned();
         let message = mesh::message(body).ok_or_else(unread)?;
         let said = digest(&message).ok_or_else(unread)?;
+        if self.reads_as_itself(&message.from) {
+            (self.store.keep_spoken(&message.id, &said.to_hex()))
+                .map_err(|error| format!("its record couldn't be kept: {error}"))?;
+        }
         self.spoken
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -175,12 +194,14 @@ impl<S: Store + Clone + Send + Sync + 'static> Shared<S> {
     /// Whether `message` is one the node takes: any but one from a
     /// receptor's name or its own, which it takes only when it said it
     /// this run and the line still says all it said. One kind under its
-    /// own name is taken unsaid, since a link and a share write it by
-    /// paths of their own: a finding that answers nothing, replaces
-    /// nothing, ends no hold, crosses no realm and invites nobody,
-    /// which starts no turn and wakes no seat. One it refuses is
-    /// remembered, so reading the store whole skips it, and one under
-    /// its own name is said in the log, the first few of a run.
+    /// own name is taken unsaid by this node, since a link and a share
+    /// write it by paths of their own: a finding that answers nothing,
+    /// replaces nothing, ends no hold, crosses no realm and invites
+    /// nobody, which starts no turn and wakes no seat, where the
+    /// store's record of what the node said holds all the line says
+    /// ([`Store::spoke`]). One it refuses is remembered, so reading
+    /// the store whole skips it, and one under its own name is said
+    /// in the log, the first few of a run.
     pub(super) fn takes(&self, message: &Message) -> bool {
         self.judges(message, false)
     }
@@ -229,9 +250,10 @@ impl<S: Store + Clone + Send + Sync + 'static> Shared<S> {
             && message.for_realm.is_none()
             && message.invite.is_none()
             && !message.ends_hold;
-        if (own && unasked) || !(own || speaks_as_receptor(&message.from)) {
+        if !(own || speaks_as_receptor(&message.from)) {
             return true;
         }
+        let whole = digest(message);
         let said = self
             .spoken
             .lock()
@@ -239,8 +261,16 @@ impl<S: Store + Clone + Send + Sync + 'static> Shared<S> {
             .0
             .get(&message.id)
             .copied();
-        if said.is_some() && said == digest(message) {
+        if said.is_some() && said == whole {
             return true;
+        }
+        // A link's and a share's, by the record each keeps of its own.
+        if let (true, Some(whole)) = (own && unasked, whole) {
+            match self.store.spoke(&message.id, &whole.to_hex()) {
+                Ok(true) => return true,
+                Ok(false) => {}
+                Err(error) => return self.unsure(&message.id, &error),
+            }
         }
         let nth = {
             let mut refused = self
@@ -266,6 +296,96 @@ impl<S: Store + Clone + Send + Sync + 'static> Shared<S> {
             );
         }
         false
+    }
+
+    /// Says, once a run, that the store couldn't tell whether its
+    /// record holds the line `id`, kept under this node's name, and
+    /// answers that the line isn't taken. It isn't held as refused
+    /// either, so it is judged again when the store is next read
+    /// whole, when the record may read: as a watch that missed a
+    /// change brings, or the node's next start, and no sooner, since
+    /// nothing tells the node of a record that reads again.
+    fn unsure(&self, id: &str, error: &std::io::Error) -> bool {
+        let first = {
+            let mut refused = self
+                .refused
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            !std::mem::replace(&mut refused.unsure, true)
+        };
+        if first {
+            said!(
+                "mycelium: couldn't read whether this node said {}, a line kept under its \
+                 own name, so it isn't taken, and is judged again only when this node \
+                 next reads its store whole, as at a watch that missed a change or as \
+                 it starts: {error}; it says no more of these this run",
+                cut(id)
+            );
+        }
+        false
+    }
+
+    /// Says to the store, as the node first reads its store whole,
+    /// that it keeps a record of each line it says under its own
+    /// name ([`Store::keeps_spoken`]), giving it each line kept
+    /// under that name now, should this be the first node here to
+    /// say so. A line the node says before then has its record all
+    /// the same. One that can't say so runs on, says once what the
+    /// store reads by until it can, and tries again at each read of
+    /// its store whole, saying so when it has.
+    pub(super) fn keeps_spoken(&self) {
+        let marked = |now: Option<Marked>| {
+            let mut refused = self
+                .refused
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let before = refused.marked;
+            refused.marked = now.unwrap_or(before);
+            before
+        };
+        if marked(None) == Marked::Laid {
+            return;
+        }
+        let held = || {
+            let own = |id: String| {
+                let message = mesh::message(&self.store.message(&id)?)?;
+                if !self.reads_as_itself(&message.from) {
+                    return None;
+                }
+                Some((id, digest(&message)?.to_hex().to_string()))
+            };
+            (self.store.message_ids(0).into_iter())
+                .filter_map(own)
+                .collect()
+        };
+        let kept = self.store.keeps_spoken(&held);
+        let now = if kept.is_ok() {
+            Marked::Laid
+        } else {
+            Marked::Failed
+        };
+        match (marked(Some(now)), kept) {
+            (Marked::Failed, Ok(())) => {
+                said!("mycelium: this node now keeps a record of the lines under its own name");
+            }
+            (Marked::Untried, Err(unmarked)) => {
+                let follows = if unmarked.open {
+                    "none here said so before, so each line kept under that name on this \
+                     machine is read as the node's and sent on, one a session laid among them"
+                } else {
+                    "one here said so before, or whether one did can't be read, so no line \
+                     kept under that name is taken or sent on, and this node says none \
+                     under it"
+                };
+                said!(
+                    "mycelium: this node couldn't say it keeps a record of the lines under \
+                     its own name; {follows}, until it can, which it tries again each time \
+                     it reads its store whole: {}",
+                    unmarked.error
+                );
+            }
+            _ => {}
+        }
     }
 
     /// The ids of the messages from a receptor's name or its own it

@@ -82,7 +82,7 @@ const STAGED: &str = ".mycelium.tmp";
 /// milliseconds: a write is staged for an instant, so one an hour old
 /// is a writer's that died, and where it is a copy's second name
 /// ([`Folder::keep`]) the copy reads as none until it goes.
-const STAGED_KEPT: i64 = 60 * 60 * 1000;
+pub(super) const STAGED_KEPT: i64 = 60 * 60 * 1000;
 
 /// What a message says that only a node writes: where it was said or
 /// heard, and which realm it crossed from or is for.

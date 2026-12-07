@@ -7087,6 +7087,11 @@ impl<S: Store> Shared<S> {
     /// is read again.
     fn read_messages(&self) {
         let began = std::time::Instant::now();
+        // Before a line the store holds is judged, until it has: the
+        // node says it keeps a record of what it says under its name.
+        // Said here, off the node's one thread, since the first node
+        // to say so reads every line the store holds.
+        self.keeps_spoken();
         // This node's clock before it lists: a line the list holds
         // reached this room no later, however long the read takes.
         let listing = jiff::Timestamp::now().as_millisecond();
