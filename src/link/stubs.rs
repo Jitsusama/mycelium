@@ -539,9 +539,9 @@ pub enum More {
 impl Linked {
     /// The machines to say this end links, `found` among its presences
     /// now ([`linked`]): each of them, and each it said last that is
-    /// found no longer, while this machine's own link with it `stands`
-    /// and it has stayed out for less than `held`; [`MOST`] at most,
-    /// those found first, in the order of their names.
+    /// found no longer and has stayed out for less than `held`;
+    /// [`MOST`] at most, those found first, in the order of their
+    /// names.
     ///
     /// A sibling's end may say its one session ended and say it again
     /// a moment on, and its machine said gone and back had the node
@@ -549,20 +549,19 @@ impl Linked {
     /// for every such return. So one that leaves is said gone only
     /// once it stayed out, and a session of it that truly ended is
     /// said so that much later, which costs nothing: it has none left
-    /// to be told a stub of. One whose link stands no more is said
-    /// gone at once, whether or not a presence is held through it,
-    /// since for as long as it is said the node that tells stubs tells
-    /// this machine none of its sessions.
-    pub fn saying(
-        &mut self,
-        found: Vec<String>,
-        stands: impl Fn(&str) -> bool,
-        held: Duration,
-    ) -> Vec<String> {
+    /// to be told a stub of. One whose link with this machine dropped
+    /// waits as long, its sessions held out of reach or not: such a
+    /// link is dialled again within seconds, the node that tells stubs
+    /// holds a machine said linked off its stubs past that
+    /// ([`Spared`]), and a stub of a session this machine holds its
+    /// sibling's own word of waits behind that word, in reach or not.
+    /// So a link said gone at once gained this machine no stub, and
+    /// had that node choose its stubs again at every drop.
+    pub fn saying(&mut self, found: Vec<String>, held: Duration) -> Vec<String> {
         let now = Instant::now();
         let mut leaving = BTreeMap::new();
         for machine in &self.here {
-            if found.contains(machine) || !stands(machine) {
+            if found.contains(machine) {
                 continue;
             }
             let since = self.leaving.get(machine).copied().unwrap_or(now);
@@ -581,12 +580,10 @@ impl Linked {
     }
 
     /// Whether a machine said still is due to be said gone: it stayed
-    /// out `held`, or this machine's own link with it `stands` no
-    /// more. No change in presence says either, so a look asks.
-    pub fn leaves_due(&self, stands: impl Fn(&str) -> bool, held: Duration) -> bool {
+    /// out `held`. No change in presence says so, so a look asks.
+    pub fn leaves_due(&self, held: Duration) -> bool {
         let now = Instant::now();
-        (self.leaving.iter())
-            .any(|(machine, since)| now.duration_since(*since) >= held || !stands(machine))
+        (self.leaving.values()).any(|since| now.duration_since(*since) >= held)
     }
 }
 
@@ -636,18 +633,6 @@ pub fn linked(presences: &[Presence], there: &str) -> Vec<String> {
         .filter(|machine| *machine != there)
         .collect();
     names.into_iter().take(MOST).map(str::to_owned).collect()
-}
-
-/// The machines a session of which is among `presences` marked out of
-/// reach: no link of this machine's own with one of them stands,
-/// whatever else says so, since a link that ends, or a node that stops
-/// with its links, marks each session held through it.
-pub fn out_of_reach(presences: &[Presence]) -> BTreeSet<&str> {
-    presences
-        .iter()
-        .filter(|presence| presence.unreachable_since.is_some())
-        .filter_map(|presence| presence.elsewhere.as_deref())
-        .collect()
 }
 
 /// What `there` is told of `reading`'s sessions at `now`, in
@@ -1839,29 +1824,29 @@ mod tests {
         let held = Duration::from_secs(20);
         let wren = || vec!["wren".to_owned()];
         let mut linked = Linked::default();
-        linked.here = linked.saying(wren(), |_| true, held);
-        linked.here = linked.saying(Vec::new(), |_| true, held);
+        linked.here = linked.saying(wren(), held);
+        linked.here = linked.saying(Vec::new(), held);
         assert_eq!(linked.here, wren(), "wren left and is said still");
 
         tokio::time::advance(Duration::from_secs(15)).await;
-        linked.here = linked.saying(wren(), |_| true, held);
+        linked.here = linked.saying(wren(), held);
         assert!(linked.leaving.is_empty(), "wren came back, so none waits");
-        linked.here = linked.saying(Vec::new(), |_| true, held);
+        linked.here = linked.saying(Vec::new(), held);
         tokio::time::advance(Duration::from_secs(15)).await;
 
         assert!(
-            !linked.leaves_due(|_| true, held),
+            !linked.leaves_due(held),
             "wren has been out 15 seconds this time, whatever it was the last"
         );
         assert_eq!(
-            linked.saying(Vec::new(), |_| true, held),
+            linked.saying(Vec::new(), held),
             wren(),
             "so it is said still"
         );
         tokio::time::advance(Duration::from_secs(5)).await;
-        assert!(linked.leaves_due(|_| true, held), "its time is up");
+        assert!(linked.leaves_due(held), "its time is up");
         assert!(
-            linked.saying(Vec::new(), |_| true, held).is_empty(),
+            linked.saying(Vec::new(), held).is_empty(),
             "and it is said gone"
         );
     }
@@ -1874,16 +1859,16 @@ mod tests {
         // on telling this machine stubs of sessions it holds itself.
         let held = Duration::from_secs(20);
         let mut linked = Linked::default();
-        linked.here = linked.saying(named('a', MOST), |_| true, held);
+        linked.here = linked.saying(named('a', MOST), held);
 
         let found = named('b', MOST);
-        linked.here = linked.saying(found.clone(), |_| true, held);
+        linked.here = linked.saying(found.clone(), held);
         assert_eq!(
             linked.here, found,
             "each machine found is said, and none of those that left"
         );
 
-        linked.here = linked.saying(named('b', MOST - 1), |_| true, held);
+        linked.here = linked.saying(named('b', MOST - 1), held);
         assert_eq!(
             linked.here, found,
             "one that left is said still where there is room for it"
