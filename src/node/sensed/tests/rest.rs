@@ -206,9 +206,10 @@ fn the_count_a_unit_moved_at_is_taken_up_again_with_what_it_holds() {
     found(&again, &[line(13, json!({"draft": "yes"}))], 5);
     assert_eq!(
         (moved_at(&dir, &again), again.seq()),
-        (of_tern(&[(12, 2), (13, 5)]), 5),
+        (of_tern(&[(12, 2), (13, 4)]), 4),
         "one that hasn't moved since is still at the count it moved at before the node \
-         started again, and one that has is past every count said before"
+         started again, and one that has is past every count said before; the sense said \
+         again took its record up as it stood, at no count"
     );
 }
 
