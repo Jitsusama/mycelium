@@ -15501,6 +15501,170 @@ mod tests {
         );
     }
 
+    /// What `heard` says, as it crossed: a title sought in it is sought
+    /// in a patch as in a presence.
+    fn crossed(heard: &[Frame]) -> String {
+        serde_json::to_string(heard).expect("frames are written")
+    }
+
+    // A worker reads whole a session that works in a quest one of its
+    // own sessions says it works on, and a worker says what it likes
+    // of its own sessions: the id of a quest kept home is one a stub
+    // tells it, so by saying it back a room read the session whole,
+    // its title and what it is doing with it.
+    #[tokio::test(start_paused = true)]
+    async fn a_worker_reads_no_name_of_a_quest_kept_home_by_saying_it_works_on_it() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let skiff = Memory::default();
+        let mut row = row_on("kept", KEPT_HOME, "A Title Kept Home");
+        row["doing"] = json!("work kept home");
+        skiff.start_here("kept", row, true);
+        let (_skiff_end, far_reading, mut far_writing) = skiff_over(
+            skiff.clone(),
+            |connection| Connection {
+                worker: true,
+                ..connection
+            },
+            Some(places_keeping_home(dir.path())),
+        );
+        says(&mut far_writing, &opening("tern")).await;
+        says(
+            &mut far_writing,
+            &[Frame::Presence {
+                session: "lane".to_owned(),
+                body: json!({"session": "lane", "quest": KEPT_HOME, "groups": []}),
+                leases: None,
+                held: None,
+                started_by: None,
+            }],
+        )
+        .await;
+        // One started once the worker's word is kept sorts after the
+        // session it asks for, so the pass that says it said that
+        // session first, as far as the worker's word reaches.
+        until(&skiff, |store| standing(store, "lane")).await;
+        skiff.start_here("zed", json!({"session": "zed"}), true);
+        let mut lines = BufReader::new(far_reading).lines();
+        let heard = heard_until(&mut lines, |frame| presence_of(frame, "zed")).await;
+        let crossed = crossed(&heard);
+        assert!(
+            heard.iter().any(|frame| presence_of(frame, "kept")),
+            "the session was never said: {heard:?}"
+        );
+        assert!(
+            !crossed.contains("A Title Kept Home") && !crossed.contains("work kept home"),
+            "a worker given nothing of a quest kept home read its session whole: {crossed}"
+        );
+    }
+
+    /// Skiff, a home node that keeps [`KEPT_HOME`]'s documents home
+    /// ([`places_keeping_home`]), linked over a pipe with `far` as
+    /// [`home_linked`] links them.
+    fn home_keeping(
+        skiff: &Memory,
+        far: &Memory,
+        machine: &'static str,
+        worker: bool,
+        dir: &std::path::Path,
+    ) -> (
+        tokio::task::JoinHandle<io::Result<Ending>>,
+        tokio::task::JoinHandle<io::Result<()>>,
+    ) {
+        let (store, starting) = (skiff.clone(), relaying(dir));
+        let shares = places_keeping_home(dir);
+        let (near, pipe) = tokio::io::duplex(1 << 16);
+        let (reading, writing) = tokio::io::split(near);
+        let skiff_end = tokio::spawn(async move {
+            let connection = Connection {
+                worker,
+                ..connection(reading, writing)
+            };
+            run(
+                store,
+                &member("skiff"),
+                connection,
+                Some(shares),
+                Some(starting),
+            )
+            .await
+        });
+        (skiff_end, end(far, machine, pipe))
+    }
+
+    // A home node tells a worker a stub of each session living on its
+    // other machines, and a stub says the session's title. A session
+    // of the person's other machine with a quest loaded that this one
+    // keeps home said that quest's title to every room so.
+    #[tokio::test]
+    async fn a_worker_is_told_no_title_of_another_machines_session_on_a_quest_kept_home() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let (skiff, kestrel, tern) = (Memory::default(), Memory::default(), Memory::default());
+        tern.start_here(
+            "tern01",
+            row_on("tern01", KEPT_HOME, "A Title Kept Home"),
+            true,
+        );
+        tern.start_here("tern02", row_on("tern02", KEPT_OPEN, "An Open Title"), true);
+        let _to_kestrel = home_keeping(&skiff, &kestrel, "kestrel", true, dir.path());
+        let _to_tern = home_keeping(&skiff, &tern, "tern", false, dir.path());
+        let of = |store: &Memory, session: &str| {
+            store
+                .presences()
+                .into_iter()
+                .find(|presence| presence.session == session)
+        };
+        until(&kestrel, |store| {
+            of(store, "tern01").is_some() && of(store, "tern02").is_some()
+        })
+        .await;
+        let title = |session: &str| {
+            of(&kestrel, session).and_then(|presence| presence.body.get("title").cloned())
+        };
+
+        assert_eq!(
+            title("tern02"),
+            Some(json!("An Open Title")),
+            "a session on a quest that keeps nothing home, by its title"
+        );
+        assert_eq!(
+            title("tern01"),
+            None,
+            "a worker was told the title of a session on a quest kept home"
+        );
+    }
+
+    // A mark that can't be read keeps a quest home, as every reading
+    // of it takes it: a README whose front matter never closes says
+    // nothing a link can go by.
+    #[tokio::test(start_paused = true)]
+    async fn a_worker_is_told_no_name_of_a_quest_whose_mark_cannot_be_read() {
+        const TORN: &str = "QEST-20261116-TORNFM";
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let places = places_keeping_home(dir.path());
+        let folder = places.quests.join(TORN);
+        std::fs::create_dir_all(&folder).expect("the quest's folder");
+        std::fs::write(folder.join("README.md"), "---\nstatus: active\n# Row\n")
+            .expect("its README, torn");
+        let skiff = Memory::default();
+        skiff.start_here("torn", row_on("torn", TORN, "A Torn Title"), true);
+        let (_skiff_end, far_reading, mut far_writing) = skiff_over(
+            skiff.clone(),
+            |connection| Connection {
+                worker: true,
+                ..connection
+            },
+            Some(places),
+        );
+        says(&mut far_writing, &opening("tern")).await;
+        let mut lines = BufReader::new(far_reading).lines();
+        let heard = heard_until(&mut lines, |frame| presence_of(frame, "torn")).await;
+        let crossed = crossed(&heard);
+        assert!(
+            !crossed.contains("A Torn Title"),
+            "a worker was told the name of a quest whose mark can't be read: {crossed}"
+        );
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_worker_hears_a_presence_that_only_ticks_each_ten_minutes() {
         // Proves a worker's link holds a presence whose fields only ticked
