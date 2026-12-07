@@ -1107,6 +1107,7 @@ mod tests {
             }),
             lent: None,
             store_main_age: None,
+            lacks: None,
         });
         machine
     }
