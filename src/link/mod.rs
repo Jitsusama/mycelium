@@ -1162,22 +1162,19 @@ impl Homed {
 
     /// Whether the other end, no worker by its way in, reads a
     /// session on a quest kept home as it reads any
-    /// ([`End::as_read`]): it made this machine, whose home it is
-    /// whatever either declares, or it has said it is no worker, or
-    /// its node answered that it declares nothing where it `hears`
-    /// facts and so can say. One that has yet to say what it is may
-    /// be a room, as may one whose node is slow to answer, and one
-    /// that declares itself a worker is one, whichever end dialled:
-    /// each is told as a room is until its word comes, rather than
-    /// on a guess ([`Self::tells_talks`]). An end with no node
-    /// behind it never learns what its own machine is, and takes
-    /// only the other end's word that it is a worker.
-    const fn reads_all(&self, hears: bool) -> bool {
-        self.made
-            || matches!(self.there, There::Lasting)
-            || (hears && matches!(self.there, There::Nothing))
-            || (matches!(self.here, Here::Unjudged)
-                && !matches!(self.there, There::Worker | There::Unsaid))
+    /// ([`End::as_read`]): only where this end would share every
+    /// quest with it ([`Self::now`]), so a session's own words of a
+    /// quest go whole where the quest's own files would and nowhere
+    /// else. That is a lasting machine's end with one that says it
+    /// is no worker or declares nothing, a room's with one that says
+    /// it is no worker, and a room's with the machine that made it.
+    /// One that has yet to say what it is may be a room, as may one
+    /// whose node is slow to answer, and one that declares itself a
+    /// worker is one, whichever end dialled and whatever its hello
+    /// says of who made whom: each is told as a room is, the first
+    /// two until their word comes.
+    const fn reads_all(&self) -> bool {
+        matches!(self.now(), Some(Carrying::AsMade))
     }
 
     /// Whether this end tells the other, no worker by its way in, the
@@ -1691,6 +1688,7 @@ async fn run_paced(
         pacing: paced::Pacing::default(),
         cuts: interest::Cuts::default(),
         read_all: None,
+        told_as_a_room: None,
         places,
         carried: HashSet::new(),
         unkept: BTreeMap::new(),
@@ -3843,7 +3841,8 @@ struct End<S: Store> {
     /// until their pace allows.
     pacing: paced::Pacing,
     /// What a worker reads of each session's presence, as last cut
-    /// ([`interest`]); none is cut for an end that isn't a worker.
+    /// ([`interest`]), and what any end this one wouldn't share
+    /// every quest with reads of one on a quest kept home.
     cuts: interest::Cuts,
     /// Whether the other end read a session on a quest kept home as
     /// it reads any when it was last told of one
@@ -3851,6 +3850,10 @@ struct End<S: Store> {
     /// says of itself after that tells it anew where that moves
     /// ([`Self::retell`]).
     read_all: Option<bool>,
+    /// When the log was told that the other end, no worker by its
+    /// way in, is told as a room is while it has yet to say what it
+    /// is ([`Self::as_read`]), if it was: it is said once a link.
+    told_as_a_room: Option<tokio::time::Instant>,
     /// Where this machine keeps the quests it shares, if it shares
     /// any, for what a worker is told of a session on one kept home
     /// ([`Self::reads`]): held beside the exchange, which is taken
@@ -10812,8 +10815,11 @@ impl<S: Store> End<S> {
         // the end is known to be: one that turns out to read all is
         // told at once what was kept from it, on no pace, since it
         // may have waited on nothing but its own node's answer.
-        let reads_all = self.homed.reads_all(self.said.facts);
-        let read_moved = self.read_all.is_some_and(|read| read != reads_all);
+        let reads_all = self.homed.reads_all();
+        let read_moved = !self.worker && self.read_all.is_some_and(|read| read != reads_all);
+        if read_moved {
+            self.read_all = Some(reads_all);
+        }
         if read_moved && reads_all {
             self.pacing.unsent();
         }
@@ -10856,7 +10862,7 @@ impl<S: Store> End<S> {
         let there = stubs::There {
             name: &self.other,
             worker: self.worker,
-            bare: self.worker || !self.homed.reads_all(self.said.facts),
+            bare: self.worker || !self.homed.reads_all(),
             links: &self.linked.there,
         };
         let told = stubs::told_of(
@@ -10907,8 +10913,8 @@ impl<S: Store> End<S> {
     /// living elsewhere as it was made, cut already; and an end that
     /// is no worker by its way in whole or, of one told `light`, as
     /// who it is alone, but for what a quest kept home keeps from
-    /// every end that isn't known to read all
-    /// ([`Homed::reads_all`]), as a room beside this one isn't.
+    /// every end this one wouldn't share every quest with
+    /// ([`Homed::reads_all`]), as a room beside this one.
     fn as_read(
         &mut self,
         session: &str,
@@ -10917,7 +10923,7 @@ impl<S: Store> End<S> {
         (stub, light): (bool, bool),
     ) -> Arc<Value> {
         let home = interest::Reads::Home;
-        let all = self.homed.reads_all(self.said.facts);
+        let all = self.homed.reads_all();
         self.read_all = Some(all);
         match interest {
             Some(_) if stub && !light => Arc::clone(body),
@@ -10932,9 +10938,34 @@ impl<S: Store> End<S> {
             // An end that is no worker by its way in and may be a
             // room all the same, which wants every session whole.
             None if !stub && !all && self.reads(body, true) == home => {
+                self.say_told_as_a_room();
                 self.cuts.of(session, body, home)
             }
             None => Arc::clone(body),
+        }
+    }
+
+    /// Tells the log, once a link, that the other end is told a
+    /// session on a quest kept home as a room is though it is no
+    /// worker by its way in, where it has yet to say what it is: the
+    /// person's other machine, its node slow to answer or its
+    /// declaration unread, then goes without the words of each such
+    /// session until it says, and nothing else would show why. An
+    /// end that says it is a worker is told so as a matter of course.
+    fn say_told_as_a_room(&mut self) {
+        let unsaid = matches!(
+            self.homed.there,
+            There::Awaited | There::Unsaid | There::Nothing
+        );
+        if unsaid && self.told_as_a_room.is_none() {
+            self.told_as_a_room = Some(tokio::time::Instant::now());
+            said!(
+                "{}, no worker by its way in, is told each session on a quest kept home \
+                 as a room is, without its title or its own words, until it says what \
+                 its machine declares: it is {} still",
+                self.other,
+                self.homed.there.word()
+            );
         }
     }
 
@@ -10968,14 +10999,16 @@ impl<S: Store> End<S> {
     /// ([`Mark::Home`]), and, of a session living on a machine that
     /// is no worker, where this machine holds nothing of the quest
     /// to read a mark from. A quest a room began that nobody took up
-    /// here is the room's to name; one this machine gave that room is
-    /// none it began, and is kept though nothing of it is here just
-    /// now, as while the share moves its copy aside.
+    /// here is the room's to name; one this machine knows, as the
+    /// share does ([`Places::knows`]), is none it began: one shared
+    /// here, given that room or taken up from it is kept though
+    /// nothing of it is here just now, as while the share moves its
+    /// copy aside.
     fn kept_from_rooms(&self, quest: &str, machine: &str) -> bool {
         (self.places.as_ref()).is_some_and(|here| match mark_here(&here.quests, quest) {
             Mark::Home => true,
             Mark::Open => false,
-            Mark::Absent => !self.store.is_worker(machine) || here.given(machine, quest),
+            Mark::Absent => !self.store.is_worker(machine) || here.knows(machine, quest),
         })
     }
 
