@@ -380,6 +380,17 @@ pub fn written(draft: &Draft, pid: u32) -> (String, Value) {
     (id, body)
 }
 
+/// All `message` says, as one digest: a line read back from the store
+/// is the one written only where every field of it is. None where it
+/// can't be written out, which then matches nothing. The store keeps
+/// this of each line a node says under its own name, and another
+/// build than the one that kept it reads it there, so what a message
+/// writes out as is held still by a test of the node's.
+pub fn digest(message: &Message) -> Option<blake3::Hash> {
+    let said = serde_json::to_vec(message).ok()?;
+    Some(blake3::hash(&said))
+}
+
 /// The message a mesh message's file holds, if it goes to any group.
 pub fn message(body: &Value) -> Option<Message> {
     let sent = Sent::deserialize(body).ok()?;

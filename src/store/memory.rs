@@ -151,6 +151,15 @@ struct Held {
     /// The sessions whose presence file is given up unread: a reading
     /// leaves each out and stays whole, saying it left one out.
     given_up: BTreeSet<String>,
+    /// What the node's records hold of each line said under its name,
+    /// once a node has said it keeps them: none until then. This
+    /// store lets no message go, so it lets no record go either.
+    spoken: Option<BTreeMap<String, String>>,
+    /// The records kept before any node said it keeps them.
+    spoken_early: BTreeMap<String, String>,
+    /// How keeping and reading a record fail, while they do, as a
+    /// folder of records that can't be had fails each.
+    spoken_fails: Option<io::ErrorKind>,
     /// How many times a message has been read.
     messages_read: usize,
     /// How many times a message was asked to be put, kept or not.
@@ -264,6 +273,13 @@ impl Memory {
     /// says nothing of whose the session is.
     pub fn refuse_own_presence(&self, kind: io::ErrorKind) {
         self.held().own_refused = Some(kind);
+    }
+
+    /// Has keeping a record of what the node said, and reading one,
+    /// fail as `kind` while one is given, as a folder of records that
+    /// can't be had fails each.
+    pub fn refuse_spoken(&self, kind: Option<io::ErrorKind>) {
+        self.held().spoken_fails = kind;
     }
 
     /// Says the process that wrote the presence kept of `session`,
@@ -838,6 +854,61 @@ impl Store for Memory {
         held.messages.insert(id.to_owned(), body);
         held.tell(&Change::Message(id.to_owned()));
         Ok(true)
+    }
+
+    fn keeps_spoken(
+        &self,
+        held: &dyn Fn() -> Vec<(String, String)>,
+    ) -> Result<(), super::Unmarked> {
+        {
+            let kept = self.held();
+            if let Some(kind) = kept.spoken_fails {
+                let (open, error) = (kept.spoken.is_none(), kind.into());
+                return Err(super::Unmarked { open, error });
+            }
+            if kept.spoken.is_some() {
+                return Ok(());
+            }
+        }
+        // Asked with nothing locked, since what is held is read here.
+        let before = held();
+        let mut kept = self.held();
+        let mut early = std::mem::take(&mut kept.spoken_early);
+        for (id, said) in before {
+            // One named as no file is has no record, as in a folder.
+            if safe(&id).is_ok() {
+                early.entry(id).or_insert(said);
+            }
+        }
+        kept.spoken.get_or_insert(early);
+        Ok(())
+    }
+
+    fn keep_spoken(&self, id: &str, said: &str) -> io::Result<()> {
+        safe(id)?;
+        let mut kept = self.held();
+        let (id, said) = (id.to_owned(), said.to_owned());
+        match (kept.spoken_fails, kept.spoken.as_mut()) {
+            (Some(kind), Some(_)) => return Err(kind.into()),
+            (Some(_), None) => None,
+            (None, Some(spoken)) => spoken.insert(id, said),
+            (None, None) => kept.spoken_early.insert(id, said),
+        };
+        Ok(())
+    }
+
+    fn spoke(&self, id: &str, said: &str) -> io::Result<bool> {
+        let kept = self.held();
+        let Some(spoken) = kept.spoken.as_ref() else {
+            return Ok(true);
+        };
+        if safe(id).is_err() {
+            return Ok(false);
+        }
+        if let Some(kind) = kept.spoken_fails {
+            return Err(kind.into());
+        }
+        Ok(!said.is_empty() && spoken.get(id).is_some_and(|kept| kept == said))
     }
 
     fn presence_moved(&self) -> u64 {
