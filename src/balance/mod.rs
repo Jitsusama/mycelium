@@ -927,8 +927,8 @@ mod tests {
         );
     }
 
-    // WCJQSG's look at home (2026-12-07): balance named doors as
-    // places for new work. Placement refuses by a `never` of any key
+    // WCJQSG's look at home (2026-12-07): balance named machines
+    // that refuse as places for new work. Placement refuses by a `never` of any key
     // the work doesn't tolerate, so balance reads every one.
     #[test]
     fn a_machine_that_refuses_by_any_key_says_which_and_is_no_cool_one() {
@@ -971,15 +971,15 @@ mod tests {
         // not, and new work is never said to go to it.
         let (refuses, by, cools) = row(tainted(vec![
             taint("fleets", Effect::PreferNot, "it would rather not"),
-            taint("reserved", Effect::Never, "a door: takes no seats"),
+            taint("key-held", Effect::Never, "a key is on its disk"),
             taint("stepping", Effect::Never, "not yet keyed"),
         ]));
-        assert_eq!(refuses, "a door: takes no seats");
-        assert_eq!(by, "reserved");
+        assert_eq!(refuses, "a key is on its disk");
+        assert_eq!(by, "key-held");
         assert_eq!(cools, ["osprey"]);
         // The cordon's key goes before any other, as it was said.
         let (refuses, by, _) = row(tainted(vec![
-            taint("reserved", Effect::Never, "a door"),
+            taint("key-held", Effect::Never, "it holds a key"),
             taint(placement::CORDONED, Effect::Never, "being emptied"),
         ]));
         assert_eq!(refuses, "being emptied");
@@ -995,15 +995,15 @@ mod tests {
         let (_, by, _) = row(tainted(vec![taint(&odd, Effect::Never, "")]));
         assert_eq!(by, format!("a b{}\u{2026}", "k".repeat(117)));
         // A row kept before the key was said parses, its key unsaid.
-        let door = tainted(vec![taint("reserved", Effect::Never, "a door")]);
+        let held = tainted(vec![taint("key-held", Effect::Never, "it holds a key")]);
         let mut older =
-            serde_json::to_value(of(&read(&[door], &[], now()), "tern")).expect("a row");
+            serde_json::to_value(of(&read(&[held], &[], now()), "tern")).expect("a row");
         older
             .as_object_mut()
             .expect("an object")
             .remove("refuses_by");
         let older: Load = serde_json::from_value(older).expect("an older row parses");
-        assert_eq!(older.refuses.as_deref(), Some("a door"));
+        assert_eq!(older.refuses.as_deref(), Some("it holds a key"));
     }
 
     #[test]

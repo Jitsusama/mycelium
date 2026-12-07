@@ -3151,9 +3151,10 @@ pub(super) mod tests {
                 "and the reason says how the room stands, not its cordon: {why}"
             );
         }
-        // Round 000091, F8: one of theirs that refuses the session is
-        // tried before the cordoned room takes it, so its refusal is
-        // said after how the room stands.
+        // Round 000091, F8, as WCJQSG's look at home (2026-12-07)
+        // left it: one of theirs that refuses by a taint is no machine
+        // with room beside the hot one, so it is never tried and the
+        // reason says the cordoned room alone.
         let mut refusing = machine("osprey", 4.6);
         let taints = &mut refusing.declared.as_mut().expect("declared").taints;
         taints.push(crate::declared::Taint {
@@ -3172,8 +3173,8 @@ pub(super) mod tests {
         };
         assert_eq!(to, "tern", "theirs refusing, the cordoned room takes it");
         assert!(
-            why.contains(" while tern takes it though it is cordoned, so being emptied; \"osprey"),
-            "said as it was, then why theirs refused: {why}"
+            why.ends_with(" while tern takes it though it is cordoned, so being emptied"),
+            "said as it was, with no word of the one never tried: {why}"
         );
     }
 

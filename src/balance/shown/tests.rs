@@ -990,11 +990,11 @@ fn many_with_room_beside_a_hot_machine_say_which_are_cordoned() {
 fn a_machine_with_room_that_refuses_is_left_out_of_the_sentence() {
     let mut hot = machine("kestrel", 0.9, 28, 1.75);
     hot.over = true;
-    let door = |name: &str| refusing_by(&cool(name, 0.1), "reserved", "a door");
+    let held = |name: &str| refusing_by(&cool(name, 0.1), "key-held", "it holds a key");
     let machines = vec![
         hot.clone(),
         cool("osprey", 0.3),
-        door("tern"),
+        held("tern"),
         cool("wren", 0.2),
     ];
     let shown = whole(machines, hot_while("kestrel", &["osprey", "tern", "wren"]));
@@ -1003,7 +1003,7 @@ fn a_machine_with_room_that_refuses_is_left_out_of_the_sentence() {
                     weights\n";
     assert!(shown.contains(left_out), "{shown}");
     // Where each one flagged refuses, none is a place for it.
-    let machines = vec![hot, door("tern"), door("wren")];
+    let machines = vec![hot, held("tern"), held("wren")];
     let shown = whole(machines, hot_while("kestrel", &["tern", "wren"]));
     let none = "hot while cool: kestrel is over while 2 machines have room, but each takes only \
                 work that tolerates what it refuses by\n";
@@ -1013,22 +1013,22 @@ fn a_machine_with_room_that_refuses_is_left_out_of_the_sentence() {
     );
 }
 
-// WCJQSG's look at home (2026-12-07): doors read as machines with
-// room. One that refuses by any key stands as refusing in its row,
+// WCJQSG's look at home (2026-12-07): machines that refuse read as
+// machines with room. One that refuses by any key stands as refusing in its row,
 // and those that refuse by one key share a sentence.
 #[test]
 fn machines_that_refuse_by_any_key_stand_as_refusing_and_share_a_sentence() {
     let keyed = "not yet keyed and at main";
-    let door = |name: &str, why: &str| refusing_by(&cool(name, 0.1), "stepping", why);
-    let realm = |doors: Vec<Load>| {
+    let step = |name: &str, why: &str| refusing_by(&cool(name, 0.1), "stepping", why);
+    let realm = |others: Vec<Load>| {
         let mut machines = vec![machine("kestrel", 0.9, 28, 1.75), cool("osprey", 0.4)];
-        machines.extend(doors);
+        machines.extend(others);
         whole(machines, vec![])
     };
     let shown = realm(vec![
-        door("skiff", keyed),
-        door("tern", keyed),
-        door("wren", keyed),
+        step("skiff", keyed),
+        step("tern", keyed),
+        step("wren", keyed),
     ]);
     assert!(row(&shown, "tern").contains("refuses"), "{shown}");
     assert!(row(&shown, "osprey").contains("room"), "{shown}");
@@ -1037,14 +1037,14 @@ fn machines_that_refuse_by_any_key_stand_as_refusing_and_share_a_sentence() {
     assert!(shown.contains(three), "{shown}");
     assert_eq!(shown.matches("refuses:").count(), 1, "{shown}");
     // Past three, the rest are counted.
-    let mut most = door("kestrel", keyed);
+    let mut most = step("kestrel", keyed);
     most.room = false;
     let four = vec![
         most,
         cool("osprey", 0.4),
-        door("skiff", keyed),
-        door("tern", keyed),
-        door("wren", keyed),
+        step("skiff", keyed),
+        step("tern", keyed),
+        step("wren", keyed),
     ];
     let shown = whole(four, vec![]);
     let more = "refuses: kestrel, skiff, tern and 1 more take only work that tolerates \
@@ -1052,21 +1052,21 @@ fn machines_that_refuse_by_any_key_stand_as_refusing_and_share_a_sentence() {
     assert!(shown.contains(more), "{shown}");
     // Whys that differ are each machine's own, so none is said, and a
     // machine not ready is said as that and no more.
-    let mut away = door("wren", keyed);
+    let mut away = step("wren", keyed);
     away.ready = false;
     let shown = realm(vec![
-        door("skiff", keyed),
-        door("tern", "its own word"),
+        step("skiff", keyed),
+        step("tern", "its own word"),
         away,
     ]);
     let two = "refuses: skiff and tern take only work that tolerates `stepping`\n";
     assert!(shown.contains(two), "{shown}");
     assert!(row(&shown, "wren").contains("not ready"), "{shown}");
     // Each key has its sentence, and one machine alone is named so.
-    let reserved = refusing_by(&cool("skiff", 0.1), "reserved", "a door");
-    let shown = realm(vec![reserved, door("tern", keyed), door("wren", keyed)]);
+    let alone = refusing_by(&cool("skiff", 0.1), "key-held", "it holds a key");
+    let shown = realm(vec![alone, step("tern", keyed), step("wren", keyed)]);
     for sentence in [
-        "refuses: skiff takes only work that tolerates `reserved`, since a door\n",
+        "refuses: skiff takes only work that tolerates `key-held`, since it holds a key\n",
         "refuses: tern and wren take only work that tolerates `stepping`, since not yet keyed \
          and at main\n",
     ] {
@@ -1082,16 +1082,16 @@ fn an_imbalanced_realm_leans_to_the_least_loaded_that_doesnt_refuse() {
     let most = machine("kestrel", 0.9, 28, 1.75);
     let mut next = machine("osprey", 0.4, 13, 1.08);
     next.room = true;
-    let door = refusing_by(&cool("tern", 0.05), "stepping", "not yet keyed");
+    let lightest = refusing_by(&cool("tern", 0.05), "stepping", "not yet keyed");
     let shown = whole(
-        vec![most.clone(), next, door.clone()],
+        vec![most.clone(), next, lightest.clone()],
         vec![Flag::Imbalanced],
     );
     let leans = "imbalanced: kestrel carries 90% and 1.75 busy sessions a core, osprey 40% and \
                  1.08; place weighs headroom, so new work leans to osprey until the two even \
                  out\n";
     assert!(shown.contains(leans), "{shown}");
-    let shown = whole(vec![most, door], vec![Flag::Imbalanced]);
+    let shown = whole(vec![most, lightest], vec![Flag::Imbalanced]);
     let none = "imbalanced: kestrel carries 90% and 1.75 busy sessions a core, tern 5% and \
                 0.10; place weighs headroom, which would lean new work to tern, but it takes \
                 only work that tolerates `stepping`\n";
