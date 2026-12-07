@@ -899,8 +899,7 @@ mod tests {
 
     // Council 000121: with the row silent, the sentences said new work
     // leans to the one machine that takes none of it, so the row says
-    // that it refuses, and why. Of the cordon's key alone: balance
-    // reads no other key.
+    // that it refuses, and why, by whatever key it does.
     #[test]
     fn a_machine_that_refuses_by_the_cordons_key_says_so_in_its_row() {
         use crate::declared::{Effect, Taint};
@@ -921,10 +920,90 @@ mod tests {
             "kept as a cordon's why is"
         );
         assert!(row(placement::CORDONED, Effect::PreferNot).is_null());
-        assert!(
-            row("fleets", Effect::Never).is_null(),
-            "another key isn't read"
+        assert_eq!(
+            row("fleets", Effect::Never),
+            kept,
+            "and so is a refusal by any other key"
         );
+    }
+
+    // WCJQSG's look at home (2026-12-07): balance named doors as
+    // places for new work. Placement refuses by a `never` of any key
+    // the work doesn't tolerate, so balance reads every one.
+    #[test]
+    fn a_machine_that_refuses_by_any_key_says_which_and_is_no_cool_one() {
+        use crate::declared::{Effect, Taint};
+        let taint = |key: &str, effect: Effect, why: &str| Taint {
+            key: key.to_owned(),
+            effect,
+            why: why.to_owned(),
+        };
+        let tainted = |taints: Vec<Taint>| {
+            let mut one = machine("tern", 16, 64, 40, 4.6, 20);
+            one.declared.get_or_insert_with(Default::default).taints = taints;
+            one
+        };
+        // What tern's row says of its refusal and by which key, and
+        // the machines said to have room beside one that is over.
+        let row = |tern: Machine| {
+            let hot = machine("kestrel", 12, 48, 41, 86.0, 20);
+            let cool = machine("osprey", 16, 64, 40, 4.6, 20);
+            let reading = read(&[hot, tern, cool], &[], now());
+            let cools: Vec<String> = reading
+                .flags
+                .iter()
+                .filter_map(|flag| match flag {
+                    Flag::HotWhileCool { cool, .. } => Some(cool.clone()),
+                    _ => None,
+                })
+                .collect();
+            let tern = of(&reading, "tern");
+            assert!(tern.room, "its room is its own to say");
+            let row = serde_json::to_value(tern).expect("a row");
+            let said = |field: &str| row.get(field).cloned().unwrap_or_default();
+            (said("refuses"), said("refuses_by"), cools)
+        };
+        // One that says none is a cool one beside the other.
+        let (refuses, by, cools) = row(tainted(vec![]));
+        assert!(refuses.is_null() && by.is_null(), "{refuses} {by}");
+        assert_eq!(cools, ["tern", "osprey"]);
+        // Its first refusal is the one said, whatever it would rather
+        // not, and new work is never said to go to it.
+        let (refuses, by, cools) = row(tainted(vec![
+            taint("fleets", Effect::PreferNot, "it would rather not"),
+            taint("reserved", Effect::Never, "a door: takes no seats"),
+            taint("stepping", Effect::Never, "not yet keyed"),
+        ]));
+        assert_eq!(refuses, "a door: takes no seats");
+        assert_eq!(by, "reserved");
+        assert_eq!(cools, ["osprey"]);
+        // The cordon's key goes before any other, as it was said.
+        let (refuses, by, _) = row(tainted(vec![
+            taint("reserved", Effect::Never, "a door"),
+            taint(placement::CORDONED, Effect::Never, "being emptied"),
+        ]));
+        assert_eq!(refuses, "being emptied");
+        assert_eq!(by, placement::CORDONED);
+        // A refusal its conditions set is one too.
+        let mut full = tainted(vec![]);
+        full.disk_band = Some(crate::disk::Band::CriticallyFull);
+        let (_, by, cools) = row(full);
+        assert_eq!(by, placement::DISK_FULL);
+        assert_eq!(cools, ["osprey"]);
+        // A key is a machine's own word, so it is kept as a why is.
+        let odd = format!("a\u{1b}b{}", "k".repeat(200));
+        let (_, by, _) = row(tainted(vec![taint(&odd, Effect::Never, "")]));
+        assert_eq!(by, format!("a b{}\u{2026}", "k".repeat(117)));
+        // A row kept before the key was said parses, its key unsaid.
+        let door = tainted(vec![taint("reserved", Effect::Never, "a door")]);
+        let mut older =
+            serde_json::to_value(of(&read(&[door], &[], now()), "tern")).expect("a row");
+        older
+            .as_object_mut()
+            .expect("an object")
+            .remove("refuses_by");
+        let older: Load = serde_json::from_value(older).expect("an older row parses");
+        assert_eq!(older.refuses.as_deref(), Some("a door"));
     }
 
     #[test]
