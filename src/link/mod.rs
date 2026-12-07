@@ -15666,6 +15666,107 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn a_worker_given_a_quest_kept_home_reads_its_session_whole() {
+        // Pins that a worker this machine gave a quest kept home, one
+        // of whose own sessions works on it, reads a session on it
+        // whole, as it does any quest it works in: the gift is this
+        // machine's own word, and what the mark keeps from a room it
+        // keeps from none given the quest.
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let places = places_keeping_home(dir.path());
+        places.give("tern", KEPT_HOME).expect("given to tern");
+        let skiff = Memory::default();
+        let mut row = row_on("kept", KEPT_HOME, "A Title Kept Home");
+        row["doing"] = json!("work kept home");
+        skiff.start_here("kept", row.clone(), true);
+        let (_skiff_end, far_reading, mut far_writing) = skiff_over(
+            skiff.clone(),
+            |connection| Connection {
+                worker: true,
+                ..connection
+            },
+            Some(places),
+        );
+        says(&mut far_writing, &opening("tern")).await;
+        says(
+            &mut far_writing,
+            &[Frame::Presence {
+                session: "lane".to_owned(),
+                body: json!({"session": "lane", "quest": KEPT_HOME, "groups": []}),
+                leases: None,
+                held: None,
+                started_by: None,
+            }],
+        )
+        .await;
+        let mut lines = BufReader::new(far_reading).lines();
+        let heard = heard_until(&mut lines, |frame| {
+            matches!(frame, Frame::Presence { session, body, .. }
+                if session == "kept" && body.get("doing").is_some())
+        })
+        .await;
+
+        assert!(
+            matches!(heard.last(), Some(Frame::Presence { body, .. }) if *body == row),
+            "a worker given the quest, of a session on it: {:?}",
+            heard.last()
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_machine_that_is_no_worker_reads_a_session_on_a_quest_kept_home_whole() {
+        // Pins that the person's other machines read a session on a
+        // quest kept home as they read any: what is kept home is kept
+        // from rooms.
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let skiff = Memory::default();
+        let row = row_on("kept", KEPT_HOME, "A Title Kept Home");
+        skiff.start_here("kept", row.clone(), true);
+        let (_skiff_end, far_reading, mut far_writing) = skiff_over(
+            skiff.clone(),
+            |connection| connection,
+            Some(places_keeping_home(dir.path())),
+        );
+        says(&mut far_writing, &opening("tern")).await;
+        let mut lines = BufReader::new(far_reading).lines();
+        let heard = heard_until(&mut lines, |frame| presence_of(frame, "kept")).await;
+
+        assert!(
+            matches!(heard.last(), Some(Frame::Presence { body, .. }) if *body == row),
+            "a machine that is no worker, of a session on a quest kept home: {:?}",
+            heard.last()
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_worker_is_told_the_name_of_a_quest_this_machine_does_not_hold() {
+        // Pins that a stub names a quest this machine holds no record
+        // of, as one a room began and nobody took up here is: nothing
+        // here marks it, and a room's own quests are named to rooms.
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let skiff = Memory::default();
+        let row = row_on("away", "QEST-20261116-ABSENT", "A Title Begun Elsewhere");
+        skiff.start_here("away", row.clone(), true);
+        let (_skiff_end, far_reading, mut far_writing) = skiff_over(
+            skiff.clone(),
+            |connection| Connection {
+                worker: true,
+                ..connection
+            },
+            Some(places_keeping_home(dir.path())),
+        );
+        says(&mut far_writing, &opening("tern")).await;
+        let mut lines = BufReader::new(far_reading).lines();
+        let heard = heard_until(&mut lines, |frame| presence_of(frame, "away")).await;
+
+        assert!(
+            matches!(heard.last(), Some(Frame::Presence { body, .. }) if *body == row),
+            "a session on a quest this machine doesn't hold, as a stub: {:?}",
+            heard.last()
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn a_worker_hears_a_presence_that_only_ticks_each_ten_minutes() {
         // Proves a worker's link holds a presence whose fields only ticked
         // for ten minutes, sends a move it reads within the pace while
