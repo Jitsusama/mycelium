@@ -743,6 +743,57 @@ pub fn write_by(
     Ok(file(folder, source))
 }
 
+/// What follows a source's name in the file that keeps what its
+/// feeder fed this node's desks. It ends in no `.json`, so nothing
+/// reads it as a receptor's record.
+pub const DESKED: &str = ".desked";
+
+/// The file that keeps what `source`'s feeder fed this node's desks,
+/// in the receptors' `folder`.
+#[must_use]
+pub fn desks_file(folder: &Path, source: Source) -> PathBuf {
+    folder.join(format!("{}{DESKED}", source.name()))
+}
+
+/// What one source's feeder fed this node's desks, as its file keeps
+/// it for the node started next: never who wrote a change.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Desks {
+    /// Each desk's cell and the change it was fed, with why, while the
+    /// change stands, and when that change was first read as it stood
+    /// then: one first read later went and came back since.
+    pub fed: BTreeMap<(String, Named, Reason), Timestamp>,
+    /// When each desk's cell last had its turn started by a feeding.
+    pub started: BTreeMap<String, Timestamp>,
+}
+
+impl Desks {
+    /// Whether it holds nothing, which no file is kept for.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.fed.is_empty() && self.started.is_empty()
+    }
+}
+
+/// What `source`'s feeder of `realm` fed this node's desks, as the
+/// receptors' `folder` keeps it: nothing fed where the file or its
+/// folder is missing, and `None` where either is there but can't be
+/// trusted.
+#[must_use]
+pub fn read_desks(_folder: &Path, _source: Source, _realm: &str) -> Option<Desks> {
+    Some(Desks::default())
+}
+
+/// Keeps `desks` as what `source`'s feeder of `realm` fed this node's
+/// desks, whole, in the receptors' `folder`.
+///
+/// # Errors
+///
+/// When the file can't be written.
+pub fn keep_desks(_folder: &Path, _source: Source, _realm: &str, _desks: &Desks) -> io::Result<()> {
+    Ok(())
+}
+
 /// A cell that may be fed: its address, its session, and what its quest
 /// says of itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -893,6 +944,24 @@ pub struct Feeder {
 }
 
 impl Feeder {
+    /// A feeder taking up what the node before this one `kept` of its
+    /// desks: each feeding held as fed and each start as made, or
+    /// nothing where what it kept isn't known.
+    #[must_use]
+    pub fn resumed(_kept: Option<Desks>) -> Self {
+        Self::default()
+    }
+
+    /// What this feeder fed its desks, where it isn't what its file
+    /// is known to hold: what is to be kept.
+    #[must_use]
+    pub fn to_keep(&self) -> Option<Desks> {
+        None
+    }
+
+    /// Takes `desks` as what its file now holds.
+    pub fn kept(&mut self, _desks: Desks) {}
+
     /// The cells of `realm` among `claimants` that `items` feed now, at
     /// `now`, each once: an item fed before is fed again only once it
     /// went and came back. Each is taken as said.
@@ -2633,6 +2702,128 @@ mod tests {
             .map(|entry| entry.file_name())
             .collect();
         assert_eq!(left, ["github.items.json"], "a staged name was left");
+    }
+
+    // What a feeder fed this node's desks is kept as the cell, the
+    // change and why, with when each turn was started, and reads
+    // back as it was kept, to its own source and realm alone. One
+    // that holds nothing keeps no file.
+    #[test]
+    fn what_a_feeder_fed_its_desks_reads_back_as_it_was_kept() {
+        let state = tempfile::tempdir().expect("a folder");
+        let folder = state.path().join("receptors");
+        let read = |realm: &str| read_desks(&folder, Source::Github, realm);
+        assert_eq!(
+            read("work"),
+            Some(Desks::default()),
+            "a folder that isn't there holds nothing fed"
+        );
+        crate::receptor::owned(&folder).expect("made");
+        assert_eq!(
+            read("work"),
+            Some(Desks::default()),
+            "a file that isn't there holds nothing fed"
+        );
+
+        let (named, reason) = asked("jsama/tern", 12);
+        let first_read = at("2026-11-18T05:59:59.000000001Z");
+        let desks = Desks {
+            fed: BTreeMap::from([(("DESK01".to_owned(), named, reason), first_read)]),
+            started: BTreeMap::from([("DESK01".to_owned(), at(NOW))]),
+        };
+        keep_desks(&folder, Source::Github, "work", &desks).expect("kept");
+        assert_eq!(read("work"), Some(desks.clone()), "it reads back as kept");
+        assert_eq!(read("home"), None, "another realm's is unknown, never none");
+        assert_eq!(
+            read_desks(&folder, Source::Slack, "work"),
+            Some(Desks::default()),
+            "and another source's file holds none of it"
+        );
+        let mode = fs::metadata(desks_file(&folder, Source::Github))
+            .expect("a file")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600, "the file is its account's alone");
+
+        keep_desks(&folder, Source::Github, "work", &Desks::default()).expect("let go");
+        assert!(
+            !desks_file(&folder, Source::Github).exists(),
+            "a feeder that fed nothing still standing kept a file"
+        );
+    }
+
+    // A feeder that takes up what was kept holds each feeding as fed
+    // and each start as made, and has nothing to keep until one of
+    // them moves; one with nothing known keeps the file anew.
+    #[test]
+    fn a_feeder_takes_up_what_the_one_before_it_kept() {
+        let (named, reason) = asked("jsama/tern", 12);
+        let kept = Desks {
+            fed: BTreeMap::from([(("DESK01".to_owned(), named.clone(), reason), at(NOW))]),
+            started: BTreeMap::from([("DESK01".to_owned(), at(NOW))]),
+        };
+        let mut feeder = Feeder::resumed(Some(kept.clone()));
+        assert_eq!(feeder.to_keep(), None, "what it took up is on file");
+        // The cell's quest claims the change now: fed it before, it
+        // isn't again.
+        let claims = [cell("DESK01", &["jsama/tern#12"])];
+        let fed = feeder.feed(&[item("jsama/tern", 12)], &claims, "work", at(NOW));
+        assert!(fed.is_empty(), "a feeding taken up was said again: {fed:?}");
+        assert_eq!(feeder.to_keep(), None, "nothing moved, so nothing is kept");
+
+        // The change no longer stands, so its feeding is let go of.
+        feeder.feed(&[], &claims, "work", at(NOW));
+        let fewer = Desks {
+            fed: BTreeMap::new(),
+            started: kept.started.clone(),
+        };
+        assert_eq!(
+            feeder.to_keep(),
+            Some(fewer.clone()),
+            "a feeding let go of is to be kept as gone"
+        );
+        feeder.kept(fewer);
+        assert_eq!(feeder.to_keep(), None, "once kept, nothing is to be");
+        // Ten minutes on, the start holds nothing off, and goes too.
+        feeder.fade(at("2026-11-18T06:10:00Z"));
+        assert_eq!(
+            feeder.to_keep(),
+            Some(Desks::default()),
+            "a start let go of is to be kept as gone"
+        );
+
+        assert_eq!(
+            Feeder::resumed(None).to_keep(),
+            Some(Desks::default()),
+            "with nothing known of the file, it is kept anew"
+        );
+
+        // A change first read after the one kept went and came back
+        // while no node watched, so it is another asking.
+        let mut later = Feeder::resumed(Some(kept));
+        let again = Item::new(named, reason, at("2026-11-18T06:00:00.000000001Z"));
+        let fed = later.feed(&[again], &claims, "work", at(NOW));
+        assert_eq!(fed_cells(&fed), ["DESK01"], "one asked again is fed again");
+    }
+
+    // A write staged for the kept file by a node that stopped is
+    // swept as an items file's is, and a name no writer stages
+    // stays.
+    #[test]
+    fn a_keeping_takes_the_names_a_node_stopped_long_ago_staged_for_one() {
+        let state = tempfile::tempdir().expect("a folder");
+        let hour = std::time::Duration::from_secs(3600);
+        let me = std::process::id();
+        let stopped = planted(state.path(), &format!(".github.desked.{}", me + 1), hour);
+        let unstaged = planted(state.path(), &format!("..desked.{}", me + 1), hour);
+        let (named, reason) = asked("jsama/tern", 12);
+        let desks = Desks {
+            fed: BTreeMap::from([(("DESK01".to_owned(), named, reason), at(NOW))]),
+            started: BTreeMap::new(),
+        };
+        keep_desks(state.path(), Source::Github, "work", &desks).expect("kept");
+        assert!(!stopped.exists(), "a name staged an hour ago was left");
+        assert!(unstaged.exists(), "a name no writer stages was taken");
     }
 
     /// A desk's cell fed a change, which `quest` claims where one is
