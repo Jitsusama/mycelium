@@ -82,7 +82,7 @@ const STAGED: &str = ".mycelium.tmp";
 /// milliseconds: a write is staged for an instant, so one an hour old
 /// is a writer's that died, and where it is a copy's second name
 /// ([`Folder::keep`]) the copy reads as none until it goes.
-const STAGED_KEPT: i64 = 60 * 60 * 1000;
+pub(super) const STAGED_KEPT: i64 = 60 * 60 * 1000;
 
 /// What a message says that only a node writes: where it was said or
 /// heard, and which realm it crossed from or is for.
@@ -287,6 +287,9 @@ pub(super) struct Laid {
     expired: Option<Instant>,
     /// Whether `messages/` was closed when last opened.
     closed: Option<bool>,
+    /// When the records of what the node said were last let go of as
+    /// one was kept.
+    spoken: Option<Instant>,
 }
 
 /// Whether the file `name`, holding `bytes`, which no copy is kept of,
@@ -367,6 +370,13 @@ impl Folders {
     fn laid(&self) -> MutexGuard<'_, Laid> {
         // Each change is whole: an id kept, a bit set, a reading put.
         self.laid.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether the records of what the node said are due to be let
+    /// go of as one is kept, an hour having passed since they last
+    /// were so, and takes it that they are now.
+    pub(super) fn spoken_due(&self) -> bool {
+        due(&mut self.laid().spoken, EXPIRES_EVERY)
     }
 
     /// The folder of the day the message `id` says it was sent on, in

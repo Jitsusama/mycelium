@@ -552,20 +552,22 @@ pub trait Store: Clone + Send + Sync + 'static {
     /// Says that this machine's node keeps, from now on, a record of
     /// each line said under its own name ([`Store::keep_spoken`]), as
     /// a node does in its first read of its store whole and, where
-    /// that couldn't, in each such read after. A node from before,
+    /// that couldn't, each ten minutes and in each such read after. A
+    /// node from before,
     /// which keeps none, says nothing here, and until one that does
     /// has, every such line is read as the node's. So where none said
     /// so before, each line `held` gives, by its id and the digest of
     /// all it says, is kept a record first, where it has none: it
     /// read as the node's as it stood, whoever laid it, and stays so.
-    /// One whose record can't be kept is left with none, and so is
-    /// none the node said, rather than stop the rest. `held` is asked
-    /// only then. What is said is never taken back. An error says it
+    /// One no record can ever be kept of, as its name or a stamp
+    /// ahead of the clock has it, is left with none, and so is none
+    /// the node said, rather than stop the rest; any other fault
+    /// keeping one is an error here, and nothing is said. `held` is
+    /// asked only then. What is said is never taken back. An error
+    /// says it
     /// couldn't be said, and what the store reads by until it is
     /// ([`Unmarked`]).
-    fn keeps_spoken(&self, _held: &dyn Fn() -> Vec<(String, String)>) -> Result<(), Unmarked> {
-        Ok(())
-    }
+    fn keeps_spoken(&self, held: &dyn Fn() -> Vec<(String, String)>) -> Result<(), Unmarked>;
 
     /// Keeps `said`, the digest of all the message `id` says, as a
     /// line this machine's node says under its own name: asked before
@@ -577,9 +579,7 @@ pub trait Store: Clone + Send + Sync + 'static {
     /// has said it keeps records, one that can't be kept is no error,
     /// since none is asked of yet; where one has, or that can't be
     /// told, it is.
-    fn keep_spoken(&self, _id: &str, _said: &str) -> io::Result<()> {
-        Ok(())
-    }
+    fn keep_spoken(&self, id: &str, said: &str) -> io::Result<()>;
 
     /// Whether the message `id`, kept under this machine's node's own
     /// name and saying what the digest `said` is of, is one that node
@@ -588,9 +588,7 @@ pub trait Store: Clone + Send + Sync + 'static {
     /// records ([`Store::keeps_spoken`]). An error where the store
     /// can't tell, which says neither: asked again, it may. Asking
     /// changes nothing kept.
-    fn spoke(&self, _id: &str, _said: &str) -> io::Result<bool> {
-        Ok(true)
-    }
+    fn spoke(&self, id: &str, said: &str) -> io::Result<bool>;
 
     /// Tidies the messages held as files, as of `now` in milliseconds
     /// since the epoch, and says what it did ([`tidy`]): each one six

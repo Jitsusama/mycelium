@@ -2597,6 +2597,7 @@ where
     let signalling = tokio::spawn(shared.clone().signal_receptors());
     let telling = tokio::spawn(shared.clone().tell_nowhere());
     let feeding = tokio::spawn(shared.clone().feed_cells());
+    let marking = tokio::spawn(shared.clone().keeps_spoken_yet());
     let sensing = tokio::spawn(shared.clone().gather_senses());
     let indexing = tokio::spawn(shared.clone().index_hyphae());
     let easing = eases.map(|eases| tokio::spawn(shared.clone().ease(eases, eases_onto)));
@@ -2760,6 +2761,7 @@ where
     signalling.abort();
     telling.abort();
     feeding.abort();
+    marking.abort();
     sensing.abort();
     indexing.abort();
     // Neither the easing, the keeping of receptors nor the tidying of
@@ -7099,6 +7101,11 @@ impl<S: Store> Shared<S> {
     /// is read again.
     fn read_messages(&self) {
         let began = std::time::Instant::now();
+        // Before a line the store holds is judged, until it has: the
+        // node says it keeps a record of what it says under its name.
+        // Said here, off the node's one thread, since the first node
+        // to say so reads every line the store holds.
+        self.keeps_spoken();
         // This node's clock before it lists: a line the list holds
         // reached this room no later, however long the read takes.
         let listing = jiff::Timestamp::now().as_millisecond();

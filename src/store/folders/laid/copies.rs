@@ -490,6 +490,7 @@ impl Folders {
             *last = last.and_then(|last| last.checked_sub(EXPIRES_EVERY));
         };
         back(&mut laid.expired);
+        back(&mut laid.spoken);
         back(&mut laid.unkept);
         back(&mut laid.unjudged);
         back(&mut laid.asked);
