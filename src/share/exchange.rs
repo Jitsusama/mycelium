@@ -15530,6 +15530,81 @@ mod tests {
         );
     }
 
+    // 7 December 2026: a node restarted and each of its 46 links
+    // walked every quest it serves whole. Each walk holds the quest's
+    // ledger, with no bound on its wait for it, as every ask of the
+    // quest does, so walks made at once stand in line, and a link
+    // hears and sends nothing else while its look waits. A link new to
+    // a quest that another standing link of its node walked whole
+    // within the half minute says it as its ledger holds it, and takes
+    // no hold of the ledger to do so.
+    #[test]
+    fn a_quest_another_link_walked_of_late_is_said_from_its_ledger_unheld() {
+        let kestrel = Machine::new("kestrel");
+        let (skiff, tern) = (Machine::new("skiff"), Machine::new("tern"));
+        let _first = walked_by_a_link(&kestrel, &skiff);
+        let mut second = kestrel.exchange(&tern);
+
+        let held = kestrel.places.ledgers().hold(QUEST).expect("held");
+        let (looked, looks) = std::sync::mpsc::channel();
+        let says = std::thread::scope(|scope| {
+            scope.spawn(|| looked.send(second.look()));
+            // Bounded so a look that waits fails rather than hangs: the
+            // ledger is let go either way, so the scope's look can end.
+            let says = looks.recv_timeout(Duration::from_secs(10));
+            drop(held);
+            says
+        });
+        let says = says.expect("a first look of a quest walked of late waits on no hold of it");
+        let said = held_in(&says.expect("looks"));
+        assert_eq!(
+            (said.get(README), said.get(NOTE_KEY)),
+            (
+                Some(&Some(content(b"# Shared\n").hash)),
+                Some(&Some(content(b"a note\n").hash))
+            ),
+            "and says each file as the ledger holds it: {said:?}"
+        );
+    }
+
+    // The walk so left is owed: what changed between the walk it was
+    // left to and this link's first look was heard by neither's watch
+    // if the link that walked never looks again. The log says how many
+    // quests a look left unwalked, and the link walks each itself once
+    // the walk it was left to serves no longer.
+    #[test]
+    fn a_walk_left_to_anothers_is_made_once_that_one_serves_no_longer() {
+        let kestrel = Machine::new("kestrel");
+        let (skiff, tern) = (Machine::new("skiff"), Machine::new("tern"));
+        let _first = walked_by_a_link(&kestrel, &skiff);
+        kestrel.write(NOTE, "another note\n");
+
+        let mut second = kestrel.exchange(&tern);
+        let before = crate::lines::said().len();
+        let said = held_in(&second.look().expect("looks"));
+        assert!(
+            said.contains_key(NOTE_KEY),
+            "said whole all the same: {said:?}"
+        );
+        let lines = crate::lines::said();
+        assert_eq!(
+            times(&lines[before..], "unwalked by this link"),
+            1,
+            "the log says once a look that it left walks to another link's: {lines:?}"
+        );
+
+        let ledgers = kestrel.places.ledgers();
+        ledgers.walked_longer_ago(QUEST, Duration::from_secs(600));
+        let said = held_in(&second.look().expect("looks"));
+        assert_eq!(
+            said.get(NOTE_KEY),
+            Some(&Some(content(b"another note\n").hash)),
+            "the walk owed is made, and finds what changed before this link heard"
+        );
+        let said = held_in(&second.look().expect("looks"));
+        assert!(said.is_empty(), "once, and no more is owed: {said:?}");
+    }
+
     // A scan told since when a walk may be left to another's leaves
     // its own to a whole walk begun since, with the ledger held, and
     // scans where the walk kept began before.
@@ -29076,6 +29151,10 @@ mod tests {
         // on the next link.
         skiff.write(PLANNED, "# Planned on skiff a third time\n");
         kestrel.write(PLANNED, &format!("third {}", at(&skiff)));
+        // A link of its own, made to look at once: it walks only where
+        // the walk another link made is none it would leave its own to.
+        let ledgers = kestrel.places.ledgers();
+        ledgers.walked_longer_ago(QUEST, Duration::from_secs(600));
         kestrel.exchange(&skiff).look().expect("kestrel looks");
         let ledger = kestrel.places.ledgers().read(QUEST).expect("its ledger");
         let said: BTreeMap<String, State> = ledger
