@@ -633,6 +633,36 @@ mod tests {
         watch.to_walk(QUEST, folders);
     }
 
+    // A folder under a scratch this account may not search can't be
+    // told to be there or not, and is no folder gone: it is walked at
+    // every look, where the walk passes it over and says so.
+    #[test]
+    fn a_folder_that_cant_be_told_there_is_walked_at_every_look() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let (scratch, records) = (dir.path().join("scratch"), dir.path().join("records"));
+        let quest = scratch.join(QUEST);
+        fs::create_dir_all(quest.join("notes")).expect("made");
+        let (counting, _) = Counting::made();
+        let mut watch = counted(&scratch, &records, counting);
+        let notes = shared(&["notes"]);
+        let shut = |mode| fs::set_permissions(&quest, fs::Permissions::from_mode(mode));
+        shut(0o000).expect("shut");
+        // An account that may search any folder, as root may, is told.
+        let told = quest.join("notes").try_exists().is_ok();
+        let walks: Vec<_> = (0..3).map(|_| watch.to_walk(QUEST, &notes)).collect();
+        shut(0o755).expect("opened again");
+        if told {
+            return;
+        }
+        assert_eq!(
+            walks,
+            vec![BTreeSet::from([named("notes")]); 3],
+            "walked at each look, since nothing tells it gone"
+        );
+    }
+
     #[test]
     fn a_folder_is_walked_when_named_and_then_only_once_it_changes() {
         let dir = tempfile::tempdir().expect("a temporary folder");
