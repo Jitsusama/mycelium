@@ -30086,6 +30086,41 @@ mod tests {
         assert_eq!(said["messageId"].as_str(), Some(asked.as_str()));
     }
 
+    // A link carries what the messages folder holds, a line under
+    // this machine's node's name among them, and asks the node
+    // nothing of it: one kept while the machines were apart and one
+    // kept once they are linked each reach the far end as kept.
+    #[tokio::test]
+    async fn a_line_kept_under_this_nodes_name_goes_on_as_it_is_kept() {
+        let (skiff, kestrel) = (Memory::default(), Memory::default());
+        let line = |id: &str, text: &str| {
+            json!({"id": id, "at": "2026-12-07T09:00:00.000Z", "from": "mycelium@skiff",
+                   "to": ["#quest/4uhc5q"], "text": text})
+        };
+        let apart = recent(1000, "MYCELIUM", 0);
+        let while_apart = line(&apart, "kept while apart");
+        skiff.put_message(&apart, &while_apart).expect("kept");
+        apart_since(&skiff, &kestrel, 60_000);
+        let _link = linked(&skiff, &kestrel, 1 << 16);
+        // Once it has crossed the link stands, and tells each change.
+        until(&kestrel, |store| store.message(&apart).is_some()).await;
+        assert_eq!(
+            kestrel.message(&apart),
+            Some(while_apart),
+            "the line kept while apart didn't arrive as it was kept"
+        );
+
+        let joined = recent(0, "MYCELIUM", 1);
+        let once_linked = line(&joined, "kept once linked");
+        skiff.put_message(&joined, &once_linked).expect("kept");
+        until(&kestrel, |store| store.message(&joined).is_some()).await;
+        assert_eq!(
+            kestrel.message(&joined),
+            Some(once_linked),
+            "the line kept once linked didn't arrive as it was kept"
+        );
+    }
+
     // A link lays what it keeps in the folder a seat reads at its next
     // turn, whoever woke it, so a line under this node's name that a
     // far end made up must not be kept at all. One this machine holds
