@@ -32,6 +32,9 @@
 //! stands, told in fixed words which quest claims it where one does
 //! and lists no live cell here. Its turn is started at most once in
 //! ten minutes, and what is read between is held for the next start.
+//! What a node fed its desks it keeps beside the items, in
+//! `<state>/receptors/<source>.desked` ([`keep_desks`]), for the node
+//! started after it, which so feeds a desk only what is new.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -576,33 +579,40 @@ fn fresh(item: &Item, now: Timestamp) -> bool {
 /// The seconds in a whole day, as a timestamp counts them.
 const SECONDS_A_DAY: i64 = 86_400;
 
+/// The receptors' `folder` opened as itself, never through a link,
+/// where it holds `name`: none where the folder or the name is
+/// missing, so nothing was ever kept there.
+///
+/// # Errors
+///
+/// When the folder is there and can't be opened.
+fn opened_with(
+    folder: &Path,
+    name: &str,
+) -> Result<Option<rustix::fd::OwnedFd>, rustix::io::Errno> {
+    let opened = match rustix::fs::open(
+        folder,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    ) {
+        Ok(opened) => opened,
+        Err(rustix::io::Errno::NOENT) => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let missing = matches!(
+        rustix::fs::statat(&opened, name, AtFlags::SYMLINK_NOFOLLOW),
+        Err(rustix::io::Errno::NOENT)
+    );
+    Ok((!missing).then_some(opened))
+}
+
 /// What `folder` holds for `source` of `realm`, opened never through a
 /// link and without waiting on a writer, or none where it's another
 /// realm's, malformed, too large, or holds an item no receptor could
 /// have written.
 fn read_at(opened: impl AsFd, source: Source, realm: &str) -> Option<Vec<Item>> {
     let name = format!("{}{ITEMS}", source.name());
-    let stat = rustix::fs::statat(&opened, &name, AtFlags::SYMLINK_NOFOLLOW).ok()?;
-    if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
-        return None;
-    }
-    let file = fs::File::from(
-        rustix::fs::openat(
-            &opened,
-            &name,
-            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
-            Mode::empty(),
-        )
-        .ok()?,
-    );
-    if !file.metadata().ok()?.file_type().is_file() {
-        return None;
-    }
-    let mut text = Vec::new();
-    file.take(LARGEST_FILE + 1).read_to_end(&mut text).ok()?;
-    if u64::try_from(text.len()).ok()? > LARGEST_FILE {
-        return None;
-    }
+    let text = whole(&opened, &name, LARGEST_FILE)?;
     let written: Written = serde_json::from_slice(&text).ok()?;
     let sound = written.source == source
         && written.realm == realm
@@ -613,6 +623,31 @@ fn read_at(opened: impl AsFd, source: Source, realm: &str) -> Option<Vec<Item>> 
     sound.then_some(written.items)
 }
 
+/// The bytes of the file `name` in the folder `opened`, read never
+/// through a link and without waiting on a writer, or none where it
+/// is no regular file or holds more than `largest`.
+fn whole(opened: impl AsFd, name: &str, largest: u64) -> Option<Vec<u8>> {
+    let stat = rustix::fs::statat(&opened, name, AtFlags::SYMLINK_NOFOLLOW).ok()?;
+    if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
+        return None;
+    }
+    let file = fs::File::from(
+        rustix::fs::openat(
+            &opened,
+            name,
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .ok()?,
+    );
+    if !file.metadata().ok()?.file_type().is_file() {
+        return None;
+    }
+    let mut text = Vec::new();
+    file.take(largest + 1).read_to_end(&mut text).ok()?;
+    (u64::try_from(text.len()).ok()? <= largest).then_some(text)
+}
+
 /// The items of `source`'s receptor of `realm` in the receptors'
 /// `folder` still kept at `now`: none where the file or its folder is
 /// missing, since a receptor that never named an item has none, and
@@ -621,22 +656,10 @@ fn read_at(opened: impl AsFd, source: Source, realm: &str) -> Option<Vec<Item>> 
 /// over.
 #[must_use]
 pub fn read(folder: &Path, source: Source, realm: &str, now: Timestamp) -> Option<Vec<Item>> {
-    let opened = match rustix::fs::open(
-        folder,
-        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-        Mode::empty(),
-    ) {
-        Ok(opened) => opened,
-        Err(rustix::io::Errno::NOENT) => return Some(Vec::new()),
-        Err(_) => return None,
-    };
     let name = format!("{}{ITEMS}", source.name());
-    if matches!(
-        rustix::fs::statat(&opened, &name, AtFlags::SYMLINK_NOFOLLOW),
-        Err(rustix::io::Errno::NOENT)
-    ) {
+    let Some(opened) = opened_with(folder, &name).ok()? else {
         return Some(Vec::new());
-    }
+    };
     let items = read_at(&opened, source, realm)?;
     Some(items.into_iter().filter(|item| fresh(item, now)).collect())
 }
@@ -755,6 +778,39 @@ pub fn desks_file(folder: &Path, source: Source) -> PathBuf {
     folder.join(format!("{}{DESKED}", source.name()))
 }
 
+/// The most feedings a desks file keeps: a few desks' cells' worth of
+/// the items one receptor may keep.
+const MOST_DESKED: usize = 8 * MOST_ITEMS;
+
+/// The largest desks file read or written, in bytes:
+/// [`MOST_DESKED`] feedings of names of ordinary length stay well
+/// under it, and one the longest names would carry past it isn't
+/// kept.
+const LARGEST_DESKED: u64 = 8 * LARGEST_FILE;
+
+/// A desks file as written: whose it is, each feeding, and when each
+/// cell's turn was last started.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DesksWritten {
+    source: Source,
+    realm: String,
+    fed: Vec<DeskFed>,
+    started: BTreeMap<String, Timestamp>,
+}
+
+/// One feeding of a desks file: the cell, the change, why, and when
+/// the change was first read as it stood then.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeskFed {
+    cell: String,
+    repo: String,
+    number: u64,
+    reason: Reason,
+    since: Timestamp,
+}
+
 /// What one source's feeder fed this node's desks, as its file keeps
 /// it for the node started next: never who wrote a change.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -779,19 +835,102 @@ impl Desks {
 /// receptors' `folder` keeps it: nothing fed where the file or its
 /// folder is missing, and `None` where either is there but can't be
 /// trusted.
+///
+/// A file is trusted only as its own source's and realm's, within
+/// [`MOST_DESKED`] feedings and [`LARGEST_DESKED`] bytes, each cell an
+/// address a cell could have and each change one its source may
+/// name, and with no field but its own: whoever may write the folder
+/// may write it, so nothing in it is taken that a node couldn't have
+/// kept.
 #[must_use]
-pub fn read_desks(_folder: &Path, _source: Source, _realm: &str) -> Option<Desks> {
-    Some(Desks::default())
+pub fn read_desks(folder: &Path, source: Source, realm: &str) -> Option<Desks> {
+    let name = format!("{}{DESKED}", source.name());
+    let Some(opened) = opened_with(folder, &name).ok()? else {
+        return Some(Desks::default());
+    };
+    let text = whole(&opened, &name, LARGEST_DESKED)?;
+    let written: DesksWritten = serde_json::from_slice(&text).ok()?;
+    let ours = written.source == source
+        && written.realm == realm
+        && written.fed.len() <= MOST_DESKED
+        && written.started.len() <= MOST_DESKED;
+    if !ours {
+        return None;
+    }
+    let fed = written
+        .fed
+        .into_iter()
+        .map(|each| {
+            let named = Named::Change(each.repo, each.number);
+            (crate::forage::is_address(&each.cell) && may_name(source, &named, each.reason))
+                .then_some(((each.cell, named, each.reason), each.since))
+        })
+        .collect::<Option<_>>()?;
+    let cells = |cell: &String| crate::forage::is_address(cell);
+    written.started.keys().all(cells).then_some(Desks {
+        fed,
+        started: written.started,
+    })
 }
 
 /// Keeps `desks` as what `source`'s feeder of `realm` fed this node's
-/// desks, whole, in the receptors' `folder`.
+/// desks, whole, in the receptors' `folder`: written as an items file
+/// is, staged under a dot-name and renamed into place, its account's
+/// alone. Desks that hold nothing keep no file, so the one there
+/// goes, and no folder is made to hold none.
 ///
 /// # Errors
 ///
-/// When the file can't be written.
-pub fn keep_desks(_folder: &Path, _source: Source, _realm: &str, _desks: &Desks) -> io::Result<()> {
-    Ok(())
+/// When there are more than [`MOST_DESKED`] feedings or starts, one
+/// names what is no change, they come to more than
+/// [`LARGEST_DESKED`] bytes, or the file can't be written or removed.
+pub fn keep_desks(folder: &Path, source: Source, realm: &str, desks: &Desks) -> io::Result<()> {
+    let name = format!("{}{DESKED}", source.name());
+    if desks.is_empty() {
+        let Some(opened) = opened_with(folder, &name)? else {
+            return Ok(());
+        };
+        return match rustix::fs::unlinkat(&opened, &name, AtFlags::empty()) {
+            Ok(()) | Err(rustix::io::Errno::NOENT) => Ok(()),
+            Err(error) => Err(error.into()),
+        };
+    }
+    let most = desks.fed.len().max(desks.started.len());
+    if most > MOST_DESKED {
+        return Err(refused(format!(
+            "a node keeps at most {MOST_DESKED} of a source's feedings to its desks, not {most}"
+        )));
+    }
+    let fed = desks
+        .fed
+        .iter()
+        .map(|((cell, named, reason), since)| match named {
+            Named::Change(repo, number) => Ok(DeskFed {
+                cell: cell.clone(),
+                repo: repo.clone(),
+                number: *number,
+                reason: *reason,
+                since: *since,
+            }),
+            Named::Event(_) => Err(refused("a desk is fed changes alone")),
+        })
+        .collect::<io::Result<_>>()?;
+    let body = serde_json::to_vec(&DesksWritten {
+        source,
+        realm: realm.to_owned(),
+        fed,
+        started: desks.started.clone(),
+    })
+    .map_err(io::Error::other)?;
+    // A file past what a node reads would be as nothing kept.
+    if !u64::try_from(body.len()).is_ok_and(|len| len <= LARGEST_DESKED) {
+        return Err(refused(format!(
+            "the {most} feedings come to {} bytes, more than the {LARGEST_DESKED} a node reads",
+            body.len()
+        )));
+    }
+    let opened = crate::receptor::owned(folder)?;
+    crate::receptor::placed(&opened, &format!(".{name}"), &name, &body)
 }
 
 /// A cell that may be fed: its address, its session, and what its quest
@@ -941,6 +1080,16 @@ pub struct Feeder {
     lately: Vec<Fed>,
     /// When each desk's cell last had its turn started by a feeding.
     started: BTreeMap<String, Timestamp>,
+    /// Of what was said, what was fed to a desk's cell, and when its
+    /// change was first read as it stood then: with the starts, what
+    /// is kept for the node started after this one.
+    desked: BTreeMap<(String, Named, Reason), Timestamp>,
+    /// What the file kept of its desks last held, or none while that
+    /// isn't known: before it is first kept, or where it couldn't be
+    /// read.
+    on_file: Option<Desks>,
+    /// Whether the last keeping failed, and was said.
+    failed: bool,
 }
 
 impl Feeder {
@@ -948,19 +1097,41 @@ impl Feeder {
     /// desks: each feeding held as fed and each start as made, or
     /// nothing where what it kept isn't known.
     #[must_use]
-    pub fn resumed(_kept: Option<Desks>) -> Self {
-        Self::default()
+    pub fn resumed(kept: Option<Desks>) -> Self {
+        let Some(kept) = kept else {
+            return Self::default();
+        };
+        Self {
+            said: kept.fed.keys().cloned().collect(),
+            desked: kept.fed.clone(),
+            started: kept.started.clone(),
+            on_file: Some(kept),
+            ..Self::default()
+        }
     }
 
     /// What this feeder fed its desks, where it isn't what its file
     /// is known to hold: what is to be kept.
     #[must_use]
     pub fn to_keep(&self) -> Option<Desks> {
-        None
+        let fed = Desks {
+            fed: self.desked.clone(),
+            started: self.started.clone(),
+        };
+        (self.on_file.as_ref() != Some(&fed)).then_some(fed)
     }
 
     /// Takes `desks` as what its file now holds.
-    pub fn kept(&mut self, _desks: Desks) {}
+    pub fn kept(&mut self, desks: Desks) {
+        self.on_file = Some(desks);
+        self.failed = false;
+    }
+
+    /// Takes its file as one that couldn't be kept, saying whether
+    /// that is news: it is once, until one is kept.
+    pub fn unkept(&mut self) -> bool {
+        !std::mem::replace(&mut self.failed, true)
+    }
 
     /// The cells of `realm` among `claimants` that `items` feed now, at
     /// `now`, each once: an item fed before is fed again only once it
@@ -1016,6 +1187,7 @@ impl Feeder {
             .collect();
         self.said
             .retain(|(_, named, reason)| standing.contains(&(named.clone(), *reason)));
+        self.let_go_of_desked(items);
         let mut fed = Vec::new();
         for item in items {
             for claimant in claimants.iter().filter(|each| each.claims(item, realm)) {
@@ -1041,6 +1213,29 @@ impl Feeder {
         let moved = self.fade(now) || !fed.is_empty();
         self.lately.extend(fed.iter().cloned());
         Feeding { fed, moved }
+    }
+
+    /// Lets go of each feeding to a desk whose change isn't among
+    /// `items` as it stood when it was fed: one that stands no longer,
+    /// and one first read since, which went and came back unseen, as
+    /// where it was withdrawn and asked again while no node ran. One
+    /// read as first read earlier, as after a clock is set back,
+    /// stands as it did.
+    fn let_go_of_desked(&mut self, items: &[Item]) {
+        let first_read: BTreeMap<(Named, Reason), Timestamp> = items
+            .iter()
+            .map(|item| ((item.named(), item.reason()), item.since()))
+            .collect();
+        let said = &mut self.said;
+        self.desked.retain(|fed, since| {
+            let stands = first_read
+                .get(&(fed.1.clone(), fed.2))
+                .is_some_and(|read| read <= since);
+            if !stands {
+                said.remove(fed);
+            }
+            stands
+        });
     }
 
     /// Feeds each of `items` that no live cell here claims to the
@@ -1082,11 +1277,13 @@ impl Feeder {
                 if !say(&feeding) {
                     continue;
                 }
-                self.said.insert((
+                let said = (
                     cell.clone(),
                     feeding.fed.item.named(),
                     feeding.fed.item.reason(),
-                ));
+                );
+                self.desked.insert(said.clone(), feeding.fed.item.since());
+                self.said.insert(said);
                 if feeding.starts {
                     self.started.insert(cell.clone(), now);
                 }
