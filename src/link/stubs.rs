@@ -232,6 +232,23 @@ pub struct Linked {
     /// Whether the log was told that some it said were dropped, so it
     /// is said once for as long as the link stands.
     pub dropped: bool,
+    /// The other end's machine as this end last wrote it to the store,
+    /// without the machines it links ([`unlinked`]).
+    pub kept: Option<Box<Machine>>,
+}
+
+/// `said` without the machines it says it links: what the store's
+/// readers take from a machine's record, since those are read of the
+/// link that heard them and never of the record. An end says its
+/// machine again as it last said it each time those move, so one that
+/// is the last written, but for them, says nothing to write again.
+/// At home, where every room's link is heard on one thread, rooms'
+/// records were written every two seconds, each a whole file and a
+/// rename, where a keep says a machine once a minute.
+pub fn unlinked(said: &Machine) -> Box<Machine> {
+    let mut bare = Box::new(said.clone());
+    bare.links.clear();
+    bare
 }
 
 impl Linked {
