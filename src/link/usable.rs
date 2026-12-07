@@ -44,8 +44,8 @@ use crate::store::{Presence, Reading};
 /// ([`group_written`]), as targets are matched.
 #[derive(Debug, Default)]
 struct Members {
-    addresses: HashSet<String>,
-    groups: HashSet<String>,
+    addresses: HashSet<Arc<str>>,
+    groups: HashSet<Arc<str>>,
 }
 
 /// The addresses a session a link's far end sent says messages reach it
@@ -87,30 +87,48 @@ impl Reached {
     }
 }
 
-impl Members {
-    /// Adds the addresses and groups `body`, a presence's, names. An
-    /// address's case is folded as ASCII alone, as names are compared
-    /// everywhere else, so no spelling folds by Unicode into another
-    /// session's address.
-    fn add(&mut self, body: &Value) {
+/// The addresses and groups one presence names, as [`Members`] holds
+/// them, folded the once however many sets take them: what every
+/// machine holds and what the one that sent it holds share each
+/// name.
+struct Names {
+    addresses: Vec<Arc<str>>,
+    groups: Vec<Arc<str>>,
+}
+
+impl Names {
+    /// Those `body`, a presence's, names. An address's case is folded
+    /// as ASCII alone, as names are compared everywhere else, so no
+    /// spelling folds by Unicode into another session's address.
+    fn of(body: &Value) -> Self {
         let names = |field: &str| {
             body.get(field)
                 .and_then(Value::as_array)
                 .into_iter()
                 .flatten()
                 .filter_map(Value::as_str)
-                .collect::<Vec<_>>()
         };
-        self.addresses
-            .extend(names("addresses").into_iter().map(str::to_ascii_uppercase));
-        self.groups
-            .extend(names("groups").into_iter().map(group_written));
+        let upper = |address: &str| Arc::from(address.to_ascii_uppercase());
+        Self {
+            addresses: names("addresses").map(upper).collect(),
+            groups: names("groups")
+                .map(|group| Arc::from(group_written(group)))
+                .collect(),
+        }
+    }
+}
+
+impl Members {
+    /// Adds the addresses and groups `names` holds.
+    fn add(&mut self, names: &Names) {
+        self.addresses.extend(names.addresses.iter().cloned());
+        self.groups.extend(names.groups.iter().cloned());
     }
 
     /// Whether `target`, a message's, names one of these.
     fn named(&self, target: &Target) -> bool {
         match target {
-            Target::Address(address) => self.addresses.contains(address),
+            Target::Address(address) => self.addresses.contains(address.as_str()),
             Target::Group(group) => self.groups.iter().any(|member| within(member, group)),
         }
     }
@@ -337,6 +355,8 @@ impl Known {
     /// again.
     #[must_use]
     pub fn of(presences: &[Presence], now: i64) -> Self {
+        #[cfg(test)]
+        super::built::one("lives");
         let mut known = Self {
             from: now,
             until: i64::MAX,
@@ -349,11 +369,18 @@ impl Known {
                 }
                 known.until = (known.until).min(since.saturating_add(UNREACHED_STILL_COUNTS));
             }
+            let names = Names::of(&presence.body);
             if let Some(machine) = &presence.elsewhere {
-                let sent = known.sent_by.entry(machine.clone()).or_default();
-                sent.add(&presence.body);
+                // Its name is taken only where its machine is new.
+                if let Some(sent) = known.sent_by.get_mut(machine) {
+                    sent.add(&names);
+                } else {
+                    let mut sent = Members::default();
+                    sent.add(&names);
+                    known.sent_by.insert(machine.clone(), sent);
+                }
             }
-            known.anywhere.add(&presence.body);
+            known.anywhere.add(&names);
         }
         known
     }
@@ -386,8 +413,6 @@ pub fn known(reading: &Reading, now: i64) -> Arc<Known> {
         {
             return Arc::clone(known);
         }
-        #[cfg(test)]
-        super::built::one("lives");
         let known = Arc::new(Known::of(&reading.presences, now));
         *built = Some((reading.id, Arc::clone(&known)));
         known
@@ -490,8 +515,9 @@ impl Lives {
             // until a session the worker sent says the address while
             // no presence names it.
             if let Some(peer) = target.peers_own() {
-                let known = anywhere.addresses.contains(&peer);
-                if there.addresses.contains(&peer) || (!known && self.said.contains(&peer)) {
+                let known = anywhere.addresses.contains(peer.as_str());
+                if there.addresses.contains(peer.as_str()) || (!known && self.said.contains(&peer))
+                {
                     return true;
                 }
                 continue;
@@ -519,11 +545,11 @@ impl Lives {
             let from = from.map(str::to_ascii_uppercase);
             if from.as_ref().is_some_and(|from| from.len() > MOST_FROM) {
                 // Too long to keep: judged by it this once.
-                return from.is_some_and(|from| there.addresses.contains(&from));
+                return from.is_some_and(|from| there.addresses.contains(from.as_str()));
             }
             aim.answers = Answers::From(from);
         }
-        matches!(&aim.answers, Answers::From(Some(from)) if there.addresses.contains(from))
+        matches!(&aim.answers, Answers::From(Some(from)) if there.addresses.contains(from.as_str()))
     }
 }
 
