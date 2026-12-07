@@ -91,10 +91,11 @@ impl Looked {
     /// that feeds nothing, as a link to an end that is no worker, the
     /// machine is fed nothing whatever the lender feeds, so nothing the
     /// link says turns on a feeding it never does. A cut then says no
-    /// take-back anew over it, and no token stands by that: one link
-    /// carries a machine at a time (`link::takeover`), so any take-back
-    /// this one said before the cut, carrying none, ended each token a
-    /// link before it had fed.
+    /// take-back anew over it. One link holds a machine's name at a
+    /// time (`link::takeover`), so any take-back this one said before
+    /// the cut, carrying none, asked the machine to drop each token a
+    /// link before it had fed; one its node didn't take is said again
+    /// only as the pace runs out, the cut bringing it no sooner.
     #[must_use]
     pub const fn over_a_link(mut self, feeding: bool) -> Self {
         self.fed = self.fed && feeding;

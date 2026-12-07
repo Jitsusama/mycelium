@@ -12723,10 +12723,14 @@ a machine handed nothing and then cut off, or named by no lend, has
 its tokens taken away within that look, and one whose cut is lifted
 is fed again then. Over a link that feeds nothing, as one to an end
 that is no worker, the machine is fed nothing either side of a cut,
-so the cut says no take-back anew. No token stands by that: one
-link carries a machine at a time, so such a link carries it alone,
-and a take-back it said before the cut, carrying none, took away
-each token a link before it had fed. The worker's log says of each
+so the cut says no take-back anew. That leaves a token standing
+only where the machine's node didn't take the take-back such a link
+said before the cut: one link holds a machine's name at a time, so
+the link carries it alone, and that take-back, carrying none, asked
+the machine to drop each token a link before it had fed. One not
+taken is said again as the pace runs out, within ten minutes, where
+a cut over a link that feeds is said at the next look. The worker's
+log says of each
 token so taken away that a take-back fed this machine nothing. A
 node takes its hands and its
 looks on one thread, and a hand's turn waits on nothing, so no
