@@ -27,7 +27,8 @@ helpers:
   stand in its seat, so one carried away whose hold ended hours
   after is kept as having left, by the node that saw it stand and
   by one started since; when a seat last stood is written once it
-  stands no more.
+  stands no more. One that stood on past its carry's hour, or with
+  no word of leaving, is ended by its hold's end as before.
 - `rouse.rs`: a room's parked seat woken by its node for a line
   that lands. Only a line that gives it a turn as a worker's link
   judges, only through the wake of the hold the node's own mark

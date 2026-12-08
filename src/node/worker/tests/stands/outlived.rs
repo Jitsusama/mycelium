@@ -187,3 +187,55 @@ async fn when_a_seat_last_stood_is_kept_once_it_stands_no_more() {
     .await
     .expect("the worker's side ran");
 }
+
+// A seat that stood on past the hour its carry is taken for never
+// left by it: its hold's end is its end, as it was.
+#[tokio::test]
+async fn a_seat_that_stood_on_past_its_carrys_hour_is_ended_by_its_holds_end() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let seat = minted(mins(241), 26);
+    let (room, file) = room_keeping(dir.path(), Some(P4242), &[]);
+    looked(&room, mins(242));
+    tokio::task::spawn_blocking(move || {
+        let present = says(&room, &seat);
+        looked(&room, mins(240));
+        carried(&room, &seat, mins(180));
+        looked(&room, mins(20));
+        over(&room, mins(10));
+        drop(present);
+        gone(&room.store, &seat);
+        looked(&room, mins(0));
+        let kept = line_of(&file, &seat).expect("it is kept");
+        assert_eq!(kept["why"], json!("ended"), "as ended: {kept}");
+    })
+    .await
+    .expect("the worker's side ran");
+}
+
+// One that stood until its hold ended, with nothing saying it left,
+// is ended as that hold ended, by when the holder says it did.
+#[tokio::test]
+async fn a_seat_with_no_word_of_leaving_is_ended_as_its_hold_ended() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let seat = minted(mins(31), 27);
+    let (room, file) = room_keeping(dir.path(), Some(P4242), &[]);
+    looked(&room, mins(32));
+    tokio::task::spawn_blocking(move || {
+        let present = says(&room, &seat);
+        looked(&room, mins(30));
+        over(&room, mins(10));
+        let ended = fs::read_to_string(room.held.join(format!("{HOLD}.ended"))).expect("kept");
+        let ended: Value = serde_json::from_str(&ended).expect("an outcome");
+        drop(present);
+        gone(&room.store, &seat);
+        looked(&room, mins(0));
+        let kept = line_of(&file, &seat).expect("it is kept");
+        assert_eq!(
+            (&kept["why"], &kept["at"]),
+            (&json!("ended"), &ended["at"]),
+            "as ended when its hold was: {kept}"
+        );
+    })
+    .await
+    .expect("the worker's side ran");
+}
