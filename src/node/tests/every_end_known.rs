@@ -288,14 +288,14 @@ async fn a_node_starts_over_a_line_that_left_at_the_last_time_there_is() {
 /// Holds for real, as `hold`, a program that says a presence of
 /// `session` on skiff, as a room's worker socket takes one from any
 /// process of a hold: the node's own word of which hold it runs in.
-fn said_in(store: &Memory, held: &Path, hold: &str, session: &str, let_go: &mut LetGo) {
-    let (holder, program) = holds_for_real(held, hold);
+fn said_in(store: &Memory, folder: &Path, hold: &str, session: &str, let_go: &mut LetGo) {
+    let (holder, program) = holds_for_real(folder, hold);
     let_go.0.extend([holder, program]);
     let says = json!({"session": session, "addresses": [session.to_ascii_uppercase()],
                       "groups": [], "busy": false, "state": "listening",
                       "at": jiff::Timestamp::now().to_string(),
                       "owner": {"pid": std::process::id()},
-                      "wake": held.join(format!("{hold}.wake"))});
+                      "wake": folder.join(format!("{hold}.wake"))});
     store.start_here(session, says, true);
 }
 
