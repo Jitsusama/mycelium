@@ -11116,7 +11116,7 @@ impl<S: Store> Shared<S> {
     /// and why not. A launcher that doesn't is told in the log where
     /// `says`, since a broken one sends an agent's runs and held starts
     /// elsewhere that would have gone here.
-    fn launches(&self, kind: crate::declared::Kind, says: bool) -> Result<(), String> {
+    fn launcher_runs(&self, kind: crate::declared::Kind, says: bool) -> Result<(), String> {
         crate::declared::launcher(&self.declared, kind, &self.runs.declarers)
             .map(drop)
             .inspect_err(|why| {
@@ -11173,7 +11173,7 @@ impl<S: Store> Shared<S> {
                     refused.extend(ground::runs_nothing(
                         kind,
                         &self.machine,
-                        self.launches(kind, says),
+                        self.launcher_runs(kind, says),
                         &machines,
                     ));
                 }
