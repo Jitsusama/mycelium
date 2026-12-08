@@ -250,6 +250,35 @@ let
     # than building it again.
     mycelium-as-shipped = package;
 
+    # The command's own tests pass, those in src/main.rs. A merge waits
+    # for it since 8 December 2026: a verb landed whose first help line
+    # was four characters past what `every_command_says_one_plain_line_
+    # and_an_example_that_parses` allows, its writer's run of the
+    # library's tests and the checks a merge then waited for all green,
+    # since none of them builds the command's tests, and three mains
+    # stood red before the mend was under a green one. It builds the
+    # library once, in a debug build with no debug lines, and the
+    # command's tests alone: no test of the library and none under
+    # tests/, which are left for main as before (scripts/merge-gate.sh).
+    # On a Mac it asks to be built outside Nix's sandbox, as the tests
+    # in a debug build do, since one of them waits on a lock's file.
+    mycelium-command-tests-pass =
+      let
+        command = package.overrideAttrs {
+          pname = "mycelium-command-tests-pass";
+          CARGO_PROFILE_DEV_DEBUG = "0";
+          buildPhase = ''
+            cargo test --bin mycelium --offline
+          '';
+          doCheck = false;
+          installPhase = ''
+            touch $out
+          '';
+        };
+        mac = pkgs.stdenv.hostPlatform.isDarwin;
+      in
+      if mac then command.overrideAttrs { __noChroot = true; } else command;
+
     # clippy finds nothing, tests included, at the lints Cargo.toml sets.
     mycelium-passes-clippy = package.overrideAttrs (old: {
       pname = "mycelium-passes-clippy";
