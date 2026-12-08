@@ -5800,6 +5800,15 @@ impl<S: Store> End<S> {
     fn say_what_is_left(&mut self) {
         self.say_paths();
         self.say_filed();
+        if let Some((names, lines)) = self.filed.left() {
+            said!(
+                "{}'s link with {} ended with {names} of the names lines it filed were signed \
+                 with yet to be judged or told, of {lines} filed in all: nobody is told of \
+                 those now, and each lies in its day's folder",
+                self.here,
+                self.other
+            );
+        }
         if let Some(line) = self.late.owed(&self.other) {
             said!("{line}");
         }
@@ -6161,7 +6170,9 @@ impl<S: Store> End<S> {
             let new = matches!(kept, Ok(true));
             if new && filed {
                 let sent = store::folders::id_parts(id).map(|(at, ..)| at);
-                self.filed.note(id, from, sent, quoted(id));
+                if self.filed.note(id, from, sent, quoted(id)) {
+                    self.say_filed_full();
+                }
             } else if new {
                 self.late.kept(id, now());
                 self.wake_parked(id, body).await;
@@ -6226,6 +6237,22 @@ impl<S: Store> End<S> {
         }
     }
 
+    /// Says in the log, once a link, that this end holds as many
+    /// names as it holds at a time of those it has yet to judge or
+    /// tell of lines it filed ([`filed::OWED_MOST`]): one that comes
+    /// while it does is counted in the log alone, and nothing else
+    /// said why its sayer was told nothing.
+    fn say_filed_full(&self) {
+        said!(
+            "{} holds {} names it has yet to judge or tell of lines it filed of {}'s, as many \
+             as a link holds at a time: a line it files under another name while it holds \
+             them is counted here alone",
+            self.here,
+            filed::OWED_MOST,
+            self.other
+        );
+    }
+
     /// Tells each name due a telling of the lines this end filed
     /// under it, at that name's own address ([`filed`]): at the keep
     /// and, `leaving`, as the link ends, after the log has counted
@@ -6244,10 +6271,15 @@ impl<S: Store> End<S> {
     /// ([`store::Reading::whole`]), so judged by one a name's own
     /// session left out read as nobody's, and a holder elsewhere
     /// left out read as none. Until the change after 8 December 2026
-    /// each was judged so, once and for the link's life. A link that
-    /// ends on such a reading, or is dropped where it stood
-    /// ([`Self::say_what_is_left`]), tells none it had yet to, and
-    /// its log alone counts them.
+    /// each was judged so, once and for the link's life. So it is
+    /// with a whole reading that gave up on one session's file
+    /// ([`store::Reading::left_out`], council 000159): while the
+    /// link stands each name waits for a reading that left none
+    /// out. As the link ends no later reading comes, so such a one
+    /// judges, by what it read. A link that ends on a short
+    /// reading, or is dropped where it stood, tells none it had yet
+    /// to, and its log says how many names that was and of how many
+    /// lines ([`Self::say_what_is_left`]).
     async fn tell_filed(&mut self, leaving: bool) {
         if !self.filed.owes() {
             return;
@@ -6255,7 +6287,7 @@ impl<S: Store> End<S> {
         let Ok(reading) = self.reading().await else {
             return;
         };
-        if !reading.whole {
+        if !reading.whole || (reading.left_out && !leaving) {
             return;
         }
         let minutes = millis(HELD_FOR).saturating_add(store::NOTED_WITHIN) / 60_000;
@@ -6271,7 +6303,7 @@ impl<S: Store> End<S> {
             let put = self.store.put_message(&finding, &said).map(drop);
             let written = put.is_ok();
             self.kept(&finding, put);
-            if written && self.filed.told(&signed.name) {
+            if written && self.filed.told(&signed) {
                 said!(
                     "{} has told {}'s sessions of lines it filed {} times, as many as a link \
                      tells: what it files of {}'s after this is counted here alone",
