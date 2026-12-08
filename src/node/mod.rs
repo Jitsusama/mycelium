@@ -6912,7 +6912,8 @@ fn prompts(text: &str) -> bool {
 
 /// Whether `command`, held in the fence `kind` where pi fences itself,
 /// is pi fencing itself: a carried session's arrival, word for word as a
-/// carry gives it, or the realm's `agent` program named bare with only
+/// carry gives it and naming what it arrives by as ids alone
+/// ([`arrives_by_ids`]), or the realm's `agent` program named bare with only
 /// the arguments [`runs_pi`] lets through, after at most `env`, the
 /// variables a harness sets ([`set_by_a_harness`]) and its first words
 /// ([`first_text`]). That program may be run as a harness's held spawn
@@ -6921,10 +6922,11 @@ fn prompts(text: &str) -> bool {
 /// word for word. Anything else, a shell, a script, pi by a path, or
 /// pi told to load code or approve its own asks, isn't.
 fn fences_itself(command: &[String], agent: &str) -> bool {
-    if crate::carry::ordered_arrival(command).is_some()
-        || crate::carry::unordered_arrival(command).is_some()
-    {
-        return true;
+    let arrival = crate::carry::ordered_arrival(command)
+        .map(|ordered| ordered.arrives)
+        .or_else(|| crate::carry::unordered_arrival(command));
+    if let Some(arrives) = arrival {
+        return arrives_by_ids(&arrives);
     }
     let run = match command {
         [env, rest @ ..] if env == "env" => {
@@ -6940,6 +6942,28 @@ fn fences_itself(command: &[String], agent: &str) -> bool {
         [sh, c, script] if sh == "sh" && c == "-c" => resumes(script, agent),
         _ => runs_pi(run, agent),
     }
+}
+
+/// Whether a carried session's arrival names what it arrives by as
+/// ids alone: its quest and its session each an id's letters
+/// ([`names_a_session`]), and the machine it left a plain word
+/// opening with neither a dash nor a dot. Its script and what it is
+/// told are held word for word, but these three are whatever its
+/// asker wrote, and the script hands them on: the session to pi after
+/// `--session`, the quest to the harness's arriving as its first
+/// word, the machine as the name of the folder a carry's done file is
+/// read from. Until 8 December 2026 none was read, so an agent in a
+/// fence could word an arrival whose session was `x.jsonl` or `-e`
+/// and have it start under pi's own fence, with only the harness's
+/// refusal of a session nobody handed over between that word and pi.
+/// Our council 000142 found it. One that names anything else isn't
+/// refused: it starts within its fence's launcher, as any other
+/// command an agent holds there does.
+fn arrives_by_ids(arrives: &crate::carry::Arrives<'_>) -> bool {
+    names_a_session(arrives.quest)
+        && names_a_session(arrives.session)
+        && plain(arrives.from)
+        && !arrives.from.starts_with(['-', '.'])
 }
 
 /// How long a sprout's lane relayed here has for a session of it to

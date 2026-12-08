@@ -9121,10 +9121,17 @@ as after `-c` alone, goes through the launcher: a lane's first words
 and a reopened session's id are the two things a node words one after.
 That start, or a carried session's arrival word for word, starts with
 `PI_SANDBOX` set to its fence, beside the fence `PI_FENCE_DECLARED=1`,
-so pi fences its commands so. Where the node's sessions run as an
-account of its own (`--worker-uid`, The Worker Socket), as a room's
-do, pi fencing itself would run as the node's account, which opens the
-node's socket; so there every start held in a fence its machine
+so pi fences its commands so. An arrival is one only where its quest
+and its session are each such an id, and the machine it says it left
+is a plain word (letters, digits, `-`, `_` and `.`) opening with
+neither a dash nor a dot: its script hands the three on, the session
+to pi after `--session`, so one naming a path, a flag or nothing
+there starts within its fence's launcher, as any other command does.
+A node from before 8 December 2026 read none of the three. Where
+the node's sessions run as an account of its own (`--worker-uid`,
+The Worker Socket), as a room's do, pi fencing itself would run as
+the node's account, which opens the node's socket; so there every
+start held in a fence its machine
 declares a launcher for, strict as a sprout's or the agent fence,
 starts within that launcher, the person's relayed ones too, and one in
 the strict fence that names no folder is refused as below. A start
