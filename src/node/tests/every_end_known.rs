@@ -403,3 +403,73 @@ async fn a_holds_end_is_the_end_of_one_begun_in_it_or_brought_back_into_it() {
         "each hold's own session ended with it"
     );
 }
+
+// A hold older than a session may say it too, and that session's id
+// then says it began no earlier than the hold did. One kept as
+// having left is not that hold's own all the same: its line stays,
+// and the hold's end is the end of nothing.
+#[tokio::test]
+async fn one_kept_as_left_is_not_ended_by_a_hold_older_than_it_that_said_it() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let carried = "01a30000-0000-7000-8000-000000000e97";
+    laid(
+        dir.path(),
+        &[
+            json!({"began": seen(2)}),
+            json!({"session": carried, "since": seen(1), "at": seen(1), "until": seen(1),
+                   "to": "kestrel"}),
+        ],
+    );
+    let store = Memory::default();
+    let held = dir.path().join("held");
+    let mut let_go = LetGo::default();
+    said_in(&store, &held, "5e551087", carried, &mut let_go);
+    let skiff = started(dir.path(), &store);
+    looks(&skiff);
+    over(dir.path(), &store, "5e551087", carried);
+    looks(&skiff);
+    let told = ended(&skiff);
+    assert!(
+        told.is_empty(),
+        "one that left is ended by no hold that only said it: {told:?}"
+    );
+    let kept = fs::read_to_string(dir.path().join("ends-work.jsonl")).expect("the file");
+    let line = (kept.lines())
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|line| line["session"] == carried)
+        .unwrap_or_else(|| panic!("the one carried away is kept: {kept}"));
+    assert_eq!(
+        (&line["to"], line["why"].is_null()),
+        (&json!("kestrel"), true),
+        "as having left for kestrel still: {line}"
+    );
+}
+
+// A session began in one hold. Where two holds that are over each
+// last ran one session and its id places it in both, one of them
+// only said it, as a program may the moment the other lets it go,
+// and which can't be told: neither end is noted as the session's.
+#[tokio::test]
+async fn one_two_holds_say_they_began_is_ended_by_neither() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    began(dir.path(), 2);
+    let seat = "01a30000-0000-7000-8000-000000000e99";
+    let store = Memory::default();
+    let held = dir.path().join("held");
+    let mut let_go = LetGo::default();
+    said_in(&store, &held, "5e551089", seat, &mut let_go);
+    let skiff = started(dir.path(), &store);
+    looks(&skiff);
+    // Its hold ends, and a program of another says its id before
+    // the node looks again.
+    over(dir.path(), &store, "5e551089", seat);
+    said_in(&store, &held, "5e55108a", seat, &mut let_go);
+    looks(&skiff);
+    over(dir.path(), &store, "5e55108a", seat);
+    looks(&skiff);
+    let told = ended(&skiff);
+    assert!(
+        told.is_empty(),
+        "which hold it began in can't be told, so neither end is its: {told:?}"
+    );
+}
