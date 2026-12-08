@@ -11112,6 +11112,23 @@ impl<S: Store> Shared<S> {
         self.weigh_saying(work, counts, ground, passed, true)
     }
 
+    /// Whether this machine's launcher runs work in the `kind` fence,
+    /// and why not. A launcher that doesn't is told in the log where
+    /// `says`, since a broken one sends an agent's runs and held starts
+    /// elsewhere that would have gone here.
+    fn launches(&self, kind: crate::declared::Kind, says: bool) -> Result<(), String> {
+        crate::declared::launcher(&self.declared, kind, &self.runs.declarers)
+            .map(drop)
+            .inspect_err(|why| {
+                if says {
+                    said!(
+                        "an agent's run or held start isn't placed here: {}",
+                        why.escape_debug()
+                    );
+                }
+            })
+    }
+
     /// [`Self::weigh`], telling the log that this machine's launcher
     /// runs no agent's work only where `says`. A look made again at
     /// every move of the realm's machines while a start waits
@@ -11153,24 +11170,10 @@ impl<S: Store> Shared<S> {
                 let here = crate::declared::read(&self.declared);
                 let mut refused = ground::looser(kind, here.as_ref(), &self.machine, &machines);
                 if screen != Screen::Ground {
-                    // Told in the log, since a broken launcher sends an
-                    // agent's runs and held starts elsewhere that would
-                    // have gone here.
-                    let launches =
-                        crate::declared::launcher(&self.declared, kind, &self.runs.declarers)
-                            .map(drop)
-                            .inspect_err(|why| {
-                                if says {
-                                    said!(
-                                        "an agent's run or held start isn't placed here: {}",
-                                        why.escape_debug()
-                                    );
-                                }
-                            });
                     refused.extend(ground::runs_nothing(
                         kind,
                         &self.machine,
-                        launches,
+                        self.launches(kind, says),
                         &machines,
                     ));
                 }
