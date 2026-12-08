@@ -536,3 +536,36 @@ fn a_link_let_in_by_a_hands_line_that_says_its_machine_keeps_copies_says_so() {
         "let in by a hand's line that says it keeps copies, it said: {said}"
     );
 }
+
+// The word raises what a link is held to be, so it fails closed: read
+// in the one word alone, and never of a key a way pinned, whose name
+// is the word of whichever machine passed the way on.
+#[test]
+fn a_link_says_its_machine_keeps_copies_only_by_a_hands_line_in_the_one_word() {
+    let home = tempfile::tempdir().expect("the node's home");
+    let home = home.path();
+    let _node = kestrel(home);
+    for (machine, told) in [
+        ("tern", vec![]),
+        ("osprey", vec![("MYCELIUM_KEEPS_COPIES", "")]),
+        ("heron", vec![("MYCELIUM_KEEPS_COPIES", "0")]),
+        ("egret", vec![("MYCELIUM_KEEPS_COPIES", "true")]),
+        ("plover", vec![("MYCELIUM_KEEPS_COPIES", " 1")]),
+        ("dunlin", vec![("MYCELIUM_KEEPS_COPIES", "11")]),
+        (
+            "skiff",
+            vec![("MYCELIUM_KEEPS_COPIES", "1"), ("MYCELIUM_FROM_A_WAY", "1")],
+        ),
+        (
+            "wren",
+            vec![("MYCELIUM_KEEPS_COPIES", "1"), ("MYCELIUM_FROM_A_WAY", "")],
+        ),
+    ] {
+        let _far = linked_as(home, machine, &told);
+        let said = fs::read_to_string(said_by(home, machine)).expect("what it said is read");
+        assert!(
+            !said.contains("keeps copies"),
+            "{machine}, let in by a line that says {told:?}, said: {said}"
+        );
+    }
+}
