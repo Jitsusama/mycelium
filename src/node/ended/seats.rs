@@ -550,9 +550,10 @@ impl Seats {
     /// Where nothing seen covers it, what was kept stays unless its
     /// session spoke on past it or refused the carry it was kept
     /// of: what said a seat left may be cleared away while it
-    /// stands. The
-    /// first such look is when leavings were first kept here
-    /// ([`Self::watched`]).
+    /// stands. One is kept as no later than a carry seen at `now`
+    /// could say, [`CARRIED_WITHIN`] on: what says a seat left may
+    /// be a file timed as its writer likes. The first such look is
+    /// when leavings were first kept here ([`Self::watched`]).
     ///
     /// # Errors
     ///
@@ -569,6 +570,7 @@ impl Seats {
             let mut moved = kept.leavings != Some(since);
             kept.leavings = Some(since);
             kept.took = Some(now);
+            let most = by(now, CARRIED_WITHIN);
             for (session, leaving) in seen {
                 let Some(seat) = kept.seats.get_mut(*session) else {
                     continue;
@@ -585,7 +587,7 @@ impl Seats {
                         to: went.to.clone().or_else(|| left.to.clone()),
                     }),
                     (Some(left), _) => Some(Went {
-                        until: left.until,
+                        until: left.until.min(most),
                         to: left.to.clone(),
                     }),
                     (None, Some(went)) if stands && spent != Some(went.until) => was.clone(),
