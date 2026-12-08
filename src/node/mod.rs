@@ -8564,6 +8564,7 @@ impl<S: Store> Shared<S> {
                 let one = ended::every::Gone {
                     session: session.clone(),
                     at: at.clone(),
+                    stood: self.seats.stood_of(session),
                     why: ended::every::ENDED,
                 };
                 leaving(&one).went(&one)
@@ -8619,8 +8620,10 @@ impl<S: Store> Shared<S> {
     /// are over ran with when the latest ended, that neither stands
     /// nor is among them. A room's node lets a seat's presence go as
     /// its hold ends, so what its holder kept of the end names the
-    /// session there.
+    /// session there, and no word of that session later than the
+    /// node saw it stand there: a hold may outlive its seat.
     fn ran_gone(
+        &self,
         ran: BTreeMap<String, String>,
         stand: &HashSet<String>,
         gone: &mut Vec<ended::every::Gone>,
@@ -8628,6 +8631,7 @@ impl<S: Store> Shared<S> {
         for (session, at) in ran {
             if !stand.contains(&session) && !gone.iter().any(|one| one.session == session) {
                 gone.push(ended::every::Gone {
+                    stood: self.seats.stood_of(&session),
                     session,
                     at,
                     why: ended::every::ENDED,
@@ -8654,6 +8658,7 @@ impl<S: Store> Shared<S> {
                 every::Gone {
                     session: one.id.clone(),
                     at: one.at.clone(),
+                    stood: None,
                     why: if parked {
                         every::PARKED_UNWAKEABLE
                     } else {
@@ -8769,6 +8774,7 @@ impl<S: Store> Shared<S> {
             .filter(|one| matches!(stands(one), Some("running" | "parked")))
             .map(|one| one.id.clone())
             .collect();
+        self.seats.stood(&stand, now);
         let has_seats = seated.is_some();
         let waits: Vec<String> = (self.lock().turns.waiting().map(str::to_owned)).collect();
         stand.extend((waits.into_iter()).filter(|one| self.comes_back(one, has_seats, now)));
@@ -8781,7 +8787,7 @@ impl<S: Store> Shared<S> {
         let away = every::away(sessions, &self.machine, now);
         stand.extend(self.lives_on(seated.as_ref(), (&ran, &away), &leaving, now));
         let mut gone = Self::gone_here(here(), &stand);
-        Self::ran_gone(ran, &stand, &mut gone);
+        self.ran_gone(ran, &stand, &mut gone);
         // One coming back through a turn, waiting for it or let
         // through with its pi yet to say it runs, stands.
         {

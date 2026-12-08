@@ -17384,23 +17384,27 @@ says of a session out of its seat ends nothing, and forgets only that
 a session ended, where the node sees it so, never that it left. One
 the node sees so whose seat's hold is over is still asked of its
 leaving, and kept as having left where anything says it went on as
-that hold ended. The seats are kept beside the ends
-(`seats-<realm>.jsonl`), each for thirty days past its hold. One that
-stands here again, running, parked to be woken or waiting its turn, is
-forgotten, and ends afresh should it end again. A park the node marked
-beside its hold stands whatever reads of the hold. One that left for
-another machine is never one: a carry kept for it that it didn't
-refuse, the done file it wrote in its quest's handover as it left, the
-mark there that the other machine started it, or that machine's own
-word of it standing there, each unless the session said something here
-later than one leaving by it could, an hour after the carry was
-ordered or a quarter of an hour after any of the others, as only one
-that came back does. What the node saw of a leaving is kept with the
-ends, so a handover cleared away later makes no end of it. A node
-holds one presence a session, so one kept as ended that another
-machine then says anything of, by its own word or one relayed, is kept
-as having left too: how it stands is that machine's to say, though it
-forgets it later.
+that hold ended. A hold may outlive the session it was for, so its end
+is no word of that session later than the node last saw it stand in
+its seat, running or parked to be woken: one that left and stood there
+no more is kept as having left though its hold ends hours after, where
+until 8 December 2026 that end was read as the session speaking here
+then. The seats are kept beside the ends (`seats-<realm>.jsonl`), each
+for thirty days past its hold. One that stands here again, running,
+parked to be woken or waiting its turn, is forgotten, and ends afresh
+should it end again. A park the node marked beside its hold stands
+whatever reads of the hold. One that left for another machine is never
+one: a carry kept for it that it didn't refuse, the done file it wrote
+in its quest's handover as it left, the mark there that the other
+machine started it, or that machine's own word of it standing there,
+each unless the session said something here later than one leaving by
+it could, an hour after the carry was ordered or a quarter of an hour
+after any of the others, as only one that came back does. What the
+node saw of a leaving is kept with the ends, so a handover cleared
+away later makes no end of it. A node holds one presence a session, so
+one kept as ended that another machine then says anything of, by its
+own word or one relayed, is kept as having left too: how it stands is
+that machine's to say, though it forgets it later.
 
 What the node can't know is no end. The ends are kept in a file of
 the realm's own in the node's state, beside its runs
@@ -17431,16 +17435,22 @@ first seen. A session a person brings back on its own conversation
 later was ended in between, so whatever acts on an end gives it a
 grace of its own. The kind is told as `ended` is.
 
-How one session stands is asked by its id: `{"Stands": [session]}`, 256
-ids at most, answered `{"Stands": {session: stands}}`, each id once,
-where `stands` says how it `is`, exactly one of five. `{"is": "runs"}`:
-its process runs here. `{"is": "parked"}`: it is parked here where its
-holder can wake it, or is coming back through a turn. `{"is": "carried",
-"to": machine}`: it left for `machine`, named only where the mark of its
-start there stands in what the node kept, which this node lays once that
-machine answered the start, never from a presence heard. `{"is":
-"ended", "since": time}`: it ended here for good, only where the `end`
-kind tells it as this is asked, `since` as its record says. `{"is":
+How one session stands is asked by its id: `{"Stands": [session]}`,
+256 ids at most, answered `{"Stands": {session: stands}}`, each id
+once, where `stands` says how it `is`, exactly one of five. `{"is":
+"runs"}`: its process runs here. `{"is": "parked"}`: it is parked here
+where its holder can wake it, or is coming back through a turn.
+`{"is": "carried", "to": machine}`: it left for `machine`, named only
+where the mark of its start there stands in what the node kept, which
+this node lays once that machine answered the start, never from a
+presence heard. `{"is": "ended", "since": time}`: it ended here for
+good, only where the `end` kind tells it as this is asked, `since` as
+its record says, and with `by`, the rules its node judged that end by,
+each by its word, both of a machine whose sessions run as another
+account than its node: `seat`, a hold's end is the end only of the
+session that hold is for; and `stood`, it is no word of that session
+later than the node saw it stand there. A node older than a rule says
+no word of it, and one older than all says no `by`. `{"is":
 "unknown"}` is everything else: an id of no session here, another
 machine's session, one that left with no start marked, one that ended
 before the record began or less than ten minutes ago, and any session
@@ -17448,15 +17458,16 @@ ended here where the node's last look couldn't read all the `end` kind
 needs, or while it can't read which sessions are parked as this is
 asked.
 
-What stands here is answered before what the record keeps, so a session
-that came back runs or is parked. Whoever purges what was held in a
-session's name reads this and keeps the claim on `unknown` and on
+What stands here is answered before what the record keeps, so a
+session that came back runs or is parked. Whoever purges what was held
+in a session's name reads this and keeps the claim on `unknown` and on
 `carried` alike: a wrong `ended` is the one answer it must never give,
-and `carried` says only that another machine started the session, whose
-own node says how it stands from then on; one the record keeps so may be
-answered so while the node can't read all the `end` kind needs. The
-answer names no address, title or quest, and an ask of more ids is
-refused in words.
+so it takes an `ended` that lacks a word of `by` it needs as
+`unknown`, and `carried` says only that another machine started the
+session, whose own node says how it stands from then on; one the
+record keeps so may be answered so while the node can't read all the
+`end` kind needs. The answer names no address, title or quest, and an
+ask of more ids is refused in words.
 
 The `unanswered` kind holds what waits on the mesh, keyed by the
 message's id, as `mesh_read unanswered` and the hold leases judge it:

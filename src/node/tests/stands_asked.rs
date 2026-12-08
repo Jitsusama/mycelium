@@ -543,7 +543,7 @@ async fn none_is_answered_ended_before_the_node_looked_and_since_is_the_records(
     let after = stands(&skiff, &ids);
     assert_eq!(
         after["0e58"],
-        json!({"is": "ended", "since": day}),
+        json!({"is": "ended", "since": day, "by": ["seat", "stood"]}),
         "once it has looked, since when the record first saw it ended: {after}"
     );
 }

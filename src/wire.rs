@@ -46,6 +46,12 @@ pub enum Stands {
     Ended {
         /// When this node first saw it ended.
         since: String,
+        /// The rules this node judged that end by, each by its word
+        /// ([`Stands::JUDGED_BY`]); none from a node older than any
+        /// of them. Whoever purges on an end takes one that lacks a
+        /// word it needs as no end.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        by: Vec<String>,
     },
     /// Nothing this node knows says which: no session of its own by
     /// that id, one that left with no word that it started elsewhere,
@@ -57,6 +63,15 @@ pub enum Stands {
 impl Stands {
     /// The most ids one ask names.
     pub const MOST: usize = 256;
+
+    /// The rules a node of this build judges an end by, as it says
+    /// them beside each, both of a machine whose sessions run as
+    /// another account than its node: `seat`, a hold's end is the
+    /// end only of the session that hold is for, never of one a
+    /// held program said or named; `stood`, and it is no word of
+    /// that session later than the node saw it stand there, so one
+    /// that left before its hold ended is kept as having left.
+    pub const JUDGED_BY: [&'static str; 2] = ["seat", "stood"];
 }
 
 /// How it is said in a terminal, after its session's id; what the
@@ -69,7 +84,7 @@ impl std::fmt::Display for Stands {
             Self::Carried { to } => {
                 write!(f, "was carried to {}, which started it", to.escape_debug())
             }
-            Self::Ended { since } => write!(
+            Self::Ended { since, .. } => write!(
                 f,
                 "ended here for good, as this node has seen since {}",
                 since.escape_debug()

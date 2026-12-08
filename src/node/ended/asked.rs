@@ -97,6 +97,7 @@ impl<S: Store> Shared<S> {
                 Some(Stood::Ended(_)) if parked.is_none() => Stands::Unknown,
                 Some(Stood::Ended(since)) => Stands::Ended {
                     since: since.to_string(),
+                    by: Stands::JUDGED_BY.map(str::to_owned).to_vec(),
                 },
                 Some(Stood::Left(Some(to))) => Stands::Carried { to },
                 Some(Stood::Left(None)) | None => Stands::Unknown,

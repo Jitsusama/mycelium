@@ -104,6 +104,11 @@ pub struct Gone {
     /// the hold it ran in ended, where the node keeps no presence of
     /// it.
     pub at: String,
+    /// The latest this node saw it stand here, where a hold's end
+    /// is all else it knows of its going: a hold may outlive the
+    /// session it was for, and its end is no word of one that
+    /// stood there no more.
+    pub stood: Option<jiff::Timestamp>,
     /// Why it counts ([`ENDED`], [`PARKED_UNWAKEABLE`]).
     pub why: &'static str,
 }
@@ -112,6 +117,14 @@ impl Gone {
     /// When it last said anything here, where that reads as a time.
     fn said(&self) -> Option<jiff::Timestamp> {
         self.at.parse().ok()
+    }
+
+    /// The latest it could have said anything here: when it last
+    /// said anything, and no later than the node saw it stand
+    /// where that is kept of it.
+    fn spoke(&self) -> Option<jiff::Timestamp> {
+        let said = self.said()?;
+        Some(self.stood.map_or(said, |stood| stood.min(said)))
     }
 }
 
@@ -205,7 +218,7 @@ impl Line {
     /// Whether what `one` last said here is later than a session that
     /// left could have said by `until`.
     fn said_since(one: &Gone, until: jiff::Timestamp) -> bool {
-        one.said().is_some_and(|at| at > until)
+        one.spoke().is_some_and(|at| at > until)
     }
 }
 

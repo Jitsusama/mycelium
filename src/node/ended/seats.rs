@@ -68,13 +68,23 @@
 //! another machine says anything of it. A command naming a session
 //! thus keeps an end back, and makes none.
 //!
+//! A hold may outlive the session it was for, as one whose program
+//! went and whose holder waits. Until 8 December 2026 such a hold's
+//! end was read as its seat saying something here then, so a seat
+//! that was carried away, and whose hold ended later than one
+//! leaving could still speak here, was noted ended while it ran
+//! where it went (our round 000016 F16). So the node keeps when it
+//! last saw each session stand in its seat ([`Seats::stood`]), and
+//! a hold's end is no word of its seat later than that: one that
+//! stood there no more since it left is kept as having left.
+//!
 //! What this does not close: a session of another machine that a
 //! held program says within [`FRESH_WITHIN`] of its beginning, and a
 //! start asked of this node that names a session and runs another
 //! program than the one that session is. Each wants a start or a
 //! session minutes old, where a presence alone did before.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::{fs, io};
@@ -122,6 +132,12 @@ struct Seat {
     /// a host runs: the hold's end is no end of such a one.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     hosted: bool,
+    /// When the node last saw it stand in its seat, running or
+    /// parked to be woken: as it stood at the last look that saw it
+    /// so, written once a look sees it so no more. None where no
+    /// node saw it stand there since it kept this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stood: Option<jiff::Timestamp>,
 }
 
 /// A hold whose program named the command it starts next, as the
@@ -174,6 +190,8 @@ struct Kept {
     /// names the session, and while it is neither living nor kept
     /// as ended, as one the holder's list leaves out for a while.
     claims: BTreeMap<String, String>,
+    /// The sessions that stood in their seats at the last look.
+    stands: BTreeSet<String>,
     /// Whether no node here kept seats before this one looked.
     first: bool,
     /// Whether what was kept here couldn't be read, so which holds
@@ -233,6 +251,7 @@ impl Seats {
             named: BTreeMap::new(),
             live: BTreeSet::new(),
             claims: BTreeMap::new(),
+            stands: BTreeSet::new(),
             first,
             blind: false,
             unwritten: false,
@@ -291,6 +310,7 @@ impl Seats {
             named,
             live: BTreeSet::new(),
             claims: BTreeMap::new(),
+            stands: BTreeSet::new(),
             first: false,
             blind: false,
             unwritten: false,
@@ -399,6 +419,7 @@ impl Seats {
                         since: now,
                         seen: now,
                         hosted: one.hosted,
+                        stood: None,
                     };
                     kept.seats.insert(seat.session.clone(), seat);
                     moved = true;
@@ -427,6 +448,38 @@ impl Seats {
             kept.claim(live, over);
         }
         self.write()
+    }
+
+    /// Takes in which sessions stand in their seats at `now`, those
+    /// of `standing` that have one. When each last did is kept, and
+    /// written once it is seen to stand there no more, at the next
+    /// look ([`Self::look`]), not each minute it stands.
+    pub fn stood(&self, standing: &HashSet<String>, now: jiff::Timestamp) {
+        let mut kept = self.lock();
+        let Kept {
+            seats,
+            stands,
+            unwritten,
+            ..
+        } = &mut *kept;
+        stands.retain(|session| seats.contains_key(session));
+        for seat in seats.values_mut() {
+            if standing.contains(&seat.session) {
+                seat.stood = Some(now);
+                stands.insert(seat.session.clone());
+            } else if stands.remove(&seat.session) {
+                *unwritten = true;
+            }
+        }
+    }
+
+    /// When the node last saw `session` stand in its seat, or, where
+    /// none kept that it did, when it was taken as its hold's; none
+    /// of a session with no seat. A hold's end is no word of its
+    /// seat later than this ([`super::every::Gone::stood`]).
+    #[must_use]
+    pub fn stood_of(&self, session: &str) -> Option<jiff::Timestamp> {
+        (self.lock().seats.get(session)).map(|seat| seat.stood.unwrap_or(seat.since))
     }
 
     /// Whether `hold` is the seat of `session`.
