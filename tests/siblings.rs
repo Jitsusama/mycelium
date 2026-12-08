@@ -7,6 +7,8 @@
 //! their sessions themselves, so home tells it no stub of one. And
 //! which of them a room says it asks nothing of how a take went: one
 //! whose key was pinned from a way passed on, never one a hand pinned.
+//! And which of them a room says keeps copies of quests: one a hand's
+//! line says so of in the one word read, never a way's.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -203,6 +205,7 @@ fn linked_as(home: &Path, machine: &str, told: &[(&str, &str)]) -> Far {
             // Whatever runs the tests may say it; a link here says
             // only what it is `told`.
             .env_remove("MYCELIUM_FROM_A_WAY")
+            .env_remove("MYCELIUM_KEEPS_COPIES")
             .envs(told.iter().copied())
             .env("SSH_ORIGINAL_COMMAND", "mycelium link --realm work")
             .stdin(Stdio::piped())
@@ -499,5 +502,37 @@ fn a_link_let_in_by_a_line_that_says_a_way_in_no_word_is_a_ways_all_the_same() {
     assert!(
         said.contains("wren is asked nothing of how its take went over it"),
         "let in by a line that sets the variable to nothing, it said: {said}"
+    );
+}
+
+/// What kestrel's end says as it opens of `machine`, let in by a line
+/// a hand wrote that says it keeps copies of quests.
+fn keeps_copies(machine: &str) -> String {
+    format!(
+        "{machine}'s link here came in by a key a hand pinned to that name on a line that \
+         says {machine} keeps copies of the quests shared with it, for kestrel to read one \
+         from where its home can't be asked"
+    )
+}
+
+// Joel, 8 December 2026: "we should not be relying on my laptop". A
+// room reads a quest from its home alone, so one machine beside home
+// is to keep copies a room may read where home can't be asked. Which
+// machine that is no machine says of itself: the line that lets its
+// key in says it, which only a hand that writes this machine's file
+// of keys can, in one word, so a slip of whatever writes the line
+// reads as a line that says nothing. The end says as it opens that
+// its link came in so, and that is all this pins: nothing else reads
+// the word yet.
+#[test]
+fn a_link_let_in_by_a_hands_line_that_says_its_machine_keeps_copies_says_so() {
+    let home = tempfile::tempdir().expect("the node's home");
+    let home = home.path();
+    let _node = kestrel(home);
+    let _far = linked_as(home, "wren", &[("MYCELIUM_KEEPS_COPIES", "1")]);
+    let said = fs::read_to_string(said_by(home, "wren")).expect("what it said is read");
+    assert!(
+        said.contains(&keeps_copies("wren")),
+        "let in by a hand's line that says it keeps copies, it said: {said}"
     );
 }
