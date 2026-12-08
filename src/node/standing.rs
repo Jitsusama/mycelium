@@ -641,4 +641,35 @@ mod tests {
             assert_ne!(told(&moved), first, "but it reads {name}");
         }
     }
+
+    // The council that read the list, 8 December 2026: no test began
+    // from a parked presence, the one whose `state` the digest holds.
+    #[test]
+    fn the_digest_of_a_parked_presence_moves_as_it_wakes_and_with_nothing_unread() {
+        let said = json!({"session": "s-one", "busy": false, "state": "parked"});
+        let first = told_of(&said);
+        for name in ["changed", "signsSince", "waits", "step", "usage"] {
+            let moved = told_with(&said, name, json!("2026-12-08T18:00:00Z"));
+            assert_eq!(moved, first, "parked, it reads no {name} either");
+        }
+        let woken = told_with(&said, "state", json!("listening"));
+        assert_ne!(woken, first, "one that wakes is told");
+        let titled = told_with(&said, "title", json!("another"));
+        assert_ne!(titled, first, "and parked it moves with what is read");
+    }
+
+    // The same council: how a session stands and the fence its node
+    // saw it in are a record's own, laid from no presence, and no
+    // test held that the digest moves with either.
+    #[test]
+    fn the_digest_moves_with_how_a_session_stands_and_the_fence_it_was_seen_in() {
+        let fields = json!({"id": "s-one", "state": "busy", "standing": "running",
+                            "presence": {"session": "s-one", "busy": true}});
+        let first = told(&fields);
+        for (name, value) in [("standing", "parked"), ("fence_shown", "fence")] {
+            let mut moved = fields.clone();
+            moved[name] = json!(value);
+            assert_ne!(told(&moved), first, "a shut launcher is told of {name}");
+        }
+    }
 }
