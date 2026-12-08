@@ -78,12 +78,19 @@ impl Aside {
 
     /// Takes in an ask of `session` for what moved of the cell at
     /// `cell` after the count `after`, which shows it none of these
-    /// ([`Record::asked_aside`]).
-    pub(super) fn asked(&mut self, session: &str, cell: &str, after: u64) {
+    /// ([`Record::asked_aside`]): a word only of those its asker
+    /// `may` be shown.
+    pub(super) fn asked(
+        &mut self,
+        session: &str,
+        cell: &str,
+        after: u64,
+        may: impl Fn(&Record) -> bool,
+    ) {
         let first = (session.to_owned(), String::new());
         let its = self.0.range_mut(first..);
         for (_, (record, _)) in its.take_while(|((kept_by, _), _)| kept_by == session) {
-            if record.cell == cell {
+            if record.cell == cell && may(record) {
                 record.asked_aside(after);
             }
         }
