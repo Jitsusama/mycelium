@@ -364,3 +364,42 @@ async fn a_session_a_held_program_only_said_is_not_ended_at_its_holds_end() {
         "as having left for kestrel still: {line}"
     );
 }
+
+// The other side of the case above: a hold's end is still the end of
+// the session it ran as its own. One whose id says it began in the
+// hold, as a seat's pi makes it; and one begun long before that a
+// start this node let go ahead brought back into the hold, as its
+// book says, which is how a session resumed or carried in arrives.
+#[tokio::test]
+async fn a_holds_end_is_the_end_of_one_begun_in_it_or_brought_back_into_it() {
+    use super::told_lost::booked;
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    began(dir.path(), 2);
+    let (begun, brought) = ("01a30000-0000-7000-8000-000000000e95", "0e96");
+    booked(
+        dir.path(),
+        "skiff",
+        "5e551086",
+        &json!({"reopens": brought}),
+    );
+    let store = Memory::default();
+    let held = dir.path().join("held");
+    let mut let_go = LetGo::default();
+    let holds = [("5e551085", begun), ("5e551086", brought)];
+    for (hold, session) in holds {
+        said_in(&store, &held, hold, session, &mut let_go);
+    }
+    let skiff = started(dir.path(), &store);
+    looks(&skiff);
+    for (hold, session) in holds {
+        over(dir.path(), &store, hold, session);
+    }
+    looks(&skiff);
+    let mut kept = ended(&skiff);
+    kept.sort();
+    assert_eq!(
+        kept,
+        [begun, brought],
+        "each hold's own session ended with it"
+    );
+}
