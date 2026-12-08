@@ -48,7 +48,9 @@ trap '
 # them again. The eleven left took 2 minutes 40 to 49 seconds that
 # night on four rooms, clippy the long one. A twelfth joined them on
 # 8 December 2026, the command's own tests, those in src/main.rs
-# (nix/checks.nix says what landed green without them). The other
+# (nix/checks.nix says what landed green without them): built alone
+# and cold that night on sixteen cores of a shared room it took 105
+# seconds. The other
 # tests a change can break are its writer's to run
 # before it merges, and a change under src/share is held to it, as
 # said where the gate reads what a tip changes, below; the debug
@@ -231,7 +233,10 @@ sha=${1:-}
 system=x86_64-linux
 # Every check the flake has on Linux is in one of these two lists;
 # nix/checks.nix fails when they and the flake's part ways. These a merge
-# waits for.
+# waits for. One named here is not dropped by one change, a plain
+# taking back of the change that named it included: main's copy asks
+# that change's own tip for it, which its flake no longer has. It is
+# moved to those left for main first, and dropped by the change after.
 checks=(
   agents-cargo-goes-through-nix-offload
   counts-name-their-lines

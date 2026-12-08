@@ -7,11 +7,11 @@ Programs run beside the repository rather than built into the command:
   waits for as passed at that very commit: every Linux check but the
   tests in a debug build and the release builds with theirs. Those are
   left for main, a change's writer running the tests it can break
-  before it merges; the command's own tests, those in `src/main.rs`,
-  are a check a merge waits for, `mycelium-command-tests-pass`. A tip
-  that changes `src/share` is held to that:
+  before it merges. A tip that changes `src/share` is held to that:
   it merges only once the tests in a debug build are kept as passed
-  at the head that brings the change, or at the tip. And
+  at the head that brings the change, or at the tip. The command's
+  own tests, those in `src/main.rs`, are left to no writer: they are
+  a check every merge waits for, `mycelium-command-tests-pass`. And
   `merge-gate.sh --after SHA` says
   whether main there may be taken, by a lock in core.nix or by a node:
   every Linux check passed at it. `merge-gate.sh --asks` names each check

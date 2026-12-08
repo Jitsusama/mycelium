@@ -260,21 +260,37 @@ let
     # library once, in a debug build with no debug lines, and the
     # command's tests alone: no test of the library and none under
     # tests/, which are left for main as before (scripts/merge-gate.sh).
-    # On a Mac it asks to be built outside Nix's sandbox, as the tests
-    # in a debug build do, since one of them waits on a lock's file.
+    # It fails where cargo ran none of them, since a run of no test ends
+    # as a pass does. The tests find on their path what the package
+    # gives its tests wherever they run. One of them holds a wait to
+    # 900 ms of the clock, `a_dialled_links_end_waits_for_the_mark_
+    # within_what_its_node_left`, as it does wherever main's checks run
+    # it. On a Mac it asks to be built outside Nix's sandbox, as
+    # every check that runs tests does there (nix/package.nix says what
+    # the sandbox refuses); no gate asks a Mac for it.
     mycelium-command-tests-pass =
       let
-        command = package.overrideAttrs {
+        command = package.overrideAttrs (old: {
           pname = "mycelium-command-tests-pass";
           CARGO_PROFILE_DEV_DEBUG = "0";
+          nativeBuildInputs = old.nativeBuildInputs ++ old.nativeCheckInputs;
           buildPhase = ''
-            cargo test --bin mycelium --offline
+            ran=$TMPDIR/command-tests
+            if ! cargo test --bin mycelium --offline > "$ran" 2>&1; then
+              cat "$ran"
+              exit 1
+            fi
+            cat "$ran"
+            if ! grep -Eq '^test result: ok\. [1-9][0-9]* passed; 0 failed' "$ran"; then
+              echo "cargo ran no test of the command's, which proves nothing of them"
+              exit 1
+            fi
           '';
           doCheck = false;
           installPhase = ''
             touch $out
           '';
-        };
+        });
         mac = pkgs.stdenv.hostPlatform.isDarwin;
       in
       if mac then command.overrideAttrs { __noChroot = true; } else command;
