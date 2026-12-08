@@ -675,3 +675,61 @@ async fn a_seat_that_runs_on_through_its_carrys_hour_stands() {
         assert_eq!(line_of(&file, &seat), None, "and stands, noted nowhere");
     }
 }
+
+// A watch holds only unbroken. A node started long after a look
+// last took leavings saw nothing meanwhile, so it starts watching
+// anew: a seat that last spoke before that is ended by the two
+// rules that judged it, whatever the file says of when leavings
+// were first kept.
+#[tokio::test]
+async fn a_node_started_long_after_the_last_watch_starts_watching_anew() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let seat = minted(mins(400), 50);
+    let taken = back(mins(390)).to_string();
+    let since = json!({"leavings": back(mins(300)).to_string()});
+    let seats = json!({"session": seat, "hold": HOLD, "since": taken, "seen": taken,
+                       "spoke": back(mins(180)).to_string()});
+    let laid = format!("{seats}\n{since}\n");
+    fs::write(dir.path().join("seats-work.jsonl"), laid).expect("laid");
+    // The last look that took leavings came an hour ago.
+    let took = dir.path().join("seats-work.watched");
+    (fs::File::create(&took))
+        .and_then(|mark| mark.set_modified(back(mins(60)).into()))
+        .expect("marked an hour ago");
+    let (room, file) = room_keeping(dir.path(), Some(P4242), &[]);
+    over(&room, &Holdings::default(), HOLD, mins(10));
+    looks(&room);
+    let kept = line_of(&file, &seat).expect("it is kept");
+    assert_eq!(
+        (&kept["why"], &kept["by"]),
+        (&json!("ended"), &json!(["seat", "spoke"])),
+        "as ended, unwatched while no node looked: {kept}"
+    );
+}
+
+// The same of one node whose looks lie long apart, as while it
+// can't read all it needs: the later look starts the watch anew.
+#[tokio::test]
+async fn a_look_long_after_the_one_before_starts_the_watch_anew() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let seat = minted(jiff::SignedDuration::from_secs(5), 51);
+    let (room, file) = room_keeping(dir.path(), Some(P4242), &[]);
+    looks(&room);
+    let holdings = Holdings::default();
+    let present = connects(&room, &holdings, Some(500));
+    present.be(said(&seat, mins(0), "idle")).expect("present");
+    looks(&room);
+    // Its next look comes twenty minutes on.
+    room.read_sessions();
+    let sessions = room.lock().state.sessions();
+    room.note_ends(&sessions, jiff::Timestamp::now() + mins(20));
+    over(&room, &holdings, HOLD, mins(0));
+    present.leave();
+    looks(&room);
+    let kept = line_of(&file, &seat).expect("it is kept");
+    assert_eq!(
+        (&kept["why"], &kept["by"]),
+        (&json!("ended"), &json!(["seat", "spoke"])),
+        "as ended, unwatched through the gap: {kept}"
+    );
+}
