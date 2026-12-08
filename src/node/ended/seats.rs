@@ -95,6 +95,7 @@ use std::{fs, io};
 
 use serde::{Deserialize, Serialize};
 
+use super::every::{CARRIED_WITHIN, Leaving, Left, by};
 use crate::forage;
 
 /// How long after a session's id says it began the node may first
@@ -114,6 +115,12 @@ pub const KEPT_FOR: jiff::SignedDuration = super::every::KEPT_FOR;
 /// How far behind the newest sight of its hold a seat's kept sight
 /// may fall before it is written again.
 const SEEN_EVERY: jiff::SignedDuration = jiff::SignedDuration::from_hours(24);
+
+/// The longest two looks that take leavings may lie apart, a
+/// node's stop between them or not, for the later to go on watching
+/// from the earlier: past it, what said a seat left may have come
+/// and gone unseen, so the watch begins anew.
+const WATCHED_WITHIN: jiff::SignedDuration = jiff::SignedDuration::from_mins(15);
 
 /// The most bytes of the file read.
 const KEPT_MOST: u64 = 8 * 1024 * 1024;
@@ -142,6 +149,41 @@ struct Seat {
     /// node read one since it kept this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     spoke: Option<jiff::Timestamp>,
+    /// The leaving a look saw of it while it stood in its seat,
+    /// kept since what said so may be cleared away before its hold
+    /// ends, and is found through its presence alone where no carry
+    /// of it was kept here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    left: Option<Went>,
+}
+
+/// A leaving kept with a seat: the latest its session could have
+/// said anything here leaving by it, and the machine it started on
+/// where its start there was marked ([`Left`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Went {
+    until: jiff::Timestamp,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    to: Option<String>,
+}
+
+/// The ending of the file beside the seats whose time says when a
+/// look last took leavings.
+const TOOK: &str = "watched";
+
+/// When a look last took leavings, by the file a node marks beside
+/// the seats kept in `file`; none where no such file stands.
+fn took_at(file: &Path) -> Option<jiff::Timestamp> {
+    let marked = fs::symlink_metadata(file.with_extension(TOOK)).ok()?;
+    jiff::Timestamp::try_from(marked.modified().ok()?).ok()
+}
+
+/// Since when a node here has kept leavings with seats, as the file
+/// keeps it.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Leavings {
+    leavings: jiff::Timestamp,
 }
 
 /// A hold whose program named the command it starts next, as the
@@ -200,6 +242,13 @@ struct Kept {
     /// The sessions whose presence the last look found in their
     /// seats.
     present: BTreeSet<String>,
+    /// Since when a node here has kept leavings with seats, with no
+    /// two looks that took them further apart than
+    /// [`WATCHED_WITHIN`]: none before the first look that does.
+    leavings: Option<jiff::Timestamp>,
+    /// When a look last took leavings: as a node starts, by the time
+    /// of the file the last such look marked beside the seats.
+    took: Option<jiff::Timestamp>,
     /// Whether no node here kept seats before this one looked.
     first: bool,
     /// Whether what was kept here couldn't be read, so which holds
@@ -260,6 +309,8 @@ impl Seats {
             live: BTreeSet::new(),
             claims: BTreeMap::new(),
             present: BTreeSet::new(),
+            leavings: None,
+            took: None,
             first,
             blind: false,
             unwritten: false,
@@ -313,12 +364,18 @@ impl Seats {
             .filter_map(|line| serde_json::from_slice::<Named>(line).ok())
             .map(|one| (one.named, one.seen))
             .collect();
+        let leavings = lines()
+            .filter_map(|line| serde_json::from_slice::<Leavings>(line).ok())
+            .map(|one| one.leavings)
+            .min();
         let kept = Kept {
             seats,
             named,
             live: BTreeSet::new(),
             claims: BTreeMap::new(),
             present: BTreeSet::new(),
+            leavings,
+            took: took_at(&file),
             first: false,
             blind: false,
             unwritten: false,
@@ -443,6 +500,7 @@ impl Seats {
                         seen: now,
                         hosted: one.hosted,
                         spoke: one.spoke,
+                        left: None,
                     };
                     kept.present.insert(seat.session.clone());
                     kept.seats.insert(seat.session.clone(), seat);
@@ -484,6 +542,103 @@ impl Seats {
         (self.lock().seats.get(session)).map(|seat| seat.spoke.unwrap_or(seat.since))
     }
 
+    /// Takes in what one look, at `now`, saw of the leaving of each
+    /// session standing in its seat, as `seen` pairs them. One that
+    /// covers what the session last said there is kept with its
+    /// seat, where what is kept doesn't cover that already: another
+    /// machine's word moves each minute and is no cause to write.
+    /// Where nothing seen covers it, what was kept stays unless its
+    /// session spoke on past it or refused the carry it was kept
+    /// of: what said a seat left may be cleared away while it
+    /// stands. The
+    /// first such look is when leavings were first kept here
+    /// ([`Self::watched`]).
+    ///
+    /// # Errors
+    ///
+    /// Where the file can't be written, as [`Self::look`].
+    pub fn leaves(&self, seen: &[(&str, Leaving)], now: jiff::Timestamp) -> io::Result<()> {
+        {
+            let mut kept = self.lock();
+            // A look long after the one before, a node's stop between
+            // them or not, watched nothing meanwhile.
+            let since = (kept.took)
+                .filter(|took| now.duration_since(*took) <= WATCHED_WITHIN)
+                .and(kept.leavings)
+                .unwrap_or(now);
+            let mut moved = kept.leavings != Some(since);
+            kept.leavings = Some(since);
+            kept.took = Some(now);
+            for (session, leaving) in seen {
+                let Some(seat) = kept.seats.get_mut(*session) else {
+                    continue;
+                };
+                let spoke = seat.spoke.unwrap_or(seat.since);
+                let was = seat.left.take();
+                let stands = was.as_ref().is_some_and(|went| went.until >= spoke);
+                let left = (leaving.left.as_ref()).filter(|left| left.until >= spoke);
+                // The carry it refused says no leaving, seen or kept.
+                let spent = leaving.refused.map(|at| by(at, CARRIED_WITHIN));
+                seat.left = match (left, &was) {
+                    (Some(left), Some(went)) if stands => Some(Went {
+                        until: went.until,
+                        to: went.to.clone().or_else(|| left.to.clone()),
+                    }),
+                    (Some(left), _) => Some(Went {
+                        until: left.until,
+                        to: left.to.clone(),
+                    }),
+                    (None, Some(went)) if stands && spent != Some(went.until) => was.clone(),
+                    (None, _) => None,
+                };
+                moved |= seat.left != was;
+            }
+            kept.unwritten |= moved;
+        }
+        self.write()?;
+        // Unmarked, a node started after takes the watch as broken.
+        if let Some(file) = &self.file {
+            (fs::File::options().create(true).append(true))
+                .open(file.with_extension(TOOK))
+                .and_then(|mark| mark.set_modified(now.into()))
+                .ok();
+        }
+        Ok(())
+    }
+
+    /// What `seen` says of the leaving of `session`, with the leaving
+    /// kept with its seat ([`Self::leaves`]) where one is: the later
+    /// of the two. Not one kept of the carry `seen` says it refused,
+    /// where no look came between that carry and its refusal.
+    #[must_use]
+    pub fn with_left(&self, session: &str, mut seen: Leaving) -> Leaving {
+        let kept = self.lock();
+        let Some(went) = (kept.seats.get(session)).and_then(|seat| seat.left.as_ref()) else {
+            return seen;
+        };
+        if seen.refused.map(|at| by(at, CARRIED_WITHIN)) == Some(went.until) {
+            return seen;
+        }
+        let said = seen.left.take();
+        let until = said
+            .as_ref()
+            .map_or(went.until, |left| left.until.max(went.until));
+        let to = said.and_then(|left| left.to).or_else(|| went.to.clone());
+        seen.left = Some(Left { until, to });
+        seen
+    }
+
+    /// Whether a node here kept leavings with seats since before
+    /// `session` last spoke in its seat ([`Self::spoke_of`]), no two
+    /// of its looks further apart than [`WATCHED_WITHIN`]: a leaving
+    /// of it since was seen as it came, where what said so stood
+    /// that long.
+    #[must_use]
+    pub fn watched(&self, session: &str) -> bool {
+        let since = self.lock().leavings;
+        (since.zip(self.spoke_of(session))).is_some_and(|(since, spoke)| spoke >= since)
+    }
+
     /// Whether `hold` is the seat of `session`.
     #[must_use]
     pub fn sits(&self, session: &str, hold: &str) -> bool {
@@ -513,6 +668,11 @@ impl Seats {
             let mut said = String::new();
             for seat in kept.seats.values() {
                 said.push_str(&serde_json::to_string(seat).map_err(io::Error::other)?);
+                said.push('\n');
+            }
+            if let Some(leavings) = kept.leavings {
+                let leavings = Leavings { leavings };
+                said.push_str(&serde_json::to_string(&leavings).map_err(io::Error::other)?);
                 said.push('\n');
             }
             for (hold, seen) in &kept.named {

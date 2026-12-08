@@ -99,6 +99,10 @@ pub fn by(at: jiff::Timestamp, within: jiff::SignedDuration) -> jiff::Timestamp 
 /// session later than the session itself last said anything there.
 pub const SEATED: [&str; 2] = ["seat", "spoke"];
 
+/// And, of a seat watched since it last spoke ([`Gone::watched`]):
+/// a leaving seen of it while it stood was kept with its seat.
+pub const LEAVING: &str = "leaving";
+
 /// Where sessions run as the node's own account, so a presence is
 /// that account's own word: `own`, a hold's end is the end of the
 /// session last seen running in it.
@@ -123,6 +127,9 @@ pub struct Gone {
     /// hold may outlive the session it was for, and its end is no
     /// word of that session.
     pub spoke: Option<jiff::Timestamp>,
+    /// Whether this node kept leavings with seats since before it
+    /// last spoke in its seat ([`super::seats::Seats::watched`]).
+    pub watched: bool,
     /// Why it counts ([`ENDED`], [`PARKED_UNWAKEABLE`]).
     pub why: &'static str,
 }
@@ -533,7 +540,10 @@ impl Ends {
             left: None,
             to: None,
             refused,
-            by: rules.iter().map(|rule| (*rule).to_owned()).collect(),
+            by: (rules.iter().copied())
+                .chain(one.watched.then_some(LEAVING))
+                .map(str::to_owned)
+                .collect(),
         })
     }
 

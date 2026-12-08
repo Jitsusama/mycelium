@@ -9065,13 +9065,7 @@ impl<S: Store> Shared<S> {
             })
             .collect();
         if let Err(error) = self.seats.look(&sat, &live, &over, now) {
-            let why = format!(
-                "which session each hold here is for can't be kept, so this node started \
-                 again knows of fewer, and notes no end of those it doesn't know: {error}"
-            );
-            if self.unreadable.first(&why) {
-                said!("{why}");
-            }
+            self.seats_unkept(&error);
         }
         let astray = (sat.iter())
             .filter(|one| live.iter().any(|hold| hold.id == one.hold))
@@ -9085,6 +9079,46 @@ impl<S: Store> Shared<S> {
             .filter(|one| matches!(one.state, SessionState::Busy | SessionState::Idle))
             .map(|one| one.id.clone());
         Some(astray.chain(unheld).collect())
+    }
+
+    /// Says once that the seats can't be kept, and why.
+    fn seats_unkept(&self, error: &io::Error) {
+        let why = format!(
+            "which session each hold here is for can't be kept, so this node started \
+             again knows of fewer, and notes no end of those it doesn't know: {error}"
+        );
+        if self.unreadable.first(&why) {
+            said!("{why}");
+        }
+    }
+
+    /// Keeps with its seat what this look sees of the leaving of
+    /// each of `standing`, sessions standing in their seats, as
+    /// `left` says it ([`ended::seats::Seats::leaves`]): what says
+    /// a seat left may be cleared away while the node keeps its
+    /// presence standing, and where no carry of it was kept here is
+    /// found through that presence alone.
+    fn keeps_leavings<'a>(
+        &self,
+        standing: impl Iterator<Item = &'a Session>,
+        left: &dyn Fn(&ended::every::Gone) -> ended::every::Leaving,
+        now: jiff::Timestamp,
+    ) {
+        let seen: Vec<_> = standing
+            .map(|one| {
+                let gone = ended::every::Gone {
+                    session: one.id.clone(),
+                    at: one.at.clone(),
+                    spoke: None,
+                    watched: false,
+                    why: ended::every::ENDED,
+                };
+                (one.id.as_str(), left(&gone))
+            })
+            .collect();
+        if let Err(error) = self.seats.leaves(&seen, now) {
+            self.seats_unkept(&error);
+        }
     }
 
     /// Of `living`, the sessions seen out of their seat in a hold
@@ -9128,6 +9162,7 @@ impl<S: Store> Shared<S> {
                     session: session.clone(),
                     at: at.clone(),
                     spoke: self.seats.spoke_of(session),
+                    watched: false,
                     why: ended::every::ENDED,
                 };
                 leaving(&one).went(&one)
@@ -9197,9 +9232,13 @@ impl<S: Store> Shared<S> {
                     spoke: self.seats.spoke_of(&session),
                     session,
                     at,
+                    watched: false,
                     why: ended::every::ENDED,
                 });
             }
+        }
+        for one in gone {
+            one.watched = self.seats.watched(&one.session);
         }
     }
 
@@ -9222,6 +9261,7 @@ impl<S: Store> Shared<S> {
                     session: one.id.clone(),
                     at: one.at.clone(),
                     spoke: None,
+                    watched: false,
                     why: if parked {
                         every::PARKED_UNWAKEABLE
                     } else {
@@ -9340,8 +9380,15 @@ impl<S: Store> Shared<S> {
         let has_seats = seated.is_some();
         let waits: Vec<String> = (self.lock().turns.waiting().map(str::to_owned)).collect();
         stand.extend((waits.into_iter()).filter(|one| self.comes_back(one, has_seats, now)));
-        let left = |one: &every::Gone, refused: Option<jiff::Timestamp>| {
+        let seen = |one: &every::Gone, refused: Option<jiff::Timestamp>| {
             self.left_for((one, refused), &carries, sessions, &stands)
+        };
+        if has_seats {
+            let standing = here().filter(|one| matches!(stands(one), Some("running" | "parked")));
+            self.keeps_leavings(standing, &|one| seen(one, None), now);
+        }
+        let left = |one: &every::Gone, refused: Option<jiff::Timestamp>| {
+            self.seats.with_left(&one.session, seen(one, refused))
         };
         let ran = self.ran_in(sessions, &over, has_seats);
         let leaving = |one: &every::Gone| left(one, self.ends.refused_of(&one.session));

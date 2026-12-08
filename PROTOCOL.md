@@ -17580,23 +17580,31 @@ keeping that session's presence standing after its program went, so a
 hold's end is no word of its seat later than the session itself last
 said anything there: one that said nothing since it left is kept as
 having left though its hold ends hours after, where until 8 December
-2026 that end was read as the session speaking here then. The seats
-are kept beside the ends (`seats-<realm>.jsonl`), each for thirty days
-past its hold. One that stands here again, running, parked to be woken
-or waiting its turn, is forgotten, and ends afresh should it end
-again. A park the node marked beside its hold stands whatever reads of
-the hold. One that left for another machine is never one: a carry kept
-for it that it didn't refuse, the done file it wrote in its quest's
-handover as it left, the mark there that the other machine started it,
-or that machine's own word of it standing there, each unless the
-session said something here later than one leaving by it could, an
-hour after the carry was ordered or a quarter of an hour after any of
-the others, as only one that came back does. What the node saw of a
-leaving is kept with the ends, so a handover cleared away later makes
-no end of it. A node holds one presence a session, so one kept as
-ended that another machine then says anything of, by its own word or
-one relayed, is kept as having left too: how it stands is that
-machine's to say, though it forgets it later.
+2026 that end was read as the session speaking here then. What says a
+seat left is found, where no carry of it was kept here, only through
+the quest its presence names, and may be cleared away while the seat
+stands; so a leaving the node sees of a session standing in its seat
+is kept with the seat, once, and let go as that session speaks on past
+it or refuses the carry it was kept of. The seats are kept beside the
+ends (`seats-<realm>.jsonl`), each for thirty days past its hold, with
+since when a node here has kept leavings so at every look, none more
+than a quarter of an hour after the one before, a stop of the node
+between them or not: a longer gap starts that time again. One that
+stands here again, running, parked to be woken or waiting its turn, is
+forgotten, and ends afresh should it end again. A park the node marked
+beside its hold stands whatever reads of the hold. One that left for
+another machine is never one: a carry kept for it that it didn't
+refuse, the done file it wrote in its quest's handover as it left, the
+mark there that the other machine started it, or that machine's own
+word of it standing there, each unless the session said something here
+later than one leaving by it could, an hour after the carry was
+ordered or a quarter of an hour after any of the others, as only one
+that came back does. What the node saw of a leaving is kept with the
+ends, so a handover cleared away later makes no end of it. A node
+holds one presence a session, so one kept as ended that another
+machine then says anything of, by its own word or one relayed, is kept
+as having left too: how it stands is that machine's to say, though it
+forgets it later.
 
 What the node can't know is no end. The ends are kept in a file of
 the realm's own in the node's state, beside its runs
@@ -17642,14 +17650,17 @@ judged it by, each by its word, kept with the end from when it was
 noted: `seat` and `spoke` where sessions run as another account than
 the node, that a hold's end is the end only of the session that hold
 is for, and no word of that session later than it last said anything
-there; `own` where they run as the node's own, that a hold's end is
-the end of the session last seen running in it. An end a node older
-than these noted says no `by`. `{"is": "unknown"}` is everything else:
-an id of no session here, another machine's session, one that left
-with no start marked, one that ended before the record began or less
-than ten minutes ago, and any session ended here where the node's last
-look couldn't read all the `end` kind needs, or while it can't read
-which sessions are parked as this is asked.
+there, and with them `leaving` of a seat that last spoke since its
+node began keeping leavings with seats and kept on with no such gap,
+so one seen of it while it stood was kept; `own` where they run as the
+node's own, that a hold's end is the end of the session last seen
+running in it. An end a node older than these noted says no `by`.
+`{"is": "unknown"}` is everything else: an id of no session here,
+another machine's session, one that left with no start marked, one
+that ended before the record began or less than ten minutes ago, and
+any session ended here where the node's last look couldn't read all
+the `end` kind needs, or while it can't read which sessions are parked
+as this is asked.
 
 What stands here is answered before what the record keeps, so a
 session that came back runs or is parked. Whoever purges what was held
