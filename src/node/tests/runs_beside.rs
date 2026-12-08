@@ -426,7 +426,13 @@ async fn a_room_besides_run_begins_nowhere_without_a_scratch_of_its_quests_own()
 // folder was swapped is refused, saying so. A folder renamed away as
 // it was opened is refused in the same words as a link followed, so
 // it is asked on past the first refusal: what holds is that none
-// taken began anywhere else.
+// taken began anywhere else. A swap is refused in one of two
+// sentences, by where the node met it: as it opened the scratch, a
+// link or nothing where the folder was, or between that and reading
+// back the folder entered. Which one is a race inside the node, so
+// the two count alike: until 8 December 2026 only the second did,
+// and a loaded Mac, refusing 110 asks for a swap in its thirty
+// seconds, said it 19 times of the 20 wanted.
 #[tokio::test]
 async fn a_room_besides_run_enters_the_scratch_of_its_quest_itself() {
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -456,6 +462,10 @@ async fn a_room_besides_run_enters_the_scratch_of_its_quest_itself() {
     };
     // Where one taken began, if anywhere but its scratch: said once
     // the swapping has ended, so a failure leaves no thread going.
+    let swapped_under_it = |why: &str| {
+        why.contains("isn't the scratch of its quest itself")
+            || why.contains("is no folder of its own")
+    };
     let strayed = async {
         let mut swapped = 0;
         while swapped < 20 {
@@ -469,7 +479,7 @@ async fn a_room_besides_run_enters_the_scratch_of_its_quest_itself() {
                         return Some(began);
                     }
                 }
-                Err(why) if why.contains("isn't the scratch of its quest itself") => swapped += 1,
+                Err(why) if swapped_under_it(&why) => swapped += 1,
                 Err(_) => {}
             }
             tokio::task::yield_now().await;
