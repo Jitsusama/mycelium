@@ -302,9 +302,33 @@ impl Unended {
     /// node's own: that the hold was never asked to end, or, where
     /// the end went to the link, that it may still end there.
     pub(in crate::node) fn to_a_session(&self, machine: &str, held: &str) -> String {
+        self.said_opening(None, machine, held)
+    }
+
+    /// As [`Self::to_a_session`], to the orchestrator an ended
+    /// starter's end passed to. Such an end is barred where its hold
+    /// is, in a refusal that opens with a word a reader of refusals
+    /// tells it by ([`super::orphan_word`]); this node's sentence
+    /// opens with that word, so one barred on another machine reads
+    /// as one barred here does. From 8 December 2026, when a far
+    /// refusal was first said behind this node's sentence, until this
+    /// the word sat inside it. The word is one of this node's own
+    /// five, and nothing else that machine wrote leads.
+    pub(in crate::node) fn to_an_orphans_ender(&self, machine: &str, held: &str) -> String {
+        let word = match self {
+            Self::Refused(why) => super::orphan_word(why),
+            Self::NoEnd | Self::Unanswered(_) => None,
+        };
+        self.said_opening(word, machine, held)
+    }
+
+    /// What [`Self::to_a_session`] says, opening with `word` where
+    /// one is given.
+    fn said_opening(&self, word: Option<&str>, machine: &str, held: &str) -> String {
+        let word = word.map(|word| format!("{word} ")).unwrap_or_default();
         match self {
             Self::Refused(why) => format!(
-                "{held} wasn't ended on {machine}, which refused in its own words: {}",
+                "{word}{held} wasn't ended on {machine}, which refused in its own words: {}",
                 super::stood::plain(why)
             ),
             Self::NoEnd => no_end(machine, held),

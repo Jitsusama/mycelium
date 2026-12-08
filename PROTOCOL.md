@@ -19987,7 +19987,14 @@ since the node judged its sessions before reading its jobs),
 shows, or sessions not judged again past the jobs' read),
 `waits_on_person:` and `unread_steers:`. Over a link, the end crosses
 as `{"Orphaned": ...}` (`End` above), and the link hands it to its
-node as `EndOrphan`.
+node as `EndOrphan`. A refusal the hold's machine says so is told
+to the asker behind the asking node's own sentence (`End` above),
+and that sentence opens with the word the refusal opened with,
+said as the asking node's own: `busy: <held> wasn't ended on
+<machine>, which refused in its own words:` and the refusal. From
+8 December 2026 until this was so, the word of a hold elsewhere
+stood inside the sentence, and only `no_word:` and a starter out
+of reach, which the asking node says itself, opened one.
 Anyone else is refused, saying why. An id held here is ended here;
 one held on more than one other machine is refused. Another
 machine's hold is known by the presence of the session running in

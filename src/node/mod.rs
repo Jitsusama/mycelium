@@ -2222,6 +2222,20 @@ const ORPHAN_UNREACHABLE: &str = "unreachable:";
 /// waits on the person, who may still answer for it.
 const ORPHAN_WANTS: &str = "waits_on_person:";
 
+/// The word, of those an ended starter's end is refused by, that
+/// `refusal` opens with, if it opens with one: this node's own
+/// constant, whoever wrote the refusal.
+fn orphan_word(refusal: &str) -> Option<&'static str> {
+    let words = [
+        ORPHAN_BUSY,
+        ORPHAN_UNREAD,
+        ORPHAN_NO_WORD,
+        ORPHAN_UNREACHABLE,
+        ORPHAN_WANTS,
+    ];
+    words.into_iter().find(|word| refusal.starts_with(word))
+}
+
 /// Why the end of `held` on `machine`, passed from the starter `orphaned`
 /// names as it has ended, isn't taken, if it isn't. No session standing
 /// on `machine` may go by that starter, since this machine sees its own
@@ -12760,7 +12774,7 @@ impl<S: Store> Shared<S> {
                     said!("asking {machine} to end {held}, for {orphaned}");
                     let ending = hold::end::Asker::Orphaned(orphaned);
                     let ended = self.ask_end(machine, held, ending).await;
-                    ended.map_err(|why| why.to_a_session(machine, held))
+                    ended.map_err(|why| why.to_an_orphans_ender(machine, held))
                 }
                 hold::end::Asker::Starter(address)
                 | hold::end::Asker::Orphaned(hold::end::Orphaned { ender: address, .. }) => {
@@ -27448,9 +27462,24 @@ esac
     async fn harbour_given(
         store: &Memory,
         socket: &Path,
+        said: (&Value, &[Value]),
+        fence: (&str, &str),
+        given: Given,
+    ) -> (
+        tokio::sync::oneshot::Sender<()>,
+        tokio::task::JoinHandle<io::Result<()>>,
+        Speaking,
+    ) {
+        harbour_dialling(store, socket, said, fence, (given, Vec::new())).await
+    }
+
+    /// As [`harbour_given`], its node dialling `dials` as it starts.
+    async fn harbour_dialling(
+        store: &Memory,
+        socket: &Path,
         (quests, also): (&Value, &[Value]),
         (fence, began): (&str, &str),
-        given: Given,
+        (given, dials): (Given, Vec<Piped>),
     ) -> (
         tokio::sync::oneshot::Sender<()>,
         tokio::task::JoinHandle<io::Result<()>>,
@@ -27493,7 +27522,7 @@ esac
         for (at, presence) in also.iter().enumerate() {
             store.start_here(&format!("also-{at}"), presence.clone(), true);
         }
-        let (stop, running) = node_given(store, "skiff", Vec::<Piped>::new(), socket, given);
+        let (stop, running) = node_given(store, "skiff", dials, socket, given);
         let mut client = Speaking::greeted(socket).await;
         // Once the node has started, as a link carries it, since a machine
         // no link claims as the node starts is marked out of reach.
@@ -29491,42 +29520,7 @@ esac
     #[tokio::test]
     async fn an_ended_starters_hold_elsewhere_is_asked_of_its_machine_for_its_orchestrator() {
         let dir = tempfile::tempdir().expect("a temporary folder");
-        let socket = dir.path().join("skiff").join("work.sock");
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(socket.parent().expect("its folder"))
-            .expect("made");
-        let at = jiff::Timestamp::now();
-        let line = json!({"at": at.as_millisecond(), "by": {"Agent": "fence"},
-                          "started_by": "KESTRL", "machine": "tern", "held": "e0d4"});
-        fs::write(socket.with_file_name("starts.jsonl"), format!("{line}\n")).expect("a book");
-        let mut quests = orchestrations();
-        quests["quests"]
-            .as_array_mut()
-            .expect("a list")
-            .push(json!({"id": "QEST-20261120-KESTRL", "address": "KESTRL",
-                   "orchestrator": "OSPHT4", "sessions": ["s-kestrel"]}));
-        let store = Memory::default();
-        let _node = orchestrated_in(&store, &socket, &quests, &[]).await;
-        let told = [
-            (P7001, "QEST-20261007-WCJQSG", &["QEST-20261108-OSPHT4"][..]),
-            (P7002, "QEST-20261108-OSPHT4", &["QEST-20261120-KESTRL"][..]),
-        ];
-        for (pid, heads, quests) in told {
-            assert_eq!(
-                claims(&socket, pid, Some(heads), quests).await,
-                Ok(Response::Orchestrated),
-                "{heads}'s orchestration of {quests:?} is recorded"
-            );
-        }
-        let far = json!({"session": "s-harbour-far", "addresses": ["HARBOR"], "groups": [],
-                         "busy": false, "state": "listening", "at": at.to_string(),
-                         mesh::HELD_AS: "e0d4"});
-        store
-            .put_presence("s-harbour-far", "tern", &far)
-            .expect("tern's session is kept");
-        listed(socket.clone(), "s-harbour-far").await;
+        let (socket, _node) = kestrels_hold_on_tern(dir.path(), Vec::new()).await;
         let pushed = Some(hold::end::Tree::Pushed);
 
         let wordless = ends_e0d4_saying(&socket, P7002, None).await;
@@ -29548,6 +29542,126 @@ esac
             ends_e0d4_saying(&socket, P7002, pushed).await,
             Err("e0d4 wasn't asked to end on tern: no link reaches tern now".to_owned()),
             "OSPHT4's end goes to tern, over its link"
+        );
+    }
+
+    /// Skiff's node at the socket answered, over `dir`, dialling `dials`:
+    /// its book says KESTRL, which has ended, started `e0d4` on tern,
+    /// where HARBOR's session is held as it; OSPHT4 orchestrates
+    /// KESTRL's quest, and WCJQSG OSPHT4's, as each has claimed.
+    async fn kestrels_hold_on_tern(
+        dir: &Path,
+        dials: Vec<Piped>,
+    ) -> (PathBuf, impl Sized) {
+        let socket = dir.join("skiff").join("work.sock");
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(socket.parent().expect("its folder"))
+            .expect("made");
+        let at = jiff::Timestamp::now();
+        let line = json!({"at": at.as_millisecond(), "by": {"Agent": "fence"},
+                          "started_by": "KESTRL", "machine": "tern", "held": "e0d4"});
+        fs::write(socket.with_file_name("starts.jsonl"), format!("{line}\n")).expect("a book");
+        let mut quests = orchestrations();
+        quests["quests"]
+            .as_array_mut()
+            .expect("a list")
+            .push(json!({"id": "QEST-20261120-KESTRL", "address": "KESTRL",
+                   "orchestrator": "OSPHT4", "sessions": ["s-kestrel"]}));
+        let store = Memory::default();
+        let given = given_beside(&socket, None, None);
+        let fence = ("strict", STRICT);
+        let node = harbour_dialling(&store, &socket, (&quests, &[]), fence, (given, dials)).await;
+        let told = [
+            (P7001, "QEST-20261007-WCJQSG", &["QEST-20261108-OSPHT4"][..]),
+            (P7002, "QEST-20261108-OSPHT4", &["QEST-20261120-KESTRL"][..]),
+        ];
+        for (pid, heads, quests) in told {
+            assert_eq!(
+                claims(&socket, pid, Some(heads), quests).await,
+                Ok(Response::Orchestrated),
+                "{heads}'s orchestration of {quests:?} is recorded"
+            );
+        }
+        let far = json!({"session": "s-harbour-far", "addresses": ["HARBOR"], "groups": [],
+                         "busy": false, "state": "listening", "at": at.to_string(),
+                         mesh::HELD_AS: "e0d4"});
+        store
+            .put_presence("s-harbour-far", "tern", &far)
+            .expect("tern's session is kept");
+        listed(socket.clone(), "s-harbour-far").await;
+        (socket, node)
+    }
+
+    /// A node at `socket` that refuses each end of an orphan's hold in
+    /// `barred`, as the node of the machine holding it bars one, and
+    /// answers nothing else.
+    fn bars_an_orphans_end(socket: &Path, barred: &'static str) {
+        let folder = socket.parent().expect("its folder");
+        fs::create_dir_all(folder).expect("made");
+        let listener = UnixListener::bind(socket).expect("the stand-in node listens");
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                let (reading, mut writing) = stream.into_split();
+                let Ok(Some(line)) = BufReader::new(reading).lines().next_line().await else {
+                    continue;
+                };
+                let reply: Reply = match serde_json::from_str::<Request>(&line) {
+                    Ok(Request::EndOrphan { .. }) => Err(barred.to_owned()),
+                    _ => Err("the stand-in node answers nothing else".to_owned()),
+                };
+                let mut said = serde_json::to_string(&reply).expect("a reply");
+                said.push('\n');
+                let _ = writing.write_all(said.as_bytes()).await;
+            }
+        });
+    }
+
+    // Our council 000149, 8 December 2026: an orphan's end is barred
+    // where its hold is, in words that open with `busy:` and its kin so
+    // a sweep tells them apart. Since that day this node says a far
+    // machine's refusal behind a sentence of its own, so for a hold on
+    // another machine the word sat mid-sentence, and a reader of how a
+    // refusal opens saw none of the four only that machine can say.
+    // This node's sentence opens with the word, which is its own.
+    #[tokio::test]
+    async fn an_orphans_end_barred_where_its_hold_is_opens_with_that_bars_word() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let barred = "busy: HARBOR is at work in e0d4, so it isn't ended; ask again";
+        let tern = dir.path().join("tern").join("work.sock");
+        bars_an_orphans_end(&tern, barred);
+        let dial = Piped {
+            machine: "tern",
+            store: Memory::default(),
+            socket: tern,
+            held: dir.path().join("tern-held"),
+            proven: true,
+            asks_back: false,
+            shares: None,
+        };
+        let (socket, _node) = kestrels_hold_on_tern(dir.path(), vec![dial]).await;
+        let pushed = Some(hold::end::Tree::Pushed);
+        // Nothing tells a client when the node's link to tern takes
+        // asks, so it asks again every few milliseconds until it does.
+        let refused = tokio::time::timeout(PATIENCE, async {
+            loop {
+                let refused = ends_e0d4_saying(&socket, P7002, pushed).await;
+                let unlinked = |why: &String| why.contains("wasn't asked to end on tern");
+                if !refused.as_ref().is_err_and(unlinked) {
+                    break refused;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the link to tern takes the end");
+        assert_eq!(
+            refused,
+            Err(format!(
+                "busy: e0d4 wasn't ended on tern, which refused in its own words: {barred}"
+            )),
+            "tern's word opens what OSPHT4 is told"
         );
     }
 
