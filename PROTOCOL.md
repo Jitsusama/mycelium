@@ -3600,7 +3600,22 @@ Three seams shape a link:
   key a hand pinned`. An attach by a hold's id, or within a pi host,
   is answered over such a line as over any: a room joins a session on
   the room beside it by those, under its own link key, where its
-  maker asks through it. That link
+  maker asks through it. A line a hand wrote for the one machine that
+  keeps copies of the quests shared with it, for this one to read a
+  quest from where the quest's home can't be asked, says so by setting
+  `MYCELIUM_KEEPS_COPIES` to `1` in what it runs, as `env
+  MYCELIUM_KEEPS_COPIES=1 mycelium --realm REALM ssh --from NAME`
+  does, which its end says on its error output as it opens: `NAME's
+  link here came in by a key a hand pinned to that name on a line that
+  says NAME keeps copies of the quests shared with it, for HERE to
+  read one from where its home can't be asked`. It is read in that one
+  word alone, so a line that says it otherwise says nothing, and never
+  of a line that says a way, whose name is the word of whichever
+  machine passed it on. No machine says it of itself, in what it
+  declares or is called: whoever writes this machine's file of keys
+  says it, and so would a machine that dials where this one's SSH
+  server took the variable from it, which it must not. As of 8
+  December 2026 nothing but that line reads it. That link
   admits only NAME, since the key proved it, and refuses an end saying
   it is another; anything else asked is refused, said to the asker, and
   kept as a JSON line in `refused-keys.jsonl` in mycelium's folder.

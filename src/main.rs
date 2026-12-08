@@ -30,7 +30,9 @@ use mycelium::hold::start::{Scope, Starter, login_shell};
 use mycelium::lend::lender::{LENDS_DRAIN_WITHIN, Lender};
 use mycelium::link::dial::{Connection, Dial as _, Program, Ssh, Way};
 use mycelium::link::discovery::{Filed, READ_EVERY, SshFile};
-use mycelium::link::membership::{FromAWay, HeldOff, Holding, Membership, Proven, Realm};
+use mycelium::link::membership::{
+    FromAWay, HeldOff, Holding, KeepsCopies, Membership, Proven, Realm,
+};
 use mycelium::link::refused::Refusals;
 use mycelium::link::share_pace;
 use mycelium::placement::{Need, Work};
@@ -162,6 +164,11 @@ enum Action {
     /// nothing of how that machine's take went, and that machine is
     /// never taken as the one that made this, since the key is
     /// pinned by the word of whichever machine passed the way on.
+    ///
+    /// A line a hand wrote for the one machine that keeps copies of
+    /// the quests shared with it says so by setting
+    /// `MYCELIUM_KEEPS_COPIES` to `1` in what it runs, and in no
+    /// other word.
     #[command(after_help = "Example:\n  mycelium ssh --acts")]
     Ssh {
         #[command(flatten)]
@@ -5258,6 +5265,10 @@ fn run_link(
             let pinned = FromAWay(proven(far));
             serve_link(store, &Holding::new(pinned, holds), shares, starting)
         }
+        Keyed::KeepsCopies(far) => {
+            let pinned = KeepsCopies(proven(far));
+            serve_link(store, &Holding::new(pinned, holds), shares, starting)
+        }
         Keyed::ByNone => serve_link(store, &Holding::new(membership, holds), shares, starting),
     }
 }
@@ -5270,6 +5281,17 @@ fn run_link(
 /// it did, whichever of the two is newer.
 const FROM_A_WAY: &str = "MYCELIUM_FROM_A_WAY";
 
+/// What a line of the file of keys that a hand wrote sets to
+/// [`COPIES_KEPT`], where the machine it lets in keeps copies of the
+/// quests shared with it ([`Keyed::KeepsCopies`]). A variable, as
+/// [`FROM_A_WAY`] is and for its reason. It raises what a link is
+/// held to be, where that one lowers it, so it is read in the one
+/// word alone and of no line that says a way.
+const KEEPS_COPIES: &str = "MYCELIUM_KEEPS_COPIES";
+
+/// The one word [`KEEPS_COPIES`] is read in.
+const COPIES_KEPT: &str = "1";
+
 /// What pinned the key a link was let in by to the machine it names.
 #[derive(Debug, PartialEq, Eq)]
 enum Keyed {
@@ -5279,16 +5301,26 @@ enum Keyed {
     ByAHand(String),
     /// A way another machine passed on, so that machine's word.
     FromAWay(String),
+    /// A hand, on a line that says the machine keeps copies of the
+    /// quests shared with it.
+    KeepsCopies(String),
 }
 
 impl Keyed {
     /// A key pinned to `far`, by a way where its line `says` so in
     /// any word at all or in none, so one that says it otherwise
     /// than it should is no hand's: a hand's line doesn't say it.
-    fn pinned(far: String, says: Option<&std::ffi::OsStr>) -> Self {
-        match says {
-            Some(_) => Self::FromAWay(far),
-            None => Self::ByAHand(far),
+    /// A hand's line says its machine keeps `copies` in the one word
+    /// ([`COPIES_KEPT`]), so one that says it otherwise says nothing.
+    fn pinned(
+        far: String,
+        says: Option<&std::ffi::OsStr>,
+        copies: Option<&std::ffi::OsStr>,
+    ) -> Self {
+        match (says, copies) {
+            (Some(_), _) => Self::FromAWay(far),
+            (None, Some(word)) if word == COPIES_KEPT => Self::KeepsCopies(far),
+            (None, _) => Self::ByAHand(far),
         }
     }
 }
@@ -5470,7 +5502,11 @@ fn run_asked(here: Here, realm: String, socket: PathBuf, from: String) -> io::Re
     let original = std::env::var("SSH_ORIGINAL_COMMAND").ok();
     match mycelium::ssh::asked(original.as_deref(), &realm) {
         Ok(KeyAsked::Link) => {
-            let keyed = Keyed::pinned(from, std::env::var_os(FROM_A_WAY).as_deref());
+            let keyed = Keyed::pinned(
+                from,
+                std::env::var_os(FROM_A_WAY).as_deref(),
+                std::env::var_os(KEEPS_COPIES).as_deref(),
+            );
             run_link(here, realm, socket, &keyed, REALM_AWAITED).map(|()| ExitCode::SUCCESS)
         }
         Ok(KeyAsked::Attach(id)) => {
