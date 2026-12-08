@@ -534,6 +534,8 @@ async fn a_node_started_since_knows_since_when_leavings_were_kept() {
                        "spoke": back(mins(180)).to_string()});
     let laid = format!("{seats}\n{since}\n");
     fs::write(dir.path().join("seats-work.jsonl"), laid).expect("laid");
+    // The node before took leavings at its last look, a moment ago.
+    fs::write(dir.path().join("seats-work.watched"), "").expect("marked");
     let (room, file) = room_keeping(dir.path(), Some(P4242), &[]);
     over(&room, &Holdings::default(), HOLD, mins(10));
     looks(&room);
