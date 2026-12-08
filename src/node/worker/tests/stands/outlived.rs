@@ -600,3 +600,76 @@ async fn a_leaving_kept_of_a_seat_is_kept_once_though_what_says_it_moves() {
     let kept = seat_of(dir.path(), &seat).expect("its seat");
     assert_eq!(kept["left"], first, "what was kept covers it still");
 }
+
+// A seat that spoke on past the leaving kept of it never left by
+// it: its hold's end is its end, what said it left cleared away or
+// not.
+#[tokio::test]
+async fn a_seat_that_spoke_on_past_what_said_it_left_is_ended_by_its_holds_end() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let seat = minted(mins(200), 47);
+    let (mut room, file) = room_keeping(dir.path(), Some(P4242), &[]);
+    let handover = handing(&mut room, dir.path());
+    let holdings = Holdings::default();
+    let present = connects(&room, &holdings, Some(500));
+    present.be(said(&seat, mins(180), "idle")).expect("present");
+    looks(&room);
+    done(&handover, &seat, mins(175));
+    looks(&room);
+    present
+        .be(said(&seat, mins(100), "idle"))
+        .expect("it says more");
+    looks(&room);
+    present.leave();
+    fs::remove_dir_all(dir.path().join("scratch")).expect("its scratch is cleared");
+    over(&room, &holdings, HOLD, mins(10));
+    looks(&room);
+    let kept = line_of(&file, &seat).expect("it is kept");
+    assert_eq!(kept["why"], "ended", "it spoke on, and ended here: {kept}");
+}
+
+// A seat that refused its carry and ended before the node looked
+// again is ended: the carry it refused says no leaving, whatever a
+// look before the refusal saw of it.
+#[tokio::test]
+async fn a_seat_that_refused_its_carry_and_ended_within_a_look_is_ended() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let seat = minted(mins(200), 48);
+    let (mut room, file) = room_keeping(dir.path(), Some(P4242), &[]);
+    handing(&mut room, dir.path());
+    let holdings = Holdings::default();
+    let present = connects(&room, &holdings, Some(500));
+    present.be(said(&seat, mins(180), "idle")).expect("present");
+    looks(&room);
+    carried(&room, &seat, mins(150));
+    looks(&room);
+    refuses(&room, dir.path(), &seat);
+    over(&room, &holdings, HOLD, mins(10));
+    present.leave();
+    looks(&room);
+    let kept = line_of(&file, &seat).expect("it is kept");
+    assert_eq!(kept["why"], "ended", "having refused: {kept}");
+}
+
+// A seat that runs on while a carry of it is in its hour stands:
+// what is seen of a leaving unseats none that speaks.
+#[tokio::test]
+async fn a_seat_that_runs_on_through_its_carrys_hour_stands() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let seat = minted(mins(20), 49);
+    let (mut room, file) = room_keeping(dir.path(), Some(P4242), &[]);
+    handing(&mut room, dir.path());
+    let holdings = Holdings::default();
+    let present = connects(&room, &holdings, Some(500));
+    present.be(said(&seat, mins(5), "idle")).expect("present");
+    looks(&room);
+    carried(&room, &seat, mins(3));
+    for _ in 0..2 {
+        present
+            .be(said(&seat, mins(0), "idle"))
+            .expect("it says more");
+        looks(&room);
+        assert!(stands(&room.store, &seat), "it runs here");
+        assert_eq!(line_of(&file, &seat), None, "and stands, noted nowhere");
+    }
+}
