@@ -241,7 +241,35 @@ impl Asked {
 pub(super) struct Ask {
     pub(super) asked: Asked,
     pub(super) answer: oneshot::Sender<Reply>,
+    /// Let go as the link takes the ask to frame it
+    /// ([`Self::framing`]), for an asker that waits to know the other
+    /// machine is being asked ([`Asks::word`]); none for any other.
+    pub(super) taken: Option<oneshot::Sender<()>>,
 }
+
+impl Ask {
+    /// What is `asked`, answered at `answer`, whose asker isn't told
+    /// when its link takes it.
+    pub(super) const fn of(asked: Asked, answer: oneshot::Sender<Reply>) -> Self {
+        Self {
+            asked,
+            answer,
+            taken: None,
+        }
+    }
+
+    /// Tells an asker that waits on it that the link has taken this
+    /// ask and frames it now: from here the other machine is asked,
+    /// where before the ask lay in the link's queue behind whatever
+    /// work held its loop.
+    pub(super) fn framing(&mut self) {
+        drop(self.taken.take());
+    }
+}
+
+/// What [`Asks::word`] returns: what ends as the ask is framed, and
+/// where its answer comes.
+pub(super) type Word = (oneshot::Receiver<()>, oneshot::Receiver<Reply>);
 
 /// How long a machine counts as one the node keeps a link to after
 /// the last such link went ([`Asks::kept_or_lately`]): two minutes
@@ -486,6 +514,23 @@ impl Asks {
     pub async fn stood(&self, machine: &str) -> Reply {
         self.send(machine, Asked::Stood, Some(ANSWERED_WITHIN))
             .await?
+    }
+
+    /// Asks `machine` what [`Self::stood`] asks, for the word any
+    /// answer is, and waits for none of it: the first returned ends
+    /// as the link reaching `machine` takes the ask to frame it
+    /// ([`Ask::framing`]), or as the link goes with the ask unframed;
+    /// the second holds the answer, or ends where the link let the
+    /// ask go unanswered. The ask has no time of its own to be
+    /// answered in, since a link's loop may come to it minutes late.
+    ///
+    /// # Errors
+    ///
+    /// Where no link reaches `machine` now.
+    pub(super) fn word(&self, machine: &str) -> Result<Word, Unsent> {
+        let (taken, framed) = oneshot::channel();
+        let (_, answered) = self.put_told(machine, Asked::Stood, Some(taken))?;
+        Ok((framed, answered))
     }
 
     /// Asks `machine` to lay the mark that keeps it on the build it
@@ -788,12 +833,27 @@ impl Asks {
     /// Puts `asked` to the link reaching `machine` now, answering which
     /// link that is and where its answer comes, or why it went to none.
     fn put(&self, machine: &str, asked: Asked) -> Result<(u64, oneshot::Receiver<Reply>), Unsent> {
+        self.put_told(machine, asked, None)
+    }
+
+    /// Puts `asked` to a link as [`Self::put`] does, `taken` let go
+    /// as that link takes it to frame it.
+    fn put_told(
+        &self,
+        machine: &str,
+        asked: Asked,
+        taken: Option<oneshot::Sender<()>>,
+    ) -> Result<(u64, oneshot::Receiver<Reply>), Unsent> {
         let unsent = |why: String| Unsent { why, sent: false };
         let (link, asks) = (self.lock().by_machine.get(machine))
             .map(|reaches| (reaches.link, reaches.asks.clone()))
             .ok_or_else(|| unsent(format!("no link reaches {machine} now")))?;
         let (answer, answered) = oneshot::channel();
-        asks.send(Ask { asked, answer })
+        let ask = Ask {
+            taken,
+            ..Ask::of(asked, answer)
+        };
+        asks.send(ask)
             .map_err(|_| unsent(format!("the link to {machine} has just dropped")))?;
         Ok((link, answered))
     }
@@ -963,7 +1023,7 @@ impl Asks {
         let (took, taken) = oneshot::channel();
         let machine = machine.to_owned();
         tokio::spawn(async move {
-            while let Some(Ask { asked, answer }) = asked.recv().await {
+            while let Some(Ask { asked, answer, .. }) = asked.recv().await {
                 let Asked::Run(run, _) = asked else {
                     let _ = answer.send(Err("only a run is taken here".to_owned()));
                     continue;
@@ -1240,7 +1300,7 @@ mod tests {
         let there: There = Arc::new(|_: &str, words: &[String]| words.to_vec());
         let (mut asked, _reaching) = asks.reach("kestrel", there);
         let ((), came) = tokio::join!(ask(asks.clone()), async {
-            let Ask { asked, answer } = asked.recv().await.expect("kestrel is asked");
+            let Ask { asked, answer, .. } = asked.recv().await.expect("kestrel is asked");
             let _ = answer.send(Err("only looked at".to_owned()));
             asked
         });

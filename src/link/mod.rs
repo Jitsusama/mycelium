@@ -7213,9 +7213,10 @@ impl<S: Store> End<S> {
     /// there, or answers why it can't be asked ([`cannot_carry`]).
     async fn ask(
         &mut self,
-        ask: Ask,
+        mut ask: Ask,
         writing: &mut Counted<impl AsyncWrite + Unpin>,
     ) -> io::Result<()> {
+        ask.framing();
         if let Some(cannot) = cannot_carry(&ask.asked, &self.said) {
             let why = format!("{}'s mycelium is too old to {cannot}", self.other);
             self.too_old(&ask.asked, why, ask.answer);
