@@ -32613,6 +32613,50 @@ mod tests {
         }
     }
 
+    // The same README without the mark sent a second time unasked,
+    // as a worker may send any file, reaches the copy beside with the
+    // bytes that copy already holds: no second copy is made, and
+    // neither the quest's sessions nor the log are told of it again.
+    #[test]
+    fn a_workers_readme_without_the_mark_sent_again_unasked_makes_no_second_copy() {
+        let marked = readme_marked("documents: home\n", "");
+        let (skiff, _kestrel, mut near, _far) = lent_marked(&marked);
+        let dropped = readme_marked("", "more\n");
+        let theirs = State {
+            hash: Some(content(dropped.as_bytes()).hash),
+            version: Version::default().changed_on("kestrel"),
+        };
+        near.findings();
+        let before = crate::lines::said().len();
+        let copies = || {
+            let record = skiff.places.quests.join(QUEST);
+            let names = fs::read_dir(record).expect("the record read");
+            let names = names.map(|entry| entry.expect("an entry").file_name());
+            let mut names: Vec<String> = names
+                .map(|name| name.to_string_lossy().into_owned())
+                .filter(|name| name != "README.md")
+                .collect();
+            names.sort();
+            names
+        };
+        near.take_file(QUEST, README, &theirs, Some(dropped.as_bytes()), None)
+            .expect("the worker's README is heard");
+        let first = copies();
+        assert_eq!(first.len(), 1, "one copy is beside: {first:?}");
+        assert_eq!(near.findings().len(), 1, "and the sessions are told of it");
+
+        near.take_file(QUEST, README, &theirs, Some(dropped.as_bytes()), None)
+            .expect("the worker's README is heard again");
+        assert_eq!(
+            (skiff.read("README.md"), copies()),
+            (Some(marked), first),
+            "this end's README stands and no second copy is beside"
+        );
+        assert!(near.findings().is_empty(), "the sessions are told no more");
+        let put = said_since(before, "beside this machine's copy of it");
+        assert_eq!(put.len(), 1, "and the log says the copy once: {put:?}");
+    }
+
     // The line is a quest's, not the link's: a second quest whose
     // mark the same worker drops is said too.
     #[test]
