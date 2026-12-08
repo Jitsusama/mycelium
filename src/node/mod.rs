@@ -64757,11 +64757,11 @@ esac
             before > 0,
             "a held start weighed here is told this machine's launcher runs none"
         );
-        let (moves, moved) = watch::channel(0_u64);
+        let (realm, moved) = watch::channel(0_u64);
         let mut look =
             std::pin::pin!(skiff.taken_elsewhere(&work, (ground.0, ground.1, &who), moved));
         for moving in 1..=3 {
-            moves
+            realm
                 .send(moving)
                 .expect("the look hears the machines move");
             assert!(
