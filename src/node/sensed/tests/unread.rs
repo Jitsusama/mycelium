@@ -458,3 +458,39 @@ fn an_ask_only_named_from_beneath_leaves_what_a_cells_own_reader_has_as_read() {
     tray.stand(&both, 5_000);
     assert_eq!(shown(&tray, 0), before, "each stands as it stood");
 }
+
+// Pins of two edges of the read proof. An ask by exactly the count
+// of a record set aside is its reader's word that it has it; and an
+// ask by a count past the node's own, read as one after nought, is
+// no such word of any record.
+#[test]
+fn an_ask_by_the_count_of_a_record_set_aside_is_its_readers_word_that_it_has_it() {
+    let (_dir, tray) = told_of_both();
+    let [both, second] = both_and_second();
+    assert_eq!(shown(&tray, 0).len(), 2, "an answer shows both");
+
+    tray.stand_asked(&second, &first_asked(), 4_000);
+    assert_eq!(shown(&tray, 3).len(), 1, "an ask by its first's count");
+    tray.stand(&both, 5_000);
+    assert_eq!(first_at(&tray), json!(3), "it stands as it stood");
+}
+
+#[test]
+fn an_ask_by_a_count_past_the_nodes_own_is_no_word_that_its_reader_has_a_record() {
+    let (dir, tray) = told_of_both();
+    let [both, second] = both_and_second();
+    assert_eq!(shown(&tray, 0).len(), 2, "an answer shows both");
+    assert_eq!(shown(&tray, 9).len(), 2, "one past the node's count");
+
+    let again = started_again(&dir, &tray, |_| {});
+    again.stand(&second, 61_000);
+    let top = read(&again, 0)[0]["seq"].as_u64().expect("a count");
+    again.stand(&both, 62_000);
+    let told = read(&again, top);
+    assert_eq!(
+        told.len(),
+        1,
+        "a count the node never gave is read as nought, which says nothing: {told:?}"
+    );
+    assert_eq!(told[0]["want"], json!("sense@1"));
+}
