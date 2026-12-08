@@ -1693,6 +1693,110 @@ mod tests {
         );
     }
 
+    // The same council: beside a machine unheard this minute nothing
+    // was reckoned at all, so a part short of the overhead there
+    // said no `short`, and a watch spared less beside a machine that
+    // may be down than beside one merely silent.
+    #[test]
+    fn a_part_short_beside_an_unheard_machine_is_said_short_and_spares() {
+        let [osprey, skiff] = wanting_more("skiff");
+        let short = [osprey, skiff, stale(machine("tern", 0, 0.0, 40, 5))];
+        let said = pack(&short);
+        assert_eq!(
+            (&said["verdict"], &said["short"]),
+            (&Value::Null, &json!(true)),
+            "no verdict beside a stale tern, and the pair is said short: {said}"
+        );
+        let [osprey, skiff, _] = idle_pair_and_tern();
+        let said = pack(&[osprey, skiff, stale(machine("tern", 0, 0.0, 40, 5))]);
+        assert_eq!(
+            (&said["verdict"], &said["short"]),
+            (&Value::Null, &Value::Null),
+            "an idle pair beside it is said neither to fit nor short: {said}"
+        );
+        let mut followed = Followed::seasoned();
+        followed.held_after(WINDOW - HELD_FROM, &short);
+        assert_eq!(
+            followed.held_after(HELD_FROM, &idle_pair_beside_silent_tern()),
+            unheld(HELD_FROM),
+            "eight say one fewer, and two of the ten were short beside a stale tern"
+        );
+    }
+
+    // The same council: the whole says one more where none of them
+    // has room, and of a part only the other half of one more, the
+    // overhead, reached the watch. So two minutes with no room on any
+    // machine spared the whole's one fewer and not a part's.
+    #[test]
+    fn a_part_where_no_machine_has_room_spares_one_fewer() {
+        let [osprey, skiff, tern] = idle_pair_and_tern();
+        let roomless = [pressed(osprey), pressed(skiff), silent(pressed(tern))];
+        let said = pack(&roomless);
+        assert_eq!(
+            (&said["verdict"], &said["short"], &said["roomy"]),
+            (&Value::Null, &Value::Null, &json!(0)),
+            "no verdict, the overhead is free and no machine has room: {said}"
+        );
+        let idle = idle_pair_beside_silent_tern();
+        let mut followed = Followed::seasoned();
+        followed.held_after(WINDOW - HELD_FROM, &roomless);
+        assert_eq!(
+            followed.held_after(HELD_FROM, &idle),
+            unheld(HELD_FROM),
+            "eight say one fewer, and in two of the ten no machine had room"
+        );
+        assert_eq!(
+            followed.held_after(WINDOW - HELD_FROM, &idle),
+            goes("skiff", WINDOW),
+            "held once a machine had room in each of the ten"
+        );
+    }
+
+    // The same council: where no machine says its figures, none is
+    // short of anything, yet `short` was said, and the sentence spoke
+    // of those that say. Such a minute still spares one fewer, as it
+    // did: nobody knows what the machines hold.
+    #[test]
+    fn short_is_said_of_none_where_no_machine_says_and_the_minute_still_spares() {
+        let [osprey, skiff, tern] = idle_pair_and_tern();
+        let none = [silent(osprey), silent(skiff), silent(tern)];
+        let said = pack(&none);
+        assert_eq!(
+            (&said["verdict"], &said["short"]),
+            (&Value::Null, &Value::Null),
+            "none says, so none is said short: {said}"
+        );
+        let mut followed = Followed::seasoned();
+        followed.held_after(WINDOW - HELD_FROM, &none);
+        assert_eq!(
+            followed.held_after(HELD_FROM, &idle_pair_beside_silent_tern()),
+            unheld(HELD_FROM),
+            "eight say one fewer, and in two of the ten no machine said its figures"
+        );
+    }
+
+    // The same council: a one fewer spared by a reading that said no
+    // verdict read "another of them wanted one more or kept the
+    // machine to go", which sent its reader looking for a one more
+    // no line had said.
+    #[test]
+    fn a_one_fewer_spared_by_a_reading_with_no_verdict_is_drawn_so() {
+        let idle = idle_pair_beside_silent_tern();
+        let mut followed = Followed::seasoned();
+        followed.reading(&short_pair_beside_silent_tern());
+        for _ in 1..HELD_FROM {
+            followed.reading(&idle);
+        }
+        let shown = drawn(&followed.reading(&idle));
+        let spared = format!(
+            "; not held, though {}: another of them wanted one more, said no verdict \
+             of machines short of the overhead, with no room or all silent, or kept \
+             the machine to go",
+            counts(HELD_FROM)
+        );
+        assert!(shown.contains(&spared), "{shown}");
+    }
+
     // The same council: a packer's pass judged what a cordon bites
     // for among every machine weighed, so a silent one, which the
     // verdict counted as no room, could be the only other machine a
