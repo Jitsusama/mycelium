@@ -473,3 +473,63 @@ async fn one_two_holds_say_they_began_is_ended_by_neither() {
         "which hold it began in can't be told, so neither end is its: {told:?}"
     );
 }
+
+// A seat carried away from its own hold: the hold's end comes first
+// and the mark that kestrel started it comes later. Each look after
+// judges that same end again, which is how the record learns where
+// the seat went, so the hold's end must stay the seat's own though
+// the record keeps it as having left.
+#[tokio::test]
+async fn a_seat_carried_from_its_own_hold_is_kept_as_left_for_where_it_started_later() {
+    const QUEST: &str = "QEST-20261115-HARBOR";
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    began(dir.path(), 2);
+    let seat = "01a30000-0000-7000-8000-000000000e98";
+    let store = Memory::default();
+    let held = dir.path().join("held");
+    let mut let_go = LetGo::default();
+    said_in(&store, &held, "5e551088", seat, &mut let_go);
+    let mut skiff = started(dir.path(), &store);
+    skiff.carries = dir.path().join("carries.jsonl");
+    let scratch = dir.path().join("scratch");
+    skiff.scratch = Some(scratch.clone());
+    let handover = through::handover(&scratch, QUEST, &skiff.hostname);
+    fs::create_dir_all(&handover).expect("the handover");
+    let ordered = jiff::Timestamp::now() - jiff::SignedDuration::from_mins(10);
+    let carry = json!({"at": ordered.to_string(), "by": "person", "session": seat,
+                       "address": "0E98", "quest": QUEST, "from": "skiff", "to": "kestrel"});
+    ordered::keep(&skiff.carries, &carry).expect("the carry is kept");
+    looks(&skiff);
+    over(dir.path(), &store, "5e551088", seat);
+    looks(&skiff);
+    let line = || {
+        let kept = fs::read_to_string(dir.path().join("ends-work.jsonl")).expect("the file");
+        (kept.lines())
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .find(|line| line["session"] == seat)
+            .unwrap_or_else(|| panic!("the seat is kept: {kept}"))
+    };
+    let kept = line();
+    assert_eq!(
+        (
+            kept["until"].is_string(),
+            &kept["to"],
+            kept["why"].is_null()
+        ),
+        (true, &Value::Null, true),
+        "as having left, for no machine yet: {kept}"
+    );
+    fs::write(
+        handover.join(format!("{seat}.started")),
+        format!("{seat}\nkestrel\nabc\n"),
+    )
+    .expect("a mark");
+    looks(&skiff);
+    let kept = line();
+    assert_eq!(
+        (&kept["to"], kept["why"].is_null()),
+        (&json!("kestrel"), true),
+        "for kestrel, once its start there is marked: {kept}"
+    );
+    assert!(ended(&skiff).is_empty(), "and no end is told of it");
+}
