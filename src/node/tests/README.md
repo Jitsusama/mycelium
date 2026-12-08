@@ -97,11 +97,16 @@ module of its `tests` that shares its helpers:
   began past the clock is said in the log. And where a fault made by
   hand lived through the cases beside it: a file that says no
   beginning keeps none of its lines, none is told before the node
-  looked, a session that runs again with nothing new said is no end,
-  a mark or the markers that can't be read stop every end until they
+  looked, a session that runs again with nothing new said is no end, a
+  mark or the markers that can't be read stop every end until they
   read, a look that changes nothing writes nothing, a look forgets a
   session coming back through a turn, and a node starts over a line
-  that left at the last time there is.
+  that left at the last time there is. And a hold's end is the end of
+  only the session it ran: of none a program in it only said, whether
+  one older than the hold, one kept as having left or one whose id
+  places it in two holds; of one begun in it or brought back into it
+  by a start; and a seat carried from its own hold still learns where
+  it started.
 - `stands_asked.rs`: how one session stands, answered by its id at
   the node's own socket. It runs here, is parked to be woken or is
   coming back through a turn, was carried only where its start was

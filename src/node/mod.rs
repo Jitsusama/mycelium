@@ -8368,6 +8368,82 @@ impl<S: Store> Shared<S> {
         }
     }
 
+    /// Whether a start this node let go ahead brought `session` back
+    /// into the hold `held`, as its book says: one it resumed,
+    /// reopened or took in from a carry.
+    fn brought_back(&self, session: &str, held: &str) -> bool {
+        let start = self.starts.started(held, &self.machine);
+        start.is_some_and(|start| {
+            [&start.resumes, &start.reopens, &start.carried]
+                .iter()
+                .any(|one| one.as_deref() == Some(session))
+        })
+    }
+
+    /// Whether `one`, which stands here, is forgotten by the record of
+    /// every end as a session that came back. A held program says a
+    /// presence of any id it likes on a room's worker socket, so one
+    /// kept as having left that stands in a hold came back only
+    /// where the book says a start brought it back into that hold:
+    /// else its line is kept, and says it left still.
+    fn came_back(&self, one: &Session) -> bool {
+        (one.held.as_deref())
+            .is_none_or(|held| !self.ends.left(&one.id) || self.brought_back(&one.id, held))
+    }
+
+    /// Whether the hold `outcome` is of, which is over and which no
+    /// start brought `session` back into, ran it, the one last seen
+    /// running there, as one begun in it: its id says it began no
+    /// earlier than the hold did, and it is kept as having left by
+    /// no other end than this hold's. Any other was only said
+    /// there, by a program the hold ran, and its end is not this
+    /// hold's to tell; the log says once of one whose id places it
+    /// in no such hold, since that session reads as not known after.
+    fn began_as_its_own(&self, session: &str, outcome: &hold::outcome::Outcome) -> bool {
+        if ended::every::began_in(session, &outcome.since) {
+            return !self.ends.left_otherwise(session, &outcome.at);
+        }
+        let why = format!(
+            "the hold {} ended having last run {session:?}, whose id doesn't say it began in \
+             that hold and which no start brought back into it: this node notes no end of \
+             that session",
+            outcome.id.escape_debug()
+        );
+        if self.unreadable.first(&why) {
+            said!("{why}");
+        }
+        false
+    }
+
+    /// The sessions the holds `over` ran as their own, of those
+    /// `ran_in` says each last ran, each with when the latest such
+    /// hold ended. A session began in one hold: where its id places
+    /// it in two that no start brought it back into, one of them
+    /// only said it, and which can't be told, so it is neither's.
+    fn ran_own<'a>(
+        &self,
+        over: &'a [hold::outcome::Outcome],
+        ran_in: &'a HashMap<String, (String, String)>,
+    ) -> BTreeMap<&'a String, &'a String> {
+        let mut ran: BTreeMap<&String, &String> = BTreeMap::new();
+        let mut began: HashMap<&String, usize> = HashMap::new();
+        for outcome in over {
+            let Some((session, _)) = ran_in.get(&outcome.id) else {
+                continue;
+            };
+            if !self.brought_back(session, &outcome.id) {
+                if !self.began_as_its_own(session, outcome) {
+                    continue;
+                }
+                *began.entry(session).or_default() += 1;
+            }
+            let at = ran.entry(session).or_insert(&outcome.at);
+            *at = (*at).max(&outcome.at);
+        }
+        ran.retain(|session, _| began.get(session).is_none_or(|holds| *holds < 2));
+        ran
+    }
+
     /// Notes each session here this node sees ended for good, and
     /// each that left for another machine, in the record of every end
     /// ([`ended::every`]): one whose presence here says its process
@@ -8417,6 +8493,7 @@ impl<S: Store> Shared<S> {
         let here = || sessions.iter().filter(|one| one.machine == self.machine);
         let mut stand: HashSet<String> = here()
             .filter(|one| matches!(stands(one), Some("running" | "parked")))
+            .filter(|one| self.came_back(one))
             .map(|one| one.id.clone())
             .collect();
         stand.extend(self.lock().turns.waiting().map(str::to_owned));
@@ -8440,20 +8517,13 @@ impl<S: Store> Shared<S> {
             })
             .collect();
         // A room's node lets a seat's presence go as its hold ends, so
-        // what its holder kept of the end names the session there.
+        // what its holder kept of the end names the session there,
+        // where that session is the hold's own.
         let over = hold::outcome::kept(&self.held);
         let ran_in = self.lost.seen_in(sessions, &self.machine, &over);
-        // Where two holds that are over ran one session, the later
-        // says when it last ran.
-        let mut ran: BTreeMap<&String, &String> = BTreeMap::new();
-        for outcome in &over {
-            let Some((session, _)) = ran_in.get(&outcome.id) else {
-                continue;
-            };
-            let at = ran.entry(session).or_insert(&outcome.at);
-            *at = (*at).max(&outcome.at);
-        }
-        for (session, at) in ran {
+        // Where two holds that are over ran one session as their
+        // own, the later says when it last ran.
+        for (session, at) in self.ran_own(&over, &ran_in) {
             if !stand.contains(session) && !gone.iter().any(|one| one.session == *session) {
                 gone.push(every::Gone {
                     session: session.clone(),

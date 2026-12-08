@@ -108,6 +108,37 @@ pub struct Gone {
     pub why: &'static str,
 }
 
+/// When the session of `id` began, where its id is one pi makes: a
+/// UUID version 7, whose first 48 bits are the milliseconds since
+/// the epoch it was made at. None of any other id, which says
+/// nothing of when its session began.
+#[must_use]
+pub fn begun(id: &str) -> Option<jiff::Timestamp> {
+    let hex: String = id.chars().filter(|c| *c != '-').collect();
+    let shaped = hex.len() == 32
+        && hex.bytes().all(|c| c.is_ascii_hexdigit())
+        && hex.as_bytes().get(12) == Some(&b'7');
+    let millis = i64::from_str_radix(hex.get(..12).filter(|_| shaped)?, 16).ok()?;
+    jiff::Timestamp::from_millisecond(millis).ok()
+}
+
+/// Whether a hold that began at `since`, as its holder kept it, ran
+/// the session of `id` as one begun in it: its id says it began no
+/// earlier than the hold did, to the millisecond an id keeps. A held
+/// program says a presence of any id it likes on a room's worker
+/// socket, so the session last seen in a hold is the hold's own
+/// only where this holds or a start this node let go ahead brought
+/// it back into the hold. Not where either time can't be read. A
+/// hold older than a session passes this too, so one kept as having
+/// left is held to the end it left by ([`Ends::left_otherwise`]).
+#[must_use]
+pub fn began_in(id: &str, since: &str) -> bool {
+    let hold = since.parse::<jiff::Timestamp>().ok();
+    begun(id)
+        .zip(hold)
+        .is_some_and(|(session, hold)| session.as_millisecond() >= hold.as_millisecond())
+}
+
 impl Gone {
     /// When it last said anything here, where that reads as a time.
     fn said(&self) -> Option<jiff::Timestamp> {
@@ -523,6 +554,21 @@ impl Ends {
             .collect();
         ended.sort_by(|one, other| one.0.cmp(&other.0));
         ended
+    }
+
+    /// Whether `session` is kept as having left for another machine.
+    #[must_use]
+    pub fn left(&self, session: &str) -> bool {
+        (self.lock().lines.get(session)).is_some_and(|line| line.until.is_some())
+    }
+
+    /// Whether `session` is kept as having left by another end than
+    /// the one at `at`. The end a line was kept by is judged again
+    /// at each look, which is how the line learns where the session
+    /// started; any other end of one that left is not its own.
+    #[must_use]
+    pub fn left_otherwise(&self, session: &str, at: &str) -> bool {
+        (self.lock().lines.get(session)).is_some_and(|line| line.until.is_some() && line.at != at)
     }
 
     /// Whether what is kept as ended may be told at all: this node
