@@ -48,11 +48,12 @@
 //! rest are short of or all the room there is; then the reading sums
 //! nothing and says no verdict, as where one shows no cores. It says
 //! where the part lacks the overhead among themselves
-//! ([`Pack::short`]), which spares one fewer in a watch as a said
-//! one more does. And a part is said only past machines heard this
-//! minute: one whose facts are stale or that says no room may be
-//! down, its work about to land on the rest, so nothing is said
-//! beside it.
+//! ([`Pack::short`]), and that, no room on any of them or none of
+//! them saying spares one fewer in a watch as a said one more does
+//! ([`Pack::spares`]). And a verdict is said of a part only past
+//! machines heard this minute: one whose facts are stale or that
+//! says no room may be down, its work about to land on the rest, so
+//! no verdict is said beside it.
 
 use std::collections::VecDeque;
 use std::fs;
@@ -76,7 +77,7 @@ pub struct Pack {
     /// work, but for one that runs within another.
     pub machines: usize,
     /// Their names, in order. What a watch holds of the verdict, it
-    /// holds of those of these that say their figures
+    /// holds of these and of those of them that say their figures
     /// ([`Pack::saying`]).
     pub weighed: Vec<String>,
     /// Those kept by their own word, in order, weighed or refusing:
@@ -104,11 +105,11 @@ pub struct Pack {
     /// heard this minute, its facts fresh and a room said.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unsaid: Vec<Unsaid>,
-    /// That those that say lack the overhead among themselves while
-    /// another, heard this minute, doesn't say its figures. No verdict
-    /// is said of it, since the silent one may hold the cores, and a
-    /// watch spares one fewer on it as on a said one more
-    /// ([`Verdicts::take`]).
+    /// That those that say, one at least, lack the overhead among
+    /// themselves while another doesn't say its figures, heard this
+    /// minute or not. No verdict is said of it, since the silent one
+    /// may hold the cores, and a watch spares one fewer on it as on
+    /// a said one more ([`Pack::spares`]).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub short: bool,
     /// The cores work may use on all of them.
@@ -140,6 +141,19 @@ impl Pack {
         let silent = |name: &&String| self.unsaid.iter().any(|one| one.machine == **name);
         let saying = self.weighed.iter().filter(|name| !silent(name));
         saying.cloned().collect()
+    }
+
+    /// Whether a watch spares one fewer on this reading though it
+    /// says no one more: a part [`short`](Self::short) of the
+    /// overhead; or no verdict said of a part where none of them has
+    /// room, the whole's other reason to want one more, or where
+    /// none of them says its figures. What may have wanted one more
+    /// counts as it: a machine drained in error is the dearer.
+    #[must_use]
+    pub fn spares(&self) -> bool {
+        let of_a_part = self.verdict.is_none() && !self.unsaid.is_empty();
+        let none_says = self.unsaid.len() >= self.weighed.len();
+        self.short || (of_a_part && (self.roomy == 0 || none_says))
     }
 }
 
@@ -180,9 +194,9 @@ const LAST_SECONDS: i64 = 600;
 type Said = (Verdict, [Vec<String>; 2], Option<String>);
 
 /// What each of the last [`WINDOW`] readings said of the pack, with
-/// when it was read, which machines it kept and whether its part was
-/// short ([`Pack::short`]): none said where it said no verdict, which
-/// tells what it kept and whether it was short no less. With them,
+/// when it was read, which machines it kept and whether it spares
+/// one fewer ([`Pack::spares`]): none said where it said no verdict,
+/// which tells what it kept and whether it spares no less. With them,
 /// how many readings were taken since the count last began.
 #[derive(Debug, Default)]
 pub struct Verdicts {
@@ -201,7 +215,7 @@ impl Verdicts {
     /// weighed or of others of them saying ([`Pack::saying`]), as
     /// before one was made or let go, silent or not, or a silent one
     /// spoke. One fewer isn't held while any of them said one more,
-    /// was of a part short of the overhead ([`Pack::short`]) or kept
+    /// spared it with no verdict said ([`Pack::spares`]) or kept
     /// the machine it names, said a verdict or not, and one more is
     /// held whatever they said: the two are opposite, and a machine
     /// drained in error is the dearer. A reading that says no
@@ -246,11 +260,11 @@ impl Verdicts {
             Some((verdict, [pack.weighed.clone(), pack.saying()], goes))
         });
         let kept = pack.map(|pack| pack.kept.clone()).unwrap_or_default();
-        let short = pack.is_some_and(|pack| pack.short);
+        let sparing = pack.is_some_and(Pack::spares);
         if self.last.back().is_some_and(|(last, ..)| at < *last) {
             self.last.clear();
         }
-        self.last.push_back((at, said.clone(), kept, short));
+        self.last.push_back((at, said.clone(), kept, sparing));
         self.taken = self.taken.saturating_add(1);
         self.last
             .retain(|(then, ..)| at.duration_since(*then).as_secs() < LAST_SECONDS);
@@ -267,7 +281,7 @@ impl Verdicts {
             .as_ref()
             .map_or(0, |said| last().filter(|one| *one == Some(said)).count());
         let wanted_more = last().any(|one| matches!(one, Some((Verdict::OneMore, ..))))
-            || self.last.iter().any(|(.., short)| *short);
+            || self.last.iter().any(|(_, _, _, sparing)| *sparing);
         let kept_then =
             |goes: &String| (self.last.iter()).any(|(_, _, kept, _)| kept.contains(goes));
         let held = said.filter(|(verdict, _, goes)| {
@@ -445,8 +459,8 @@ pub(super) fn read(
             }
         }
     }
-    if let Some(overhead) = pack.overhead_cores.filter(|_| !unheard) {
-        judge(&mut pack, &weighed, overhead, silent);
+    if let Some(overhead) = pack.overhead_cores {
+        judge(&mut pack, &weighed, overhead, silent, unheard);
     }
     Some(pack)
 }
@@ -456,11 +470,12 @@ pub(super) fn read(
 /// kept free. Where none is unsaid that is every verdict. Of a part
 /// it is one fewer alone, where those that say would carry their
 /// work with the emptiest of them gone and the cores of the largest
-/// of the rest or of the unsaid, the `silent`, still free; any other
-/// verdict would be a guess at what the unsaid hold, so nothing is
-/// said but whether those that say lack the overhead among
+/// of the rest or of the unsaid, the `silent`, still free, and none
+/// of the unsaid is `unheard` this minute; any other verdict would
+/// be a guess at what the unsaid hold, so nothing is said but
+/// whether those that say, where any does, lack the overhead among
 /// themselves ([`Pack::short`]).
-fn judge(pack: &mut Pack, weighed: &[Weighed], overhead: u32, silent: u32) {
+fn judge(pack: &mut Pack, weighed: &[Weighed], overhead: u32, silent: u32, unheard: bool) {
     let sum = |of: fn(&Weighed) -> u64| {
         weighed
             .iter()
@@ -487,8 +502,8 @@ fn judge(pack: &mut Pack, weighed: &[Weighed], overhead: u32, silent: u32) {
     } else {
         Verdict::AsIs
     };
-    if !pack.unsaid.is_empty() && verdict != Verdict::OneFewer {
-        pack.short = short;
+    if !pack.unsaid.is_empty() && (unheard || verdict != Verdict::OneFewer) {
+        pack.short = short && !weighed.is_empty();
         return;
     }
     pack.verdict = Some(verdict);
@@ -758,10 +773,11 @@ impl Cordon {
 pub enum Bites {
     /// Work that needs a cloud machine, which goes to the newest kit
     /// first: the machine carries the newest kit weighed, and another
-    /// weighed with room carries it too.
+    /// that says its figures and has room carries it too.
     Cloud,
     /// A run that names its cores, which goes where they are free:
-    /// another machine weighed with room has a core free.
+    /// another machine that says its figures and has room has a core
+    /// free.
     Runs,
 }
 
@@ -848,8 +864,9 @@ pub fn stands(
     machines.iter().filter(weighed).map(stood).collect()
 }
 
-/// How a machine named stands beside the others weighed, which says
-/// what a cordon on it bites for.
+/// How a machine named stands beside the others, which says what a
+/// cordon on it bites for: its kit beside every one weighed, and the
+/// counts of those that say their figures ([`Pack::saying`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Beside {
     /// Whether it carries the newest kit of those weighed.
@@ -2993,8 +3010,9 @@ mod tests {
         assert_eq!(
             drawn(&followed.reading(&fewer)),
             format!(
-                "{said}; not held, though {}: another of them wanted one more \
-                 or kept the machine to go",
+                "{said}; not held, though {}: another of them wanted one more, \
+                 said no verdict of machines short of the overhead, with no room \
+                 or all silent, or kept the machine to go",
                 counts(9)
             ),
             "a minute that wanted one more spares it, and the reading says so"

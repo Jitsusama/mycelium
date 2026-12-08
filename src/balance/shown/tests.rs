@@ -1862,7 +1862,9 @@ fn a_verdict_not_held_says_why_it_isnt() {
         let shown = watched(None, counted, None);
         let spared = format!(
             "with 96 kept free; not held, though the watch counts {counted} of its last \
-             readings saying the same: another of them wanted one more or kept the machine to go"
+             readings saying the same: another of them wanted one more, said no verdict \
+             of machines short of the overhead, with no room or all silent, or kept the \
+             machine to go"
         );
         assert!(shown.trim_end().ends_with(&spared), "{spared}:\n{shown}");
     }

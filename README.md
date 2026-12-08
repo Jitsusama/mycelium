@@ -223,10 +223,11 @@ The harness mesh's messages and presence, carried between machines:
   sums, the emptiest and the verdict are null rather than guessed,
   since a silent one may hold the cores the rest are short of, as
   they and `overhead_cores` are null where one shows no cores. Then
-  `short` is true where those that say lack the overhead among
-  themselves, and is said in no other line. Nor is anything said of
-  a part beside a machine that lacks `fresh_facts` or `room`: it
-  may be down, with its work about to land on the rest. `roomy` and
+  `short` is true where those that say, one at least, lack the
+  overhead among themselves, and is said in no other line. No
+  verdict is said of a part beside a machine that lacks
+  `fresh_facts` or `room`, though `short` is: it may be down, with
+  its work about to land on the rest. `roomy` and
   `machines` stay of every machine weighed, a silent one among them. What
   it `lacks` is each of these that holds, in this order:
   `fresh_facts`, where its facts are dated more than 150 seconds from
@@ -255,8 +256,9 @@ The harness mesh's messages and presence, carried between machines:
   emptiest; its `verdict` is that verdict where that is eight or more,
   and null otherwise; its `machine` is the emptiest, said only where
   `one_fewer` is held. `one_fewer` isn't held while any of those
-  readings said `one_more`, was `short` or kept the machine it
-  names; `one_more`
+  readings said `one_more`, said no verdict and was `short`, had
+  `roomy` at 0 or had every machine weighed in `unsaid`, or kept the
+  machine it names; `one_more`
   is held whatever they said. Nor is `one_fewer` held until the watch
   has taken ten readings since its count began, so a follower started
   again names no machine on fewer than it looks back over, nor does

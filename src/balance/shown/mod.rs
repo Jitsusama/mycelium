@@ -469,7 +469,8 @@ fn short_of(pack: &Pack, their: &str) -> Option<String> {
 /// ten readings it may not have taken. A verdict not held says why:
 /// counted on too few, with the fewest anything is held on; counted
 /// on enough yet spared, which only one fewer is, by another reading
-/// that wanted one more or kept the machine to go; or not yet, on a
+/// that wanted one more, said no verdict yet may have
+/// ([`Pack::spares`]) or kept the machine to go; or not yet, on a
 /// watch that hasn't taken, since its count began, the readings it
 /// holds one fewer on. A watch counts the reading in hand, so it
 /// counts none only of one whose time it couldn't tell, where its
@@ -488,8 +489,9 @@ fn watched(held: &VerdictHeld) -> String {
              it holds one fewer on since its count began"
         ),
         (None, None) if readings >= HELD_FROM => format!(
-            "; not held, though {counts}: another of them wanted one more \
-             or kept the machine to go"
+            "; not held, though {counts}: another of them wanted one more, \
+             said no verdict of machines short of the overhead, with no room \
+             or all silent, or kept the machine to go"
         ),
         (None, None) => {
             format!("; not held: {counts}, and holds nothing on fewer than {HELD_FROM}")
