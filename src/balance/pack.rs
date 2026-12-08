@@ -1658,6 +1658,41 @@ mod tests {
         );
     }
 
+    /// `machine` with facts nine minutes old: unheard this minute.
+    fn stale(mut machine: Machine) -> Machine {
+        "2026-11-15T23:30:00Z".clone_into(&mut machine.measured_at);
+        machine
+    }
+
+    // Our council 000157, 7 December 2026: the case above weighs one
+    // machine that doesn't say, so it held neither that one unheard
+    // among several silences the part nor that it does wherever it
+    // is weighed.
+    #[test]
+    fn one_unheard_among_several_that_dont_say_silences_the_part() {
+        let beside = |[first, last]: [Machine; 2]| {
+            let [osprey, skiff, _] = idle_pair_and_tern();
+            verdict(&[first, osprey, skiff, last])
+        };
+        let heard = |name: &str| silent(machine(name, 0, 0.0, 40, 5));
+        let unheard = || stale(machine("kestrel", 0, 0.0, 40, 5));
+        assert_eq!(
+            beside([heard("kestrel"), heard("tern")]),
+            json!("one_fewer"),
+            "both heard, and the pair fits on one with a silent one's cores free"
+        );
+        assert_eq!(
+            beside([unheard(), heard("tern")]),
+            Value::Null,
+            "the unheard one weighed first"
+        );
+        assert_eq!(
+            beside([heard("tern"), unheard()]),
+            Value::Null,
+            "the unheard one weighed last"
+        );
+    }
+
     // The same council: a packer's pass judged what a cordon bites
     // for among every machine weighed, so a silent one, which the
     // verdict counted as no room, could be the only other machine a
@@ -1701,6 +1736,37 @@ mod tests {
             act_on(&osprey_too),
             (Some("skiff".to_owned()), Why::Held, Some(beside(1, 1))),
             "osprey is as good, and it alone is counted beside skiff"
+        );
+    }
+
+    // Our council 000159, 7 December 2026: the newest kit is still
+    // of every machine weighed, a silent one among them, since work
+    // that needs a cloud machine goes to the newest kit whoever says
+    // its figures, and nothing held that half.
+    #[test]
+    fn a_silent_machine_on_a_newer_kit_still_carries_the_newest() {
+        let part = idle_pair_beside_silent_tern();
+        let mut followed = Followed::seasoned();
+        for _ in 1..HELD_FROM {
+            followed.reading(&part);
+        }
+        let reading = followed.reading(&part);
+        let at = reading.at.parse().expect("a time");
+        let stands = [
+            stood("osprey", Some(2), true, true),
+            stood("skiff", Some(2), true, true),
+            stood("tern", Some(3), true, true),
+        ];
+        let act = act(Some(&reading), &stands, &Standing::None, at);
+        let beside = Beside {
+            newest_kit: false,
+            on_its_kit: 1,
+            with_a_core_free: 1,
+        };
+        assert_eq!(
+            (act.cordoned, act.why, act.beside),
+            (Some("skiff".to_owned()), Why::Held, Some(beside)),
+            "tern's kit is the newest, so skiff bites for runs alone, beside osprey"
         );
     }
 
