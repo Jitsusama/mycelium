@@ -53083,6 +53083,75 @@ exec sleep 30 >/dev/null 2>&1
         }
     }
 
+    // Our council 000142, 8 December 2026: an arrival was pi fencing
+    // itself whatever it named, so the session it resumes, held to an
+    // id's letters on every other road, was held to nothing on this
+    // one, nor the quest and the machine its script hands the
+    // harness's arriving.
+    #[test]
+    fn pi_fences_itself_as_an_arrival_that_arrives_by_ids_alone() {
+        use crate::declared::Kind;
+        let launch = |kind: Kind| Ok(vec!["fence".to_owned(), format!("{kind}"), "--".to_owned()]);
+        let words = |said: &[&str]| said.iter().map(|&word| word.to_owned()).collect::<Vec<_>>();
+        let arriving = |(quest, from, session): (&str, &str, &str), ordered: bool| {
+            let one = crate::carry::Done {
+                session: session.to_owned(),
+                started_before: None,
+            };
+            let ordered = ordered.then(|| crate::carry::Ordered {
+                by: "HARBOR".to_owned(),
+                why: "-e x.ts".to_owned(),
+            });
+            crate::carry::arriving(quest, from, "tern", &one, ordered.as_ref()).command
+        };
+        for named in [
+            ("QEST-1", "skiff", "x.jsonl"),
+            ("QEST-1", "skiff", "-e"),
+            ("QEST-1", "skiff", "logs/x"),
+            ("QEST-1", "skiff", "s.1"),
+            ("QEST-1", "skiff", ""),
+            ("--help", "skiff", "s-1"),
+            ("../x", "skiff", "s-1"),
+            ("", "skiff", "s-1"),
+            ("QEST-1", "../skiff", "s-1"),
+            ("QEST-1", "..", "s-1"),
+            ("QEST-1", "-x", "s-1"),
+            ("QEST-1", "a/b", "s-1"),
+            ("QEST-1", "", "s-1"),
+            ("-e", "skiff", "-e"),
+        ] {
+            for ordered in [false, true] {
+                let other = arriving(named, ordered);
+                assert_eq!(
+                    held_within(false, Some(Kind::Strict), (&other, "pi"), launch),
+                    Ok(words(&["fence", "strictly fenced", "--"])),
+                    "an arrival naming a path, a flag or nothing where an id or a machine \
+                     belongs goes through its launcher: {named:?}, ordered {ordered}"
+                );
+                assert_eq!(
+                    needs_its_folder(false, false, Some(Kind::Strict), (&other, "pi")),
+                    start::Needs::AwayFromHome,
+                    "and so begins away from home alone: {named:?}, ordered {ordered}"
+                );
+            }
+        }
+        for named in [
+            ("QEST-20261107-HARBOR", "skiff", "01a1fa83-84a3"),
+            ("Q_1", "skiff-2.harbour", "s_1"),
+            ("QEST-1", "skiff", "QEST-1"),
+        ] {
+            for ordered in [false, true] {
+                let fencing = arriving(named, ordered);
+                assert_eq!(
+                    held_within(false, Some(Kind::Strict), (&fencing, "pi"), launch),
+                    Ok(words(&["/usr/bin/env", "PI_SANDBOX=strict"])),
+                    "one arriving by ids alone, a quest's own trees too, is pi fencing \
+                     itself: {named:?}, ordered {ordered}"
+                );
+            }
+        }
+    }
+
     // Our council 000136's rider: the case of a model named last stood
     // a prompt before it and never a session's id, which is let through
     // too, nor a continuing with neither, which is not.
