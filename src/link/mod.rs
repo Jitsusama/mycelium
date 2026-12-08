@@ -60082,6 +60082,213 @@ mod tests {
         );
     }
 
+    /// Gull says an old line signed GONE01, a name no session
+    /// answers to, and skiff's keep after it has run to its end: its
+    /// log has counted lines filed `counted` times since `before`.
+    async fn a_keep_on(
+        skiff: &Memory,
+        writing: &mut WriteHalf<DuplexStream>,
+        (before, counted): (usize, usize),
+        n: usize,
+    ) {
+        gull_says(writing, "GONE01", &[recent(75 * 60_000, "GONE01", n)]).await;
+        past_a_fresh_line(skiff, writing, n + 1).await;
+        until_counted(before, counted).await;
+        past_a_fresh_line(skiff, writing, n + 2).await;
+    }
+
+    // Council 000159 (F1, F11, F17, F22): a name told before was
+    // told again at the first keep that found no more filed under
+    // it, so one whose lines came with gaps, a lane quiet through a
+    // slice of a day read back, took a telling a gap, and a few such
+    // names spent the link's sixty-four before a later sayer's
+    // first. A name is told again once five keeps in a row find no
+    // more filed under it, and of all filed since its telling.
+    #[tokio::test(start_paused = true)]
+    async fn a_name_is_told_again_once_five_keeps_bring_no_more_not_at_each_gap() {
+        let before = crate::lines::said().len();
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let skiff = Memory::default();
+        let (_end, _lines, mut writing) = skiff_hearing_gull(&skiff, dir.path()).await;
+        let ids: Vec<String> = (0..3_usize)
+            .map(|n| recent(i64::try_from(75 + n).unwrap_or(75) * 60_000, "GULL02", n))
+            .collect();
+        gull_says(&mut writing, "GULL02", &ids[..1]).await;
+        past_a_fresh_line(&skiff, &mut writing, 10).await;
+        until_counted(before, 1).await;
+        until_told(&skiff, 1).await;
+        gull_says(&mut writing, "GULL02", &ids[1..2]).await;
+        past_a_fresh_line(&skiff, &mut writing, 11).await;
+        until_counted(before, 2).await;
+        past_a_fresh_line(&skiff, &mut writing, 12).await;
+        a_keep_on(&skiff, &mut writing, (before, 3), 20).await;
+        a_keep_on(&skiff, &mut writing, (before, 4), 30).await;
+        assert_eq!(
+            filings_told(&skiff).len(),
+            1,
+            "two keeps with no more under the name tell it again"
+        );
+        gull_says(&mut writing, "GULL02", &ids[2..]).await;
+        a_keep_on(&skiff, &mut writing, (before, 5), 40).await;
+        assert_eq!(
+            filings_told(&skiff).len(),
+            1,
+            "it is told again while more comes under it after a gap"
+        );
+        until_told(&skiff, 2).await;
+        let told = filings_told(&skiff);
+        let again: Vec<&str> = (told.iter())
+            .filter_map(|one| one["text"].as_str())
+            .filter(|text| text.contains(" more of the lines "))
+            .collect();
+        let [text] = again.as_slice() else {
+            panic!("one telling says what was filed since the first: {told:?}");
+        };
+        assert!(
+            text.contains("skiff filed 2 more of the lines gull sent it signed GULL02"),
+            "it counts both filed since, either side of the gap: {text}"
+        );
+    }
+
+    // And HBZALA's f9a891fa: every telling a link wrote could go to
+    // names told before, so a later sayer's first had none. While a
+    // link stands it tells again thirty-two times at most, half of
+    // what it writes, and a name told for the first time still is.
+    // What waits past the thirty-two is told as the link ends.
+    #[tokio::test(start_paused = true)]
+    async fn a_link_tells_again_thirty_two_times_while_it_stands_and_the_rest_as_it_ends() {
+        let before = crate::lines::said().len();
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let skiff = Memory::default();
+        let (end, lines, mut writing) = skiff_hearing_gull(&skiff, dir.path()).await;
+        let names = gulls_lanes(&skiff, &mut writing, 18).await;
+        let (first, late) = names.split_at(17);
+        let mut counted = 0;
+        for round in 0..3_usize {
+            for (n, name) in first.iter().enumerate() {
+                let id = recent(75 * 60_000, name, round * 100 + n);
+                gull_says(&mut writing, name, &[id]).await;
+            }
+            counted += 1;
+            past_a_fresh_line(&skiff, &mut writing, 1000 + round).await;
+            until_counted(before, counted).await;
+            until_told(&skiff, [17, 34, 49][round]).await;
+        }
+        counted += 1;
+        a_keep_on(&skiff, &mut writing, (before, counted), 2000).await;
+        assert_eq!(
+            filings_told(&skiff).len(),
+            49,
+            "seventeen names told, and told again thirty-two times in all"
+        );
+        gull_says(
+            &mut writing,
+            &late[0],
+            &[recent(75 * 60_000, &late[0], 3000)],
+        )
+        .await;
+        past_a_fresh_line(&skiff, &mut writing, 3001).await;
+        until_told(&skiff, 50).await;
+        drop((lines, writing));
+        let _ = end.await;
+        assert_eq!(
+            filings_told(&skiff).len(),
+            52,
+            "the two that waited are told as the link ends"
+        );
+    }
+
+    // Council 000159 (F16, F24): a reading of presence that gave up
+    // on one session's file is whole and says nothing of that
+    // session, and a name was judged by it all the same: its own
+    // session the one left out, it read as nobody's and was let go
+    // untold. While a link stands no name is judged by a reading
+    // that left a session out; each waits for one that didn't.
+    #[tokio::test(start_paused = true)]
+    async fn a_name_isnt_judged_by_a_reading_that_gave_up_on_a_session() {
+        let before = crate::lines::said().len();
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let skiff = Memory::default();
+        let (_end, _lines, mut writing) = skiff_hearing_gull(&skiff, dir.path()).await;
+        skiff.give_up_presences(&["lane-2"]);
+        gull_says(&mut writing, "GULL02", &[recent(75 * 60_000, "GULL02", 0)]).await;
+        past_a_fresh_line(&skiff, &mut writing, 1).await;
+        until_counted(before, 1).await;
+        past_a_fresh_line(&skiff, &mut writing, 2).await;
+        assert_eq!(
+            filings_told(&skiff),
+            Vec::<Value>::new(),
+            "a reading that says nothing of its session tells the name"
+        );
+        skiff.give_up_presences(&[]);
+        until_told(&skiff, 1).await;
+        let to: Vec<Value> = (filings_told(&skiff).iter())
+            .map(|told| told["to"].clone())
+            .collect();
+        assert_eq!(
+            to,
+            [json!(["@GULL02"])],
+            "it is told once its session's presence reads"
+        );
+    }
+
+    // Council 000159 (F4, F9, F18, F26): a name that came while a
+    // link held as many as it holds at a time was counted in the
+    // log alone and nothing said so, so its sayer told nothing read
+    // as one with nothing filed. The log says once a link that it
+    // holds as many names as it may.
+    #[tokio::test(start_paused = true)]
+    async fn a_link_says_once_that_it_holds_as_many_names_as_it_may() {
+        let before = crate::lines::said().len();
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let skiff = Memory::default();
+        let (_end, _lines, mut writing) = skiff_hearing_gull(&skiff, dir.path()).await;
+        for n in 0..258_usize {
+            let name = format!("GON{n:03}");
+            gull_says(&mut writing, &name, &[recent(75 * 60_000, &name, n)]).await;
+        }
+        past_a_fresh_line(&skiff, &mut writing, 300).await;
+        assert_eq!(
+            said_past(before, "as many as a link holds at a time").len(),
+            1,
+            "the log says once that names past 256 are counted in it alone"
+        );
+    }
+
+    // Council 000159 (F25): a link dropped where it stood told none
+    // of the names it had yet to, and its log counted lines filed
+    // since its last count alone, so nothing said how many names
+    // waited on a telling that never came. A link that ends with
+    // names untold says how many, and of how many lines.
+    #[tokio::test(start_paused = true)]
+    async fn a_link_dropped_with_names_yet_to_tell_says_how_many() {
+        let before = crate::lines::said().len();
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let skiff = Memory::default();
+        let (end, _lines, mut writing) = skiff_hearing_gull(&skiff, dir.path()).await;
+        let ids = [
+            recent(75 * 60_000, "GULL02", 0),
+            recent(76 * 60_000, "GULL02", 1),
+        ];
+        gull_says(&mut writing, "GULL02", &ids).await;
+        gull_says(&mut writing, "GULL09", &[recent(75 * 60_000, "GULL09", 2)]).await;
+        past_a_fresh_line(&skiff, &mut writing, 3).await;
+        end.abort();
+        let ended = end.await;
+        assert!(
+            ended.is_err_and(|ended| ended.is_cancelled()),
+            "the link is dropped where it stood, and doesn't leave"
+        );
+        let words = "with 2 of the names lines it filed were signed with yet to be judged or \
+                     told, of 3 filed in all";
+        assert_eq!(
+            said_past(before, words).len(),
+            1,
+            "the link dropped says what it had yet to tell: {:?}",
+            said_past(before, "yet to be judged or told")
+        );
+    }
+
     // Council 000136 (F3, F7, F8): two pins of what the round found
     // unpinned. The ids tried were each stamped in fewer than
     // thirteen digits, so reading any thirteen digits an id opens
