@@ -733,3 +733,31 @@ async fn a_look_long_after_the_one_before_starts_the_watch_anew() {
         "as ended, unwatched through the gap: {kept}"
     );
 }
+
+// What says a seat left is a file any program of the room's
+// account can lay, timed as it likes. What the node keeps of one
+// says no later than a carry seen at that look could: an hour on.
+#[tokio::test]
+async fn a_leaving_kept_says_no_later_than_a_carry_seen_then_could() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let seat = minted(mins(200), 52);
+    let (mut room, _file) = room_keeping(dir.path(), Some(P4242), &[]);
+    let handover = handing(&mut room, dir.path());
+    let holdings = Holdings::default();
+    let present = connects(&room, &holdings, Some(500));
+    present.be(said(&seat, mins(180), "idle")).expect("present");
+    // A done file that says nothing read, timed thirty days on.
+    fs::create_dir_all(&handover).expect("the handover");
+    let file = handover.join(format!("{seat}{}", through::DONE));
+    let ahead = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(720);
+    (fs::File::create(&file))
+        .and_then(|done| done.set_modified(ahead.into()))
+        .expect("a done file timed ahead");
+    looks(&room);
+    let kept = seat_of(dir.path(), &seat).expect("its seat is kept");
+    let until: jiff::Timestamp = (kept["left"]["until"].as_str())
+        .and_then(|until| until.parse().ok())
+        .expect("a leaving is kept with it");
+    let most = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(1);
+    assert!(until <= most, "no later than an hour on: {until}");
+}
