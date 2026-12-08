@@ -355,6 +355,11 @@ struct Reaches {
     link: u64,
     asks: mpsc::UnboundedSender<Ask>,
     there: There,
+    /// Whether the link's end said, as it asked to carry, that it
+    /// was started with the word that its machine keeps copies of
+    /// the quests shared with it ([`Asks::keepers`]): this link's
+    /// word, by the key that let it in, and never its name's.
+    copies: bool,
 }
 
 /// Why a machine asked through its link answered nothing.
@@ -1094,15 +1099,71 @@ impl Asks {
         Arc::new(move |machine: &str, words: &[String]| ssh.joins(machine, words))
     }
 
-    /// Takes the starts asked of `machine` for the link reaching it, until
-    /// what this answers is dropped.
+    /// Takes the starts asked of `machine` as [`Self::reach_said`]
+    /// does, for a link that says no word of copies, as a test's is.
+    #[cfg(test)]
     pub(super) fn reach(
         &self,
         machine: &str,
         there: There,
     ) -> (mpsc::UnboundedReceiver<Ask>, Reaching) {
-        let (link, asked) = self.taken(machine, there, false);
+        self.reach_said(machine, there, false)
+    }
+
+    /// Takes the starts asked of `machine` for the link reaching it,
+    /// until what this answers is dropped, with whether that link's
+    /// end said it was started with the word that `machine` keeps
+    /// copies of the quests shared with it
+    /// (`copies`). The word is that link's alone, by the key that
+    /// let it in, and never the name's: it is kept with the link and
+    /// goes with it, and a link that takes its place says it for
+    /// itself or not at all. The log says each link taken with the
+    /// word, in this machine's own log, and that a view falls to
+    /// none where another machine's link says it too.
+    pub(super) fn reach_said(
+        &self,
+        machine: &str,
+        there: There,
+        copies: bool,
+    ) -> (mpsc::UnboundedReceiver<Ask>, Reaching) {
+        let (link, asked) = self.taken(machine, there, (false, copies));
+        if copies {
+            let others = self.keepers(machine);
+            if others.is_empty() {
+                said!(
+                    "mycelium: {machine}'s link here says it was started with the word that \
+                     {machine} keeps copies of the quests shared with it: a quest's open view \
+                     is asked of it where the machine this node hangs from is asked nothing or \
+                     says nothing, for as long as this link stands"
+                );
+            } else {
+                said!(
+                    "mycelium: {machine}'s link here says it was started with the word that \
+                     {machine} keeps copies of the quests shared with it, and so does the link \
+                     of {}: nothing says which was meant, so a quest's open view is asked of \
+                     none of them while more than one link says it",
+                    others.join(", ")
+                );
+            }
+        }
         (asked, self.reaching(machine, link))
+    }
+
+    /// The machines other than `but` that a link here reaches whose
+    /// end said it was started with the word that its machine keeps
+    /// copies of the quests shared with it ([`Self::reach_said`]),
+    /// by name and in the order of their names. A link the node
+    /// keeps in its own process never says it.
+    #[must_use]
+    pub fn keepers(&self, but: &str) -> Vec<String> {
+        let links = self.lock();
+        let keeps = links
+            .by_machine
+            .iter()
+            .filter(|(machine, reaches)| reaches.copies && machine.as_str() != but);
+        let mut keepers: Vec<String> = keeps.map(|(machine, _)| machine.clone()).collect();
+        keepers.sort_unstable();
+        keepers
     }
 
     /// Takes the asks of `machine` as [`Self::reach`] does, for a
@@ -1120,7 +1181,7 @@ impl Asks {
         machine: &str,
         there: There,
     ) -> (mpsc::UnboundedReceiver<Ask>, Reaching, Keeping) {
-        let (link, asked) = self.taken(machine, there, true);
+        let (link, asked) = self.taken(machine, there, (true, false));
         let keeping = Keeping {
             asks: self.clone(),
             machine: machine.to_owned(),
@@ -1131,12 +1192,13 @@ impl Asks {
 
     /// Takes the asks of `machine` for a link new now, which it
     /// numbers, and where `kept` counts it as one the node keeps and
-    /// may ask for a word: all under one lock.
+    /// may ask for a word, with whether its end said its machine
+    /// keeps `copies`: all under one lock.
     fn taken(
         &self,
         machine: &str,
         there: There,
-        kept: bool,
+        (kept, copies): (bool, bool),
     ) -> (u64, mpsc::UnboundedReceiver<Ask>) {
         let (asks, asked) = mpsc::unbounded_channel();
         let mut links = self.lock();
@@ -1147,9 +1209,15 @@ impl Asks {
             own.push((link, asks.clone()));
             *links.kept.entry(machine.to_owned()).or_default() += 1;
         }
-        links
-            .by_machine
-            .insert(machine.to_owned(), Reaches { link, asks, there });
+        links.by_machine.insert(
+            machine.to_owned(),
+            Reaches {
+                link,
+                asks,
+                there,
+                copies,
+            },
+        );
         (link, asked)
     }
 
