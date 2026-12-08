@@ -271,7 +271,10 @@ async fn a_hold_that_is_over_names_the_session_it_ran_as_ended() {
                           "wake": held.join(format!("{hold}.wake"))});
         store.start_here(id, says, true);
     };
-    for (id, hold) in [("0e71", "5e551071"), ("0e72", "5e551072")] {
+    for (id, hold) in [
+        ("01a30000-0000-7000-8000-000000000e71", "5e551071"),
+        ("01a30000-0000-7000-8000-000000000e72", "5e551072"),
+    ] {
         let (holder, program) = holds_for_real(&held, hold);
         let_go.0.extend([holder, program]);
         seat(id, hold);
@@ -281,23 +284,29 @@ async fn a_hold_that_is_over_names_the_session_it_ran_as_ended() {
 
     // Each hold ends as asked, and the node lets its presence go; the
     // second seat stands on kestrel after, as one carried there does.
-    for (id, hold) in [("0e71", "5e551071"), ("0e72", "5e551072")] {
+    for (id, hold) in [
+        ("01a30000-0000-7000-8000-000000000e71", "5e551071"),
+        ("01a30000-0000-7000-8000-000000000e72", "5e551072"),
+    ] {
         fs::remove_file(held.join(format!("{hold}.json"))).expect("its record goes");
         ended_here(dir.path(), hold, 0, &json!({"code": 0, "asked": true}));
         store.remove_own_presence(id).expect("its presence goes");
     }
     let later = jiff::Timestamp::now() + jiff::SignedDuration::from_secs(5);
-    let there = json!({"session": "0e72", "addresses": ["0E72"], "groups": [],
+    let there = json!({"session": "01a30000-0000-7000-8000-000000000e72", "addresses": ["0E72"], "groups": [],
                        "busy": false, "state": "listening", "at": later.to_string()});
-    store.start_elsewhere("0e72", "kestrel", there);
+    store.start_elsewhere("01a30000-0000-7000-8000-000000000e72", "kestrel", there);
     looks(&skiff);
     let kept = ends(&skiff);
     assert_eq!(
         kept.keys().collect::<Vec<_>>(),
-        ["0e71"],
+        ["01a30000-0000-7000-8000-000000000e71"],
         "the seat whose hold is over ended, and not the one that went on: {kept:?}"
     );
-    assert_eq!(kept["0e71"]["why"], "ended", "its hold is over: {kept:?}");
+    assert_eq!(
+        kept["01a30000-0000-7000-8000-000000000e71"]["why"], "ended",
+        "its hold is over: {kept:?}"
+    );
 }
 
 // Which session is away on a carry can't be told while the carries
@@ -459,12 +468,12 @@ async fn a_look_that_sees_nothing_new_keeps_since_and_writes_nothing() {
     let mut let_go = LetGo::default();
     let (holder, program) = holds_for_real(&held, "5e551072");
     let_go.0.extend([holder, program]);
-    let says = json!({"session": "0e72", "addresses": ["0E72"], "groups": [],
+    let says = json!({"session": "01a30000-0000-7000-8000-000000000e72", "addresses": ["0E72"], "groups": [],
                       "busy": false, "state": "listening",
                       "at": jiff::Timestamp::now().to_string(),
                       "owner": {"pid": std::process::id()},
                       "wake": held.join("5e551072.wake")});
-    store.start_here("0e72", says, true);
+    store.start_here("01a30000-0000-7000-8000-000000000e72", says, true);
     session(&store, "0e51", false, 0, &json!({}));
     let skiff = started(dir.path(), &store);
     // Its hold ends, and it stands on kestrel after.
@@ -476,25 +485,25 @@ async fn a_look_that_sees_nothing_new_keeps_since_and_writes_nothing() {
         &json!({"code": 0, "asked": true}),
     );
     store
-        .remove_own_presence("0e72")
+        .remove_own_presence("01a30000-0000-7000-8000-000000000e72")
         .expect("its presence goes");
     let there = |seconds: i64| {
         let at = jiff::Timestamp::now() + jiff::SignedDuration::from_secs(seconds);
-        json!({"session": "0e72", "addresses": ["0E72"], "groups": [],
+        json!({"session": "01a30000-0000-7000-8000-000000000e72", "addresses": ["0E72"], "groups": [],
                "busy": false, "state": "listening", "at": at.to_string()})
     };
-    store.start_elsewhere("0e72", "kestrel", there(5));
+    store.start_elsewhere("01a30000-0000-7000-8000-000000000e72", "kestrel", there(5));
     looks(&skiff);
     let file = dir.path().join("ends-work.jsonl");
     let kept = fs::read_to_string(&file).expect("the file");
     assert!(
-        kept.contains("0e72"),
+        kept.contains("01a30000-0000-7000-8000-000000000e72"),
         "the one that went on is kept: {kept}"
     );
     let since = ends(&skiff)["0e51"]["since"].clone();
 
     // It works on there, saying so a minute later.
-    store.start_elsewhere("0e72", "kestrel", there(65));
+    store.start_elsewhere("01a30000-0000-7000-8000-000000000e72", "kestrel", there(65));
     looks(&skiff);
     assert_eq!(ended(&skiff), ["0e51"], "the one that ended is told still");
     assert_eq!(
@@ -803,12 +812,12 @@ async fn a_time_past_any_clock_said_of_a_session_stops_no_look() {
     let mut let_go = LetGo::default();
     let (holder, program) = holds_for_real(&held, "5e551072");
     let_go.0.extend([holder, program]);
-    let says = json!({"session": "0e72", "addresses": ["0E72"], "groups": [],
+    let says = json!({"session": "01a30000-0000-7000-8000-000000000e72", "addresses": ["0E72"], "groups": [],
                       "busy": false, "state": "listening",
                       "at": jiff::Timestamp::now().to_string(),
                       "owner": {"pid": std::process::id()},
                       "wake": held.join("5e551072.wake")});
-    store.start_here("0e72", says, true);
+    store.start_here("01a30000-0000-7000-8000-000000000e72", says, true);
     let skiff = started(dir.path(), &store);
     // Its hold ends, and kestrel says it stands there at the last
     // time there is.
@@ -820,12 +829,12 @@ async fn a_time_past_any_clock_said_of_a_session_stops_no_look() {
         &json!({"code": 0, "asked": true}),
     );
     store
-        .remove_own_presence("0e72")
+        .remove_own_presence("01a30000-0000-7000-8000-000000000e72")
         .expect("its presence goes");
-    let there = json!({"session": "0e72", "addresses": ["0E72"], "groups": [],
+    let there = json!({"session": "01a30000-0000-7000-8000-000000000e72", "addresses": ["0E72"], "groups": [],
                        "busy": false, "state": "listening",
                        "at": jiff::Timestamp::MAX.to_string()});
-    store.start_elsewhere("0e72", "kestrel", there);
+    store.start_elsewhere("01a30000-0000-7000-8000-000000000e72", "kestrel", there);
     session(&store, "0e51", false, 0, &json!({}));
     looks(&skiff);
     assert_eq!(

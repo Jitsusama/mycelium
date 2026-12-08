@@ -202,14 +202,18 @@ async fn nothing_the_node_cant_know_is_answered_ended() {
     session(&store, "0e51", false, 0, &json!({}));
     session(&store, "0e52", false, 0, &json!({}));
     // Another machine's session, never one of this node's.
-    let there = json!({"session": "0e71", "addresses": ["0E71"], "groups": [],
+    let there = json!({"session": "01a30000-0000-7000-8000-000000000e71", "addresses": ["0E71"], "groups": [],
                        "busy": false, "state": "ended",
                        "at": jiff::Timestamp::now().to_string()});
-    store.start_elsewhere("0e71", "kestrel", there.clone());
+    store.start_elsewhere(
+        "01a30000-0000-7000-8000-000000000e71",
+        "kestrel",
+        there.clone(),
+    );
     let held = dir.path().join("held");
     fs::create_dir_all(&held).expect("the holds' folder");
     let skiff = started(dir.path(), &store);
-    let ids = ["0e51", "0e52", "0e71"];
+    let ids = ["0e51", "0e52", "01a30000-0000-7000-8000-000000000e71"];
     let not_known = |why: &str| {
         let stands = stands(&skiff, &ids);
         for id in ids {
@@ -231,7 +235,7 @@ async fn nothing_the_node_cant_know_is_answered_ended() {
         assert_eq!(said_ended(&skiff, &ids), ["0e51", "0e52"], "{why}");
         assert_eq!(ended(&skiff), ["0e51", "0e52"], "{why}");
         assert_eq!(
-            stands(&skiff, &ids)["0e71"],
+            stands(&skiff, &ids)["01a30000-0000-7000-8000-000000000e71"],
             json!({"is": "unknown"}),
             "another machine's session is that machine's to say, {why}"
         );
@@ -351,7 +355,10 @@ async fn a_seat_whose_hold_is_over_is_answered_with_no_presence_of_it() {
     let store = Memory::default();
     let held = dir.path().join("held");
     let mut let_go = LetGo::default();
-    for (id, hold) in [("0e71", "5e551071"), ("0e72", "5e551072")] {
+    for (id, hold) in [
+        ("01a30000-0000-7000-8000-000000000e71", "5e551071"),
+        ("01a30000-0000-7000-8000-000000000e72", "5e551072"),
+    ] {
         let (holder, program) = holds_for_real(&held, hold);
         let_go.0.extend([holder, program]);
         let says = json!({"session": id, "addresses": [id.to_ascii_uppercase()],
@@ -362,7 +369,10 @@ async fn a_seat_whose_hold_is_over_is_answered_with_no_presence_of_it() {
         store.start_here(id, says, true);
     }
     let skiff = started(dir.path(), &store);
-    let ids = ["0e71", "0e72"];
+    let ids = [
+        "01a30000-0000-7000-8000-000000000e71",
+        "01a30000-0000-7000-8000-000000000e72",
+    ];
     let seats = stands(&skiff, &ids);
     for id in ids {
         assert_eq!(seats[id], json!({"is": "runs"}), "{id}: {seats}");
@@ -370,20 +380,26 @@ async fn a_seat_whose_hold_is_over_is_answered_with_no_presence_of_it() {
 
     // Each hold ends as asked, and the node lets its presence go;
     // the second seat stands on kestrel after, as one that went on.
-    for (id, hold) in [("0e71", "5e551071"), ("0e72", "5e551072")] {
+    for (id, hold) in [
+        ("01a30000-0000-7000-8000-000000000e71", "5e551071"),
+        ("01a30000-0000-7000-8000-000000000e72", "5e551072"),
+    ] {
         fs::remove_file(held.join(format!("{hold}.json"))).expect("its record goes");
         ended_here(dir.path(), hold, 0, &json!({"code": 0, "asked": true}));
         store.remove_own_presence(id).expect("its presence goes");
     }
     let later = jiff::Timestamp::now() + jiff::SignedDuration::from_secs(5);
-    let there = json!({"session": "0e72", "addresses": ["0E72"], "groups": [],
+    let there = json!({"session": "01a30000-0000-7000-8000-000000000e72", "addresses": ["0E72"], "groups": [],
                        "busy": false, "state": "listening", "at": later.to_string()});
-    store.start_elsewhere("0e72", "kestrel", there);
+    store.start_elsewhere("01a30000-0000-7000-8000-000000000e72", "kestrel", there);
     looks(&skiff);
     let seats = stands(&skiff, &ids);
-    assert_eq!(seats["0e71"]["is"], "ended", "its hold is over: {seats}");
     assert_eq!(
-        seats["0e72"],
+        seats["01a30000-0000-7000-8000-000000000e71"]["is"], "ended",
+        "its hold is over: {seats}"
+    );
+    assert_eq!(
+        seats["01a30000-0000-7000-8000-000000000e72"],
         json!({"is": "unknown"}),
         "the one that went on is that machine's to say: {seats}"
     );
@@ -397,12 +413,16 @@ async fn a_seat_whose_hold_is_over_is_answered_with_no_presence_of_it() {
     fs::write(&mark, "0".repeat(4097)).expect("a mark past what one holds");
     let seats = stands(&skiff, &ids);
     assert_eq!(
-        seats["0e71"],
+        seats["01a30000-0000-7000-8000-000000000e71"],
         json!({"is": "unknown"}),
         "none is ended while a mark can't be read, before any look: {seats}"
     );
     fs::remove_file(&mark).expect("the mark goes");
-    assert_eq!(stands(&skiff, &ids)["0e71"]["is"], "ended", "and is again");
+    assert_eq!(
+        stands(&skiff, &ids)["01a30000-0000-7000-8000-000000000e71"]["is"],
+        "ended",
+        "and is again"
+    );
 
     // Our rounds on that mend (000010: F10, F14, F20; 000011: F1,
     // F12): a mark that reads and names the seat holds nothing back
@@ -412,7 +432,7 @@ async fn a_seat_whose_hold_is_over_is_answered_with_no_presence_of_it() {
     fs::write(&mark, "0e71\n").expect("a mark of a park that names it");
     let seats = stands(&skiff, &ids);
     assert_eq!(
-        seats["0e71"]["is"], "ended",
+        seats["01a30000-0000-7000-8000-000000000e71"]["is"], "ended",
         "a mark with no presence beside it is no park: {seats}"
     );
     assert_eq!(

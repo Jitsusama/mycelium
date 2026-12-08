@@ -6,7 +6,8 @@
 //! session that runs again with nothing new said, a mark that can't
 //! be read, a look that changes nothing, a session coming back
 //! through a turn, and a node started over a line that left at the
-//! last time there is.
+//! last time there is. And a session a held program only said a
+//! presence of, which its hold's end says nothing of.
 
 use super::every_end::{began, ended, looks, session};
 use super::told_lost::{ended_here, started};
@@ -237,12 +238,12 @@ async fn a_node_starts_over_a_line_that_left_at_the_last_time_there_is() {
     let mut let_go = LetGo::default();
     let (holder, program) = holds_for_real(&held, "5e551072");
     let_go.0.extend([holder, program]);
-    let says = json!({"session": "0e72", "addresses": ["0E72"], "groups": [],
+    let says = json!({"session": "01a30000-0000-7000-8000-000000000e72", "addresses": ["0E72"], "groups": [],
                       "busy": false, "state": "listening",
                       "at": jiff::Timestamp::now().to_string(),
                       "owner": {"pid": std::process::id()},
                       "wake": held.join("5e551072.wake")});
-    store.start_here("0e72", says, true);
+    store.start_here("01a30000-0000-7000-8000-000000000e72", says, true);
     let skiff = started(dir.path(), &store);
     fs::remove_file(held.join("5e551072.json")).expect("its record goes");
     ended_here(
@@ -252,18 +253,18 @@ async fn a_node_starts_over_a_line_that_left_at_the_last_time_there_is() {
         &json!({"code": 0, "asked": true}),
     );
     store
-        .remove_own_presence("0e72")
+        .remove_own_presence("01a30000-0000-7000-8000-000000000e72")
         .expect("its presence goes");
-    let there = json!({"session": "0e72", "addresses": ["0E72"], "groups": [],
+    let there = json!({"session": "01a30000-0000-7000-8000-000000000e72", "addresses": ["0E72"], "groups": [],
                        "busy": false, "state": "listening",
                        "at": jiff::Timestamp::MAX.to_string()});
-    store.start_elsewhere("0e72", "kestrel", there);
+    store.start_elsewhere("01a30000-0000-7000-8000-000000000e72", "kestrel", there);
     looks(&skiff);
     let file = dir.path().join("ends-work.jsonl");
     let kept = fs::read_to_string(&file).expect("the file");
     let line = (kept.lines())
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-        .find(|line| line["session"] == "0e72")
+        .find(|line| line["session"] == "01a30000-0000-7000-8000-000000000e72")
         .unwrap_or_else(|| panic!("the one that went on is kept: {kept}"));
     assert_eq!(
         line["until"],
@@ -278,5 +279,88 @@ async fn a_node_starts_over_a_line_that_left_at_the_last_time_there_is() {
         "and a node started over it reads on"
     );
     let kept = fs::read_to_string(&file).expect("the file");
-    assert!(kept.contains("0e72"), "keeping the line: {kept}");
+    assert!(
+        kept.contains("01a30000-0000-7000-8000-000000000e72"),
+        "keeping the line: {kept}"
+    );
+}
+
+/// Holds for real, as `hold`, a program that says a presence of
+/// `session` on skiff, as a room's worker socket takes one from any
+/// process of a hold: the node's own word of which hold it runs in.
+fn said_in(store: &Memory, held: &Path, hold: &str, session: &str, let_go: &mut LetGo) {
+    let (holder, program) = holds_for_real(held, hold);
+    let_go.0.extend([holder, program]);
+    let says = json!({"session": session, "addresses": [session.to_ascii_uppercase()],
+                      "groups": [], "busy": false, "state": "listening",
+                      "at": jiff::Timestamp::now().to_string(),
+                      "owner": {"pid": std::process::id()},
+                      "wake": held.join(format!("{hold}.wake"))});
+    store.start_here(session, says, true);
+}
+
+/// Ends the hold `hold` kept in `dir` as asked, its presence of
+/// `session` let go as a room's node lets a seat's go.
+fn over(dir: &Path, store: &Memory, hold: &str, session: &str) {
+    fs::remove_file(dir.join("held").join(format!("{hold}.json"))).expect("its record goes");
+    ended_here(dir, hold, 0, &json!({"code": 0, "asked": true}));
+    store
+        .remove_own_presence(session)
+        .expect("its presence goes");
+}
+
+// Our round on the answer by id (council 000011, F13): a program a
+// hold runs says a presence of any id it likes on a room's worker
+// socket. The session then stood here, so the look forgot what the
+// record kept of it, a line that it left too; it was the one last
+// seen running in that hold; and when the hold ended, the hold's end
+// was noted as that session's. So a lane that knew the id of a
+// session carried away, or of one this node knew nothing of, had it
+// told ended here, and what was held in its name purged.
+#[tokio::test]
+async fn a_session_a_held_program_only_said_is_not_ended_at_its_holds_end() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    // One carried to kestrel a day ago, one this node never knew,
+    // and one whose id says it began long before any hold here.
+    let (carried, unknown, older) = ("0e91", "0e92", "01900000-0000-7000-8000-000000000e93");
+    laid(
+        dir.path(),
+        &[
+            json!({"began": seen(2)}),
+            json!({"session": carried, "since": seen(1), "at": seen(1), "until": seen(1),
+                   "to": "kestrel"}),
+        ],
+    );
+    let store = Memory::default();
+    let held = dir.path().join("held");
+    let mut let_go = LetGo::default();
+    let holds = [
+        ("5e551081", carried),
+        ("5e551082", unknown),
+        ("5e551083", older),
+    ];
+    for (hold, session) in holds {
+        said_in(&store, &held, hold, session, &mut let_go);
+    }
+    let skiff = started(dir.path(), &store);
+    looks(&skiff);
+    for (hold, session) in holds {
+        over(dir.path(), &store, hold, session);
+    }
+    looks(&skiff);
+    let told = ended(&skiff);
+    assert!(
+        told.is_empty(),
+        "a hold's end is the end of no session a program only said in it: {told:?}"
+    );
+    let kept = fs::read_to_string(dir.path().join("ends-work.jsonl")).expect("the file");
+    let line = (kept.lines())
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|line| line["session"] == carried)
+        .unwrap_or_else(|| panic!("the one carried away is kept: {kept}"));
+    assert_eq!(
+        (&line["to"], line["why"].is_null()),
+        (&json!("kestrel"), true),
+        "as having left for kestrel still: {line}"
+    );
 }
