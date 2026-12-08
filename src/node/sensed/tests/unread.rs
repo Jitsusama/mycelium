@@ -394,3 +394,67 @@ fn an_ask_that_may_be_shown_nothing_of_a_record_leaves_it_unread() {
         "an ask shown nothing of it read nothing of it"
     );
 }
+
+/// What a session told only by the name its process gives is
+/// shown of AAAAAA's records after the count `after`: none of a
+/// sense taken, the node having read no table.
+fn asked_by_name(tray: &Tray, after: u64) -> Vec<Value> {
+    tray.of("aaaaaa", "AAAAAA", after, Proof::Named)
+}
+
+// An ask was a word of every record of its session, whatever its
+// asker could be shown: one proved only by name, asking on past a
+// record its cell's own reader was shown and never got, marked it
+// read, and one asking from beneath un-read a record that reader
+// had.
+#[test]
+fn an_ask_only_named_is_no_word_that_a_cells_own_reader_has_what_rests() {
+    let (dir, tray) = told_of_both();
+    let [both, second] = both_and_second();
+    assert_eq!(shown(&tray, 0).len(), 2, "an answer shows both");
+    assert_eq!(asked_by_name(&tray, 4).len(), 0, "one named asks on");
+
+    let again = started_again(&dir, &tray, |_| {});
+    again.stand(&second, 61_000);
+    let top = read(&again, 0)[0]["seq"].as_u64().expect("a count");
+    again.stand(&both, 62_000);
+    let told = read(&again, top);
+    assert_eq!(
+        told.len(),
+        1,
+        "an ask that could be shown neither says nothing of who has them: {told:?}"
+    );
+    assert_eq!(told[0]["want"], json!("sense@1"));
+}
+
+#[test]
+fn an_ask_only_named_is_no_word_that_a_cells_own_reader_has_what_is_set_aside() {
+    let (_dir, tray) = told_of_both();
+    let [both, second] = both_and_second();
+    assert_eq!(shown(&tray, 0).len(), 2, "an answer shows both");
+
+    tray.stand_asked(&second, &first_asked(), 4_000);
+    assert_eq!(asked_by_name(&tray, 4).len(), 0, "one named asks on");
+    tray.stand(&both, 5_000);
+    let told = shown(&tray, 4);
+    assert_eq!(
+        told.len(),
+        1,
+        "its own reader never asked on past it, so it is told once more: {told:?}"
+    );
+    assert_eq!(told[0]["want"], json!("sense@1"));
+}
+
+#[test]
+fn an_ask_only_named_from_beneath_leaves_what_a_cells_own_reader_has_as_read() {
+    let (_dir, tray) = told_of_both();
+    let [both, second] = both_and_second();
+    let before = shown(&tray, 0);
+    assert_eq!(before.len(), 2, "an answer shows both");
+
+    tray.stand_asked(&second, &first_asked(), 4_000);
+    assert_eq!(asked_by_name(&tray, 0).len(), 0, "one named asks");
+    assert_eq!(shown(&tray, 4).len(), 0, "its own reader asks on");
+    tray.stand(&both, 5_000);
+    assert_eq!(shown(&tray, 0), before, "each stands as it stood");
+}
