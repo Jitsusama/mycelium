@@ -95,6 +95,7 @@ use std::{fs, io};
 
 use serde::{Deserialize, Serialize};
 
+use super::every::{CARRIED_WITHIN, Leaving, Left, by};
 use crate::forage;
 
 /// How long after a session's id says it began the node may first
@@ -142,6 +143,37 @@ struct Seat {
     /// node read one since it kept this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     spoke: Option<jiff::Timestamp>,
+    /// The leaving a look saw of it while it stood in its seat,
+    /// kept since what said so may be cleared away before its hold
+    /// ends, and is found through its presence alone where no carry
+    /// of it was kept here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    left: Option<Went>,
+}
+
+/// A leaving kept with a seat: the latest its session could have
+/// said anything here leaving by it, and the machine it started on
+/// where its start there was marked ([`Left`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Went {
+    until: jiff::Timestamp,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    to: Option<String>,
+    /// Whether anything beside a carry's order said it at any look
+    /// since it was kept: a session refuses a carry, and nothing
+    /// else that says it left.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    beside: bool,
+}
+
+impl Went {
+    /// Whether what `seen` says of its session's newest carry takes
+    /// this back: the session refused that carry, and only a
+    /// carry's order ever said it left. The order kept may be an
+    /// older one than the one refused, which stands in its place.
+    const fn spent_by(&self, seen: &Leaving) -> bool {
+        seen.refused.is_some() && !self.beside
+    }
 }
 
 /// A hold whose program named the command it starts next, as the
@@ -443,6 +475,7 @@ impl Seats {
                         seen: now,
                         hosted: one.hosted,
                         spoke: one.spoke,
+                        left: None,
                     };
                     kept.present.insert(seat.session.clone());
                     kept.seats.insert(seat.session.clone(), seat);
@@ -482,6 +515,79 @@ impl Seats {
     #[must_use]
     pub fn spoke_of(&self, session: &str) -> Option<jiff::Timestamp> {
         (self.lock().seats.get(session)).map(|seat| seat.spoke.unwrap_or(seat.since))
+    }
+
+    /// Takes in what one look, at `now`, saw of the leaving of each
+    /// session standing in its seat, as `seen` pairs them. One that
+    /// covers what the session last said there is kept with its
+    /// seat, where what is kept doesn't cover that already: another
+    /// machine's word moves each minute and is no cause to write.
+    /// Where nothing seen covers it, what was kept stays unless its
+    /// session spoke on past it, or its newest carry is one it
+    /// refused and nothing beside a carry's order ever said it
+    /// left: what said a seat left may be cleared away while it
+    /// stands. One is kept as no later than a carry seen at `now`
+    /// could say, [`CARRIED_WITHIN`] on: what says a seat left may
+    /// be a file timed as its writer likes.
+    ///
+    /// # Errors
+    ///
+    /// Where the file can't be written, as [`Self::look`].
+    pub fn leaves(&self, seen: &[(&str, Leaving)], now: jiff::Timestamp) -> io::Result<()> {
+        {
+            let mut kept = self.lock();
+            let mut moved = false;
+            let most = by(now, CARRIED_WITHIN);
+            for (session, leaving) in seen {
+                let Some(seat) = kept.seats.get_mut(*session) else {
+                    continue;
+                };
+                let spoke = seat.spoke.unwrap_or(seat.since);
+                let was = seat.left.take();
+                let stands = was.as_ref().is_some_and(|went| went.until >= spoke);
+                let left = (leaving.left.as_ref()).filter(|left| left.until >= spoke);
+                seat.left = match (left, &was) {
+                    (Some(left), Some(went)) if stands => Some(Went {
+                        until: went.until,
+                        to: went.to.clone().or_else(|| left.to.clone()),
+                        beside: went.beside || leaving.beside,
+                    }),
+                    (Some(left), _) => Some(Went {
+                        until: left.until.min(most),
+                        to: left.to.clone(),
+                        beside: leaving.beside,
+                    }),
+                    (None, Some(went)) if stands && !went.spent_by(leaving) => was.clone(),
+                    (None, _) => None,
+                };
+                moved |= seat.left != was;
+            }
+            kept.unwritten |= moved;
+        }
+        self.write()
+    }
+
+    /// What `seen` says of the leaving of `session`, with the leaving
+    /// kept with its seat ([`Self::leaves`]) where one is: the later
+    /// of the two. Not one that only a carry's order ever said,
+    /// where `seen` says its newest carry is one it refused.
+    #[must_use]
+    pub fn with_left(&self, session: &str, mut seen: Leaving) -> Leaving {
+        let kept = self.lock();
+        let Some(went) = (kept.seats.get(session)).and_then(|seat| seat.left.as_ref()) else {
+            return seen;
+        };
+        if went.spent_by(&seen) {
+            return seen;
+        }
+        let said = seen.left.take();
+        let until = said
+            .as_ref()
+            .map_or(went.until, |left| left.until.max(went.until));
+        let to = said.and_then(|left| left.to).or_else(|| went.to.clone());
+        seen.left = Some(Left { until, to });
+        seen.beside |= went.beside;
+        seen
     }
 
     /// Whether `hold` is the seat of `session`.

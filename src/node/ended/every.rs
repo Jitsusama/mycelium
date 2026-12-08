@@ -175,6 +175,8 @@ pub struct Leaving {
     /// When the carry it refused was ordered, where its newest carry
     /// is one it refused: seen now, or kept from an earlier look.
     pub refused: Option<jiff::Timestamp>,
+    /// Whether anything beside a carry's order says it left.
+    pub beside: bool,
 }
 
 impl Leaving {
@@ -480,7 +482,7 @@ impl Ends {
         (began, now): (jiff::Timestamp, jiff::Timestamp),
         rules: &[&str],
     ) -> Option<Line> {
-        let Leaving { left, refused } = seen;
+        let Leaving { left, refused, .. } = seen;
         let went = left.filter(|left| !Line::said_since(one, left.until));
         // Nothing it said here moved since it was kept as having
         // left, so nothing seen now says more than was kept, but

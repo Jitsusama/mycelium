@@ -17581,23 +17581,29 @@ keeping that session's presence standing after its program went, so a
 hold's end is no word of its seat later than the session itself last
 said anything there: one that said nothing since it left is kept as
 having left though its hold ends hours after, where until 8 December
-2026 that end was read as the session speaking here then. The seats
-are kept beside the ends (`seats-<realm>.jsonl`), each for thirty days
-past its hold. One that stands here again, running, parked to be woken
-or waiting its turn, is forgotten, and ends afresh should it end
-again. A park the node marked beside its hold stands whatever reads of
-the hold. One that left for another machine is never one: a carry kept
-for it that it didn't refuse, the done file it wrote in its quest's
-handover as it left, the mark there that the other machine started it,
-or that machine's own word of it standing there, each unless the
-session said something here later than one leaving by it could, an
-hour after the carry was ordered or a quarter of an hour after any of
-the others, as only one that came back does. What the node saw of a
-leaving is kept with the ends, so a handover cleared away later makes
-no end of it. A node holds one presence a session, so one kept as
-ended that another machine then says anything of, by its own word or
-one relayed, is kept as having left too: how it stands is that
-machine's to say, though it forgets it later.
+2026 that end was read as the session speaking here then. What says a
+seat left is found, where no carry of it was kept here, only through
+the quest its presence names, and may be cleared away while the seat
+stands; so a leaving the node sees of a session standing in its seat
+is kept with the seat, once, and let go as that session speaks on past
+it, or refuses its newest carry where nothing but a carry's order ever
+said it left. The seats are kept beside the ends
+(`seats-<realm>.jsonl`), each for thirty days past its hold. One that
+stands here again, running, parked to be woken or waiting its turn, is
+forgotten, and ends afresh should it end again. A park the node marked
+beside its hold stands whatever reads of the hold. One that left for
+another machine is never one: a carry kept for it that it didn't
+refuse, the done file it wrote in its quest's handover as it left, the
+mark there that the other machine started it, or that machine's own
+word of it standing there, each unless the session said something here
+later than one leaving by it could, an hour after the carry was
+ordered or a quarter of an hour after any of the others, as only one
+that came back does. What the node saw of a leaving is kept with the
+ends, so a handover cleared away later makes no end of it. A node
+holds one presence a session, so one kept as ended that another
+machine then says anything of, by its own word or one relayed, is kept
+as having left too: how it stands is that machine's to say, though it
+forgets it later.
 
 What the node can't know is no end. The ends are kept in a file of
 the realm's own in the node's state, beside its runs
