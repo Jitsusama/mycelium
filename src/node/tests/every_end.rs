@@ -387,6 +387,39 @@ async fn a_holds_end_is_no_word_of_a_session_that_left_it_before() {
     );
 }
 
+// The same of one that ran on here past its carry's hour: the node
+// saw it in its hold after that, so it came back or never left, and
+// its hold's end is its end, as before.
+#[tokio::test]
+async fn a_holds_end_ends_a_session_seen_in_it_past_its_carrys_hour() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    began(dir.path(), 2);
+    let store = Memory::default();
+    let held = dir.path().join("held");
+    let mut skiff = started(dir.path(), &store);
+    skiff.carries = dir.path().join("carries.jsonl");
+    let (holder, program) = holds_for_real(&held, "5e551076");
+    let _let_go = LetGo(vec![holder, program]);
+    runs_here(&store, "0e76", &json!({"wake": held.join("5e551076.wake")}));
+    looked(&skiff, 180);
+    carried_away(&skiff, "0e76", 120);
+    looked(&skiff, 30);
+    assert!(ended(&skiff).is_empty(), "none ended while its hold stands");
+
+    store
+        .remove_own_presence("0e76")
+        .expect("its presence goes");
+    hold_ends(dir.path(), "5e551076");
+    looks(&skiff);
+    let kept = ends(&skiff);
+    assert_eq!(
+        kept.keys().collect::<Vec<_>>(),
+        ["0e76"],
+        "one seen running in its hold an hour and more after its carry was ordered \
+         ended with that hold: {kept:?}"
+    );
+}
+
 // Which session is away on a carry can't be told while the carries
 // can't be read, so none is noted as ended until they read.
 #[tokio::test]
