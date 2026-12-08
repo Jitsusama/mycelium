@@ -18062,8 +18062,18 @@ one is asked for:
   record asked alone is answered as any quest's is. Over a link
   such a quest is answered only to an end it was given ([A
   Link](#a-link)). The
-  front matter is found where the index finds it, and the mark is
-  looked for in each of its lines as written, through no reader of
+  front matter is found where a person reading the README sees one:
+  it opens at the first line that isn't blank where that line is
+  `---`, each read with what can't be seen taken off it (a control
+  other than a tab, a mark of byte order, a space or joiner of no
+  width, a soft hyphen, a mark of which way the text runs), and a
+  line ends where any reader of text may end one, at a line or
+  paragraph set apart or a page fed as at a line fed. So a letter
+  nobody sees above or on the opening hides no front matter, and a
+  mark laid in it after is a mark. The line that closes it is read
+  as written. The mark is
+  looked for in each of its lines, as written and with what can't be
+  seen taken off, through no reader of
   YAML, which would pass over a key written another way than it
   expects. A mark misspelt, quoted, set in, in any case or said on
   the line below its key is a mark still, so any word said for

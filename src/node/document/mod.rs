@@ -697,8 +697,8 @@ fn file_in(folder: &fs::File, name: &str) -> Result<Option<fs::File>, Errno> {
 }
 
 /// Whether a quest's README, of which `readme` is the beginning, marks
-/// it to keep its documents home: its front matter, found where the
-/// index finds it, a mark of byte order or blank lines before it or
+/// it to keep its documents home: its front matter, found where a
+/// person reading it sees one ([`front`]), blank lines before it or
 /// not, says `documents: home`. The mark is looked for in each line as
 /// it is written and through no reader of YAML, which would pass over
 /// a key it reads another way than its writer meant: a mark misspelt,
@@ -736,23 +736,88 @@ enum Marked {
 /// is certain of it, and no line of it is trusted to open or close a
 /// front matter: with each such byte taken out, every whole line is
 /// read for what it says, so a byte on the opening line, a line that
-/// reads as closing the front matter above the mark, an unseen
-/// letter above the opening, and a README written two bytes a
-/// letter each hide no line that says the mark.
+/// reads as closing the front matter above the mark, and a README
+/// written two bytes a letter each hide no line that says the mark.
+///
+/// A README is read twice where the two differ: with a line ended as
+/// any writer of one ends it, and with a line ended wherever a reader
+/// of text may end one ([`ENDS`]), since a person may see a front
+/// matter under either. What either reading finds stands, so the
+/// second only adds: a front matter the first saw none of, or a mark.
 fn mark_in(readme: &[u8]) -> Marked {
     let text = !readme.contains(&0);
     let readme = String::from_utf8_lossy(readme);
+    let wider = readme.contains(ENDS);
     if !text {
         let readme = readme.replace('\0', "");
-        let lines: Vec<&str> = readme.split(['\n', '\r']).collect();
-        let line = says(&lines[..lines.len().saturating_sub(1)]);
+        let whole = |lines: Vec<&str>| says(&lines[..lines.len().saturating_sub(1)]);
+        let line = whole(readme.split(['\n', '\r']).collect())
+            || (wider && whole(readme.split(ends).collect()));
         return Marked::Unknown { line };
     }
-    // A line ends as any writer ends one.
-    let mut lines = readme.split(['\n', '\r']).peekable();
-    let blank = |line: &&str| line.trim_matches(['\u{feff}', ' ', '\t']).is_empty();
+    let first = front(readme.split(['\n', '\r']).collect());
+    if !wider {
+        return first;
+    }
+    match (first, front(readme.split(ends).collect())) {
+        (Marked::Said, _) | (_, Marked::Said) => Marked::Said,
+        (Marked::Unknown { line }, Marked::Unknown { line: other }) => Marked::Unknown {
+            line: line || other,
+        },
+        (Marked::Unknown { line }, Marked::Unsaid) | (Marked::Unsaid, Marked::Unknown { line }) => {
+            Marked::Unknown { line }
+        }
+        (Marked::Unsaid, Marked::Unsaid) => Marked::Unsaid,
+    }
+}
+
+/// Where a reader of text may end a line and a writer of a README
+/// seldom does: a line or page fed, a file, group or record set
+/// apart, a next line, and a line or paragraph set apart.
+const ENDS: [char; 8] = [
+    '\u{b}', '\u{c}', '\u{1c}', '\u{1d}', '\u{1e}', '\u{85}', '\u{2028}', '\u{2029}',
+];
+
+/// Whether `letter` ends a line to any reader of text ([`ENDS`]).
+fn ends(letter: char) -> bool {
+    matches!(letter, '\n' | '\r') || ENDS.contains(&letter)
+}
+
+/// Whether `letter` is one a person reading can't see: a control
+/// other than a tab, a mark of byte order, a space or joiner of no
+/// width, a soft hyphen, or a mark of which way the text runs.
+fn unseen(letter: char) -> bool {
+    (letter.is_control() && letter != '\t')
+        || matches!(
+            letter,
+            '\u{ad}'
+                | '\u{180e}'
+                | '\u{200b}'..='\u{200f}'
+                | '\u{202a}'..='\u{202e}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{feff}'
+        )
+}
+
+/// What `lines`, a README's, say of the mark ([`mark_in`]): its front
+/// matter opens at the first line that isn't blank where that line is
+/// `---`, each read with what can't be seen taken off it ([`unseen`]),
+/// so a front matter a person sees is one read here: a letter of no
+/// width above or on its opening hides it from no answer, and a mark
+/// laid in it after is a mark. The line that closes it is read as
+/// written, so none closes it that didn't.
+fn front(lines: Vec<&str>) -> Marked {
+    let mut lines = lines.into_iter().peekable();
+    let blank = |line: &&str| {
+        line.chars()
+            .all(|letter| unseen(letter) || matches!(letter, ' ' | '\t'))
+    };
     while lines.next_if(blank).is_some() {}
-    let opens = |line: &&str| line.trim_start_matches('\u{feff}').trim_end() == "---";
+    let opens = |line: &&str| {
+        let seen: String = line.chars().filter(|letter| !unseen(*letter)).collect();
+        seen.trim_end() == "---"
+    };
     if lines.next_if(opens).is_none() {
         return match lines.peek() {
             Some(_) => Marked::Unsaid,
@@ -769,19 +834,32 @@ fn mark_in(readme: &[u8]) -> Marked {
     }
 }
 
-/// Whether a line of `lines` says a word for `documents` ([`marks`]).
-/// The lines are walked once from the last, each with the next that
-/// isn't blank, so a README of blank lines costs no more than its
-/// length.
+/// Whether a line of `lines` says a word for `documents` ([`marks`]),
+/// as written or with what can't be seen taken off each ([`unseen`]):
+/// a key a person reads is a key, whatever letter of no width is
+/// laid in it. The lines are walked once from the last, each with the
+/// next that isn't blank, so a README of blank lines costs no more
+/// than its length.
 fn says(lines: &[&str]) -> bool {
-    let (mut said, mut after) = (false, None);
-    for line in lines.iter().rev() {
-        said = said || marks(line, after);
-        if !line.trim().is_empty() {
-            after = Some(*line);
+    let walk = |lines: &[&str]| {
+        let (mut said, mut after) = (false, None);
+        for line in lines.iter().rev() {
+            said = said || marks(line, after);
+            if !line.trim().is_empty() {
+                after = Some(*line);
+            }
         }
+        said
+    };
+    if walk(lines) {
+        return true;
     }
-    said
+    if !lines.iter().any(|line| line.contains(unseen)) {
+        return false;
+    }
+    let seen = |line: &&str| -> String { line.chars().filter(|letter| !unseen(*letter)).collect() };
+    let seen: Vec<String> = lines.iter().map(seen).collect();
+    walk(&seen.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
 /// Whether `line` of a front matter says a word for `documents`, the
