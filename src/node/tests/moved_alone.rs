@@ -223,3 +223,47 @@ async fn a_judgement_after_the_sessions_were_set_by_another_hand_sets_them_all()
     assert_eq!(skiff.lock().state.sessions().len(), 3, "and each is held");
     assert_eq!(judged_again(&skiff), (0, 0), "and then they stand");
 }
+
+// What stands through it. Two presences that say one session: each
+// judgement gives the state both, so the later is the one held,
+// whichever of them moved.
+#[tokio::test]
+async fn of_two_presences_that_say_one_session_the_later_is_held_whichever_moved() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let store = Memory::default();
+    store.start_here("k-1", says("s-9", "OAR009", "Rowing", 7009), true);
+    store.start_here("k-2", says("s-9", "OAR009", "Bailing", 7009), true);
+    let skiff = judged(dir.path(), &store);
+    let title = held_as(&skiff, "s-9").title;
+    assert_eq!(title.as_deref(), Some("Bailing"), "the later is held");
+
+    store.start_here("k-1", says("s-9", "OAR009", "Sculling", 7009), true);
+    for _ in 0..2 {
+        skiff.read_sessions();
+        let title = held_as(&skiff, "s-9").title;
+        assert_eq!(
+            title.as_deref(),
+            Some("Bailing"),
+            "though the earlier moved"
+        );
+    }
+}
+
+// And a session on another machine is joined through the link that
+// reaches it, which comes with nothing of its presence moving: the
+// judgement after it came gives it the words that join it.
+#[tokio::test]
+async fn a_session_elsewhere_is_joined_once_its_link_comes_as_its_presence_stands() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let store = Memory::default();
+    let far = json!({"session": "0e51", "addresses": ["LANE01"], "groups": [],
+                     "state": "idle", "at": AT, "heldAs": "5e55aa01"});
+    store.start_elsewhere("0e51", "heron", far);
+    let skiff = judged(dir.path(), &store);
+    assert_eq!(held_as(&skiff, "0e51").attach, None, "no link reaches it");
+
+    let _link = skiff.asks.taking_a_run("heron");
+    skiff.read_sessions();
+    let joined = held_as(&skiff, "0e51").attach;
+    assert!(joined.is_some(), "its link came, so words join it");
+}
