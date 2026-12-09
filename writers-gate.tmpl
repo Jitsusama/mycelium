@@ -36,14 +36,20 @@
 # THE MAC'S TYPE-CHECK (KP0L6A, d88dea3e, after a line only a Mac
 # compiles lay broken in main from the 952nd to the 1017th): `cargo
 # check` of the library, the command, every test program and the
-# benches for aarch64-apple-darwin, on this Linux room. A red there is
+# benches for aarch64-apple-darwin, on this Linux room: of the made
+# tip's tree where a tip is named, since that tree is what lands (a
+# head cut before a mend main holds is no red of its own, and a head
+# green alone can land a red main; 3FF1KI's fault of the first cut of
+# this step), and of the head where none is. A red there is
 # a red of the gate. Nothing is linked, no test is run and no C is
 # compiled, so a landing line says «type-checked for a Mac on Linux»
 # and never «built». The Mac's standard library is read out of the
 # Mac's own rustc of the nixpkgs the head locks, fetched from the
-# cache and never run; where the cache lacks it the step is NOT RUN,
-# says so, and the gate goes on without it, since an absent path is no
-# red: say that line to Z3U3FS. One build script, blake3's, asks a C
+# cache and never run; where the cache lacks it, where the tip's tree
+# cannot be laid, or where the dev shell's own rustc does not say where
+# its library is (VTE40Q's fault of the first cut), the step is NOT
+# RUN, says so, and the gate goes on without it, since a fault of the
+# road is no red of the head: say that line to Z3U3FS. One build script, blake3's, asks a C
 # compiler for the Mac's NEON code, and two programs that only write
 # an empty file stand where it asks a compiler and an archiver: a
 # type-check reads the work of neither.
@@ -69,6 +75,13 @@
 # four errors named, every other step rc 0; with a path no cache holds
 # (12c161a1, room ...687748) NOT RUN said and rc 0. The same check on
 # a kept folder already warm took 32 s at main's 1018th.
+# AS MENDED, the tip read where one is named, four times that day: a
+# head cut on the 1015th with the 1022nd as its tip (9b6e6e81, room
+# ...687230, 23:09Z) rc 0, the step 180 s at the tip, 8 min 24 s whole
+# (504 s) with the eleven at the tip; a tip that holds the break (the
+# 1017th) red by the step alone in 214 s, every other step rc 0; no
+# tip named (d88286d0) the head read, rc 0; the shell's read of its
+# own library made empty, NOT RUN said and rc 0.
 #
 # Fill in three: @ASKER@, your address; @HEAD@, the head's whole sha,
 # in the opening line that lays the checkout and in H; @TIP@, the made
@@ -265,20 +278,42 @@ after_lints() {
     hp=$!
   fi
 }
-# The head type-checked for a Mac, on a kept folder of its own. Run
-# beside the others alone, so what it exports stays its own.
+# What lands type-checked for a Mac, on a kept folder of its own: the
+# made tip's tree where a tip is named, laid whole beside the checkout,
+# and the head where none is. Run beside the others alone, so what it
+# exports and where it stands stay its own.
 mac() {
-  local code=0 path host each name sys=${here}/mac
-  path=$(nix eval --raw --inputs-from . nixpkgs#legacyPackages.aarch64-darwin.rustc.unwrapped.outPath 2>> "$L") || path=
+  local code=0 path host each name sys=${here}/mac src=${work} flake=. what="the head"
+  if [[ ${TIP} =~ ^[0-9a-f]{40}$ ]]; then
+    src=${K}/mac-src
+    flake=path:${src}
+    what="the tip ${TIP:0:12} (the head as it lands on main)"
+    git cat-file -e "${TIP}^{commit}" 2>> "$L" || fetched "${TIP}"
+    rm -rf "${src}"
+    mkdir -p "${src}"
+    # Each file is dated as it is laid, so cargo reads every one of the
+    # tip's own as changed and none as built by an earlier run.
+    git archive "${TIP}" 2>> "$L" | tar -xm -C "${src}" 2>> "$L" || rm -f "${src}/Cargo.toml"
+    if [[ ! -f ${src}/Cargo.toml ]]; then
+      echo "MAC NOT RUN: the tip's tree could not be laid beside the checkout, so ${what} is NOT type-checked for a Mac on Linux and the gate goes on without it; no red by it. Say this line to Z3U3FS." >> "$L"
+      return 0
+    fi
+  fi
+  cd "${src}" || return 1
+  path=$(nix eval --raw --inputs-from "${flake}" nixpkgs#legacyPackages.aarch64-darwin.rustc.unwrapped.outPath 2>> "$L") || path=
   if [[ -n ${path} && ! -d ${path}/lib/rustlib/aarch64-apple-darwin/lib ]]; then
     nix-store --realise "${path}" > "${here}/out/mac-fetch.out" 2>&1 ||
       nix copy --from https://cache.nixos.org "${path}" >> "${here}/out/mac-fetch.out" 2>&1
   fi
   if [[ -z ${path} || ! -d ${path}/lib/rustlib/aarch64-apple-darwin/lib ]]; then
-    echo "MAC NOT RUN: the cache lacks the Mac's rustc path (${path:-none named by the nixpkgs the head locks}), so the head is NOT type-checked for a Mac on Linux and the gate goes on without it; no red by it. Say this line to Z3U3FS." >> "$L"
+    echo "MAC NOT RUN: the cache lacks the Mac's rustc path (${path:-none named by the nixpkgs it locks}), so ${what} is NOT type-checked for a Mac on Linux and the gate goes on without it; no red by it. Say this line to Z3U3FS." >> "$L"
     return 0
   fi
-  host=$(nix develop -c rustc --print sysroot 2>> "$L")
+  host=$(nix develop "${flake}" -c rustc --print sysroot 2>> "$L") || host=
+  if [[ -z ${host} || ! -d ${host}/lib/rustlib ]]; then
+    echo "MAC NOT RUN: the dev shell's own rustc did not say where its library is (${host:-nothing said}), so ${what} is NOT type-checked for a Mac on Linux and the gate goes on without it; no red by it. Say this line to Z3U3FS." >> "$L"
+    return 0
+  fi
   rm -rf "${sys}"
   mkdir -p "${sys}/root/lib/rustlib" "${sys}/no-sdk"
   ln -s "${path}/lib/rustlib/aarch64-apple-darwin" "${sys}/root/lib/rustlib/aarch64-apple-darwin"
@@ -316,11 +351,11 @@ EOS
   chmod +x "${sys}/no-cc" "${sys}/no-ar"
   export MAC_SYSROOT=${sys}/root SDKROOT=${sys}/no-sdk
   export CC_aarch64_apple_darwin=${sys}/no-cc AR_aarch64_apple_darwin=${sys}/no-ar
-  step mac "${K}/mac" nix develop -c bash "${sys}/check.sh" || code=$?
+  step mac "${K}/mac" nix develop "${flake}" -c bash "${sys}/check.sh" || code=$?
   if ((code == 0)); then
-    echo "mac: the head is type-checked for a Mac on Linux: the library, the command, the tests and the benches for aarch64-apple-darwin; nothing linked, no test run" >> "$L"
+    echo "mac: ${what} is type-checked for a Mac on Linux: the library, the command, the tests and the benches for aarch64-apple-darwin; nothing linked, no test run" >> "$L"
   else
-    echo "MAC IS RED: the head does not type-check for a Mac (aarch64-apple-darwin); what it says first:" >> "$L"
+    echo "MAC IS RED: ${what} does not type-check for a Mac (aarch64-apple-darwin); what it says first:" >> "$L"
     grep -E '^error|^ +--> ' "${here}/out/mac.out" | cut -c1-200 | sed -n '1,12p' >> "$L"
   fi
   return "${code}"
