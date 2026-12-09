@@ -234,3 +234,26 @@ fn a_node_whose_word_of_copies_it_cannot_keep_does_not_start() {
         );
     }
 }
+
+// A node given no such word dials as it always did.
+#[test]
+fn a_node_given_no_word_of_copies_holds_no_dial_to_a_file() {
+    let home = tempfile::tempdir().expect("the node's home");
+    let home = home.path();
+
+    let (_node, bin) = dialling(
+        home,
+        &[
+            "--ssh",
+            "mycelium@192.0.2.7",
+            "--ssh-option",
+            "IdentitiesOnly=yes",
+        ],
+    );
+
+    assert_eq!(
+        asked(home, &bin, "mycelium@192.0.2.7"),
+        [OWN.as_slice(), &["-o", "IdentitiesOnly=yes"]].concat(),
+        "its own three words, then the options it was given"
+    );
+}
