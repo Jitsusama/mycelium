@@ -377,6 +377,45 @@ async fn a_session_says_how_many_terminals_its_hold_counts_and_is_made_again_as_
     assert_eq!(judged_again(&skiff), (0, 0), "and then it stands");
 }
 
+// A holder nobody has joined says its own start as since when none is,
+// and a session's start is its first, however often it is taken up
+// again. So the map, reading a time later than the session's start as
+// a window lost, told that of a session taken up again under a new
+// holder by a program and never joined. A session says a time only
+// once a terminal has left.
+#[tokio::test]
+async fn a_session_whose_hold_nobody_has_joined_says_no_time_a_terminal_left() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let store = Memory::default();
+    three(&store);
+    holds(dir.path(), "w2", 7002, &["pi"]);
+    let skiff = judged(dir.path(), &store);
+    let says = |skiff: &Shared<Memory>| {
+        let said = serde_json::to_value(held_as(skiff, "s-2")).expect("a record");
+        (
+            said.get("joined").cloned(),
+            said.get("unjoined_since").cloned(),
+        )
+    };
+
+    // The time `holds` starts its hold at.
+    counting(dir.path(), "w2", 0, Some("2026-12-07T19:00:00Z"));
+    assert_eq!(judged_again(&skiff), (1, 1), "its hold counts nobody");
+    assert_eq!(
+        says(&skiff),
+        (Some(json!(0)), None),
+        "none is joined, and none has left"
+    );
+
+    counting(dir.path(), "w2", 0, Some(AT));
+    assert_eq!(judged_again(&skiff), (1, 1), "one joined and left");
+    assert_eq!(
+        says(&skiff),
+        (Some(json!(0)), Some(json!(AT))),
+        "so it says when the last left"
+    );
+}
+
 // The link that reached a session elsewhere goes: the words that
 // joined it were that link's, so it is made again and nothing joins
 // it. The link here goes once it has taken a run.

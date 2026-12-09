@@ -28220,6 +28220,31 @@ mod tests {
         }
     }
 
+    // A holder nobody has joined says its own start as since when none
+    // is, which told another machine's map a window was lost on a
+    // session taken up again and never joined. What goes with a
+    // presence says a time only once a terminal has left.
+    #[test]
+    fn what_goes_of_a_hold_nobody_has_joined_says_no_time_a_terminal_left() {
+        let held = |joined: u32, since: Option<&str>| {
+            let record = json!({
+                "id": "5e551011", "command": ["pi"], "folder": "/", "holder": 1, "pid": 2,
+                "since": "2026-12-07T19:00:00Z", "joined": joined, "unjoined_since": since,
+            });
+            serde_json::from_value::<crate::hold::Held>(record).expect("a hold's record")
+        };
+        assert_eq!(
+            joined_said(&held(0, Some("2026-12-07T19:00:00Z"))),
+            Some(json!({"joined": 0})),
+            "nobody has joined it, so none has left"
+        );
+        assert_eq!(
+            joined_said(&held(0, Some("2026-12-09T03:30:00Z"))),
+            Some(json!({"joined": 0, "unjoined_since": "2026-12-09T03:30:00Z"})),
+            "one joined and left"
+        );
+    }
+
     // What a holder counts is the sending end's to say, as it reads its
     // holders, and only of a session one keeps: a session saying a count
     // of its own is never believed.
