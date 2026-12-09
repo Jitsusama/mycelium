@@ -3655,6 +3655,36 @@ Three seams shape a link:
   admits only NAME, since the key proved it, and refuses an end saying
   it is another; anything else asked is refused, said to the asker, and
   kept as a JSON line in `refused-keys.jsonl` in mycelium's folder.
+  One of a node's own `--ssh` destinations may be named as the machine
+  that keeps copies of the quests this node shares, with the one file
+  the key it answers SSH with is read from, in `--ssh-keeps-copies
+  DEST=KNOWN_HOSTS`, given once. That one dial says, before any
+  `--ssh-option` the node was given, `StrictHostKeyChecking=yes`,
+  `VerifyHostKeyDNS=no`, `KnownHostsCommand=none`,
+  `UserKnownHostsFile=KNOWN_HOSTS` and
+  `GlobalKnownHostsFile=/dev/null`, behind only the three words every
+  dial of the node's says of itself, which are none of these. SSH
+  takes the first it is told of each and its command line before any
+  file, so that dial trusts no key but one in that file, whatever the
+  account's own SSH configuration or the node's other options say: a
+  key found in DNS, by a command or in the system's file counts for
+  nothing, and one a program read from a provider is no key of that
+  file's unless whoever writes the file put it there. The words a
+  window's join of a session there runs carry them too. KNOWN_HOSTS is
+  named whole from the root, and holds no space, `%`, `$`, quote or
+  backslash, which SSH would read as more than a file's name: a start
+  line that says otherwise is refused as any wrong word of it is. A
+  node doesn't start where DEST is none of its `--ssh` destinations,
+  saying `--ssh-keeps-copies names DEST, which is none of this node's
+  --ssh destinations (THOSE): the word holds one of this node's own
+  dials over SSH to the keys in a file, and there is no such dial to
+  hold`, nor where the file can't be read as it starts, saying
+  `--ssh-keeps-copies names KNOWN_HOSTS as the one file DEST's key is
+  read from, and it can't be read, so that dial could trust no key:
+  ERROR`. A destination a file of `--ssh-file` names is never held so,
+  whatever it names. It is the word of whoever writes the node's start
+  line. Nothing else reads it yet: what the node's end gives over that
+  link comes with what reads it.
   More machines over SSH may be named in `--ssh-file PATH`, a
   destination a line as `--ssh` takes it, each dialled with the node's
   `--ssh-option`s and `--remote-command`, so machines beside each other
