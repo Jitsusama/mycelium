@@ -8,24 +8,43 @@
 # on a target folder of its own, clippy, red-first, the library's own
 # tests, and the bin's tests with every file under tests/ and the doc
 # tests after them; beside those, the eleven a merge waits for at the
-# made tip, and the tests in nix's sandbox at the head only where the
-# head changes src/share, src/node/hub.rs, tests/hubs.rs or tests/realm,
-# which main's gate holds to them; the run sees that by itself. Its
-# last step counts the test programs that said a result against the
+# made tip, or, where no tip is named, the eleven but clippy at the
+# head; and the tests in nix's sandbox at the head where the merge rule
+# owes them (KP0L6A, 58bc4503): where the head changes src/share,
+# src/node/hub.rs, tests/hubs.rs or tests/realm, and where a line the
+# head adds to a test names a file nix's sandbox does not hold or runs
+# git. The run reads both by itself and says what it read either way.
+# Its last step counts the test programs that said a result against the
 # ones cargo lists, so a program dropped is a red. What comes back is
 # under ./out/: the log, with each step's rc, seconds and end, in the
 # order the steps ended; each step's words; the keeper's record of what
-# passed at the tip, unchanged, with its sum; and rc.
+# passed at the tip and at the head, unchanged, with its sum; and rc.
 #
-# MEASURED as this very file at head 573d21f8 on run room ...687170, 88
-# cores, the room's other runs beside it, 9 December 2026 21:21Z: 7 min
-# 56 s whole (476 s), rc 0, 71 test programs of 71, 8862 passed. By
-# part: quick lints 13 s; then beside one another clippy 193 s,
-# red-first 191 s, the library's own tests 462 s (built 417, run 45),
-# the rest 429 s (built 151, run 272, doc 6). The eleven beside it was
-# answered from what the keeper already held, so an eleven that must
-# build is not in that number. A run on a room with fewer free cores
-# takes longer: say your own time, from the log's last lines.
+# WHAT IT CANNOT SEE, known and no rule: nix runs the tests with git,
+# openssh and util-linux alone on its path, a home it cannot write, no
+# node's socket and no network, where this run has the dev shell's
+# programs and the room's home, so a test leaning on either passes here
+# and may fail at main, and is then its writer's first work. A head
+# that changes Cargo.lock always names a tip, since only the eleven's
+# own build reads the hash of what is fetched. The tests under tests/
+# run here while the library's test program still builds beside them:
+# a red at a bar of time by this run alone gets one second run of that
+# one program by itself before it is called the head's, said in the
+# landing line.
+#
+# MEASURED as this file, twice, on 9 December 2026, on rooms of 88
+# cores with other runs beside it. With a tip named and no tests owed
+# in nix (head 573d21f8, room ...687748, 22:00Z): 8 min 16 s whole
+# (496 s), rc 0, 71 test programs of 71, 8862 passed: quick lints 16 s;
+# then beside one another clippy 206 s, red-first 202 s, the eleven at
+# the tip 216 s, the library's own tests 470 s (built 424, run 46), the
+# rest 443 s (built 164, run 273, doc 6). With no tip named and the
+# tests owed in nix (head fb4309e4, room ...687170, 21:44Z): 14 min
+# 34 s whole (874 s), rc 0: the tests here ended 8 min 11 s in, and
+# the one build in nix at the head, the eleven but clippy and the tests
+# in its sandbox, took 856 s and alone bounded the run. A run on a room
+# with fewer free cores takes longer: say your own time, from the
+# log's last lines.
 #
 # Fill in three: @ASKER@, your address; @HEAD@, the head's whole sha,
 # in the opening line that lays the checkout and in H; @TIP@, the made
@@ -148,27 +167,78 @@ record() {
     fi
   done
 }
+# The Rust files of the head's diff that hold tests: each under tests/,
+# each in a tests folder or named tests.rs under src/, and any other
+# under src/ that holds a test module of its own.
+test_files() {
+  local base=$1 sha=$2 f
+  git diff --name-only --diff-filter=d "${base}" "${sha}" -- tests src | while read -r f; do
+    case ${f} in
+      *.rs) ;;
+      *) continue ;;
+    esac
+    case ${f} in
+      tests/* | src/tests/* | src/*/tests/* | src/tests.rs | src/*/tests.rs) echo "${f}" ;;
+      src/*) ! git grep -q '#\[cfg(test)\]' "${sha}" -- "${f}" || echo "${f}" ;;
+    esac
+  done
+}
+# The lines the head adds to those files that name a file nix's sandbox
+# does not hold, or run git: the first three. A comment's line reads no
+# file and is not counted, nor is a name that only ends in .git, as an
+# address of a repository does.
+outside() {
+  local base=$1 sha=$2 f
+  test_files "${base}" "${sha}" | while read -r f; do
+    git diff -U0 "${base}" "${sha}" -- "${f}" | grep '^+[^+]' | grep -v '^+[[:space:]]*//' |
+      grep -E 'README\.md|AGENTS\.md|RETRIES\.md|scripts/|(^|[^a-z])nix/|flake\.nix|flake\.lock|(^|[^A-Za-z0-9_])\.git|Command::new\("git"\)|CARGO_MANIFEST_DIR' |
+      sed "s|^|${f}: |"
+  done | cut -c1-200 | sed -n '1,3p'
+}
 ep=
-sp=
+hp=
 # Started once the lints have passed, beside red-first and the tests:
-# the eleven at the tip, and the tests in nix's sandbox at the head
-# where main's gate holds the head to them.
+# the eleven at the tip; and at the head, as one build so the keeper's
+# record of the head is written by one hand, the eleven but clippy
+# where no tip is named and the tests in nix's sandbox where the merge
+# rule owes them.
 after_lints() {
-  local sha=$1 base=$2 asks left owed
+  local sha=$1 base=$2 asks left owed named
+  local -a eleven heads=()
+  asks=$(bash -c "${gate}" merge-gate.sh --asks) || return 1
+  mapfile -t eleven <<< "${asks}"
   if [[ ${TIP} =~ ^[0-9a-f]{40}$ ]]; then
-    asks=$(bash -c "${gate}" merge-gate.sh --asks) || return 1
-    mapfile -t eleven <<< "${asks}"
     git cat-file -e "${TIP}^{commit}" 2>> "$L" || fetched "${TIP}"
     echo "the eleven at the tip ${TIP}: ${eleven[*]}" >> "$L"
     beside eleven built "${TIP}" "${here}/out/eleven-${TIP:0:8}.log" "${eleven[@]}" &
     ep=$!
+  else
+    mapfile -t heads < <(printf '%s\n' "${eleven[@]}" | grep -v 'mycelium-passes-clippy$')
+    echo "no tip is named, so the eleven but clippy, which cargo runs here, are built at the head: ${heads[*]}" >> "$L"
   fi
   owed=$(git diff --name-only "${base}" "${sha}" -- src/share src/node/hub.rs tests/hubs.rs tests/realm | sed -n '1,3p')
+  named=$(outside "${base}" "${sha}")
   if [[ -n ${owed} ]]; then
+    echo "the head changes ${owed//$'\n'/ }, which main's gate holds to the tests in a debug build" >> "$L"
+  else
+    echo "the head changes nothing under src/share, src/node/hub.rs, tests/hubs.rs or tests/realm" >> "$L"
+  fi
+  if [[ -n ${named} ]]; then
+    echo "the head adds test lines that name a file nix's sandbox does not hold, or run git:" >> "$L"
+    echo "${named}" >> "$L"
+  else
+    echo "the head adds no test line that names a file nix's sandbox does not hold or runs git (a comment's line not counted)" >> "$L"
+  fi
+  if [[ -n ${owed} || -n ${named} ]]; then
     left=$(bash -c "${gate}" merge-gate.sh --asks --after | grep 'mycelium-tests-pass-in-dev$') || return 1
-    echo "the head changes ${owed//$'\n'/ }, which main's gate holds to the tests in a debug build, so ${left} is built at the head" >> "$L"
-    beside suite built "${sha}" "${here}/out/suite-${sha:0:8}.log" "${left}" &
-    sp=$!
+    echo "so ${left} is built at the head" >> "$L"
+    heads+=("${left}")
+  else
+    echo "so the tests in nix's sandbox are not owed at the head and are not run" >> "$L"
+  fi
+  if ((${#heads[@]})); then
+    beside at-head built "${sha}" "${here}/out/at-head-${sha:0:8}.log" "${heads[@]}" &
+    hp=$!
   fi
 }
 # One half of the tests, built and then run.
@@ -194,6 +264,9 @@ base=$(git merge-base refs/remotes/origin/main HEAD) || {
   exit 1
 }
 echo "head ${H} base ${base} tip ${TIP} targets under ${K}" >> "$L"
+# What an earlier run left in the kept checkout is there for this one.
+echo "the checkout holds $(git status --short | wc -l) files changed or untracked as the run begins" >> "$L"
+git status --short | cut -c1-120 | sed -n '1,5p' >> "$L"
 git log -1 --format='signed %G? %ae' HEAD >> "$L" 2>&1
 # The quick lints come first and one after another: where one is red
 # nothing else is run, so a lint's fault is never said after the tests.
@@ -203,7 +276,7 @@ step counts "${K}/lint" bash nix/counts.sh || lint=1
 step tree "${K}/lint" bash nix/tree.sh || lint=1
 step rumdl "${K}/lint" nix develop -c rumdl check . || lint=1
 if ((lint)); then
-  echo "a quick lint is red, so clippy, red-first, the tests and the eleven were not run" >> "$L"
+  echo "a quick lint is red, so clippy, red-first, the tests and the checks in nix were not run" >> "$L"
   end 1
   exit 1
 fi
@@ -246,11 +319,14 @@ if [[ ${said} != "${listed}" ]]; then
   bad=1
 fi
 [[ -z ${ep} ]] || wait "${ep}" || bad=1
-[[ -z ${sp} ]] || wait "${sp}" || bad=1
+[[ -z ${hp} ]] || wait "${hp}" || bad=1
 if [[ -n ${ep} ]]; then
   echo "eleven: Cannot build said $(grep -c 'Cannot build' "${here}/out/eleven-${TIP:0:8}.log") times" >> "$L"
   record "${TIP}" passed-sum
 fi
-[[ -z ${sp} ]] || record "${H}" passed-head-sum
+if [[ -n ${hp} ]]; then
+  echo "at the head: Cannot build said $(grep -c 'Cannot build' "${here}/out/at-head-${H:0:8}.log") times" >> "$L"
+  record "${H}" passed-head-sum
+fi
 end "${bad}"
 [[ ${bad} == 0 ]]
