@@ -3435,3 +3435,204 @@ async fn a_done_file_held_under_a_wrapped_name_or_the_nodes_own_is_left_as_a_car
         );
     }
 }
+
+/// Stands tern in skiff's realm as a machine no link reaches and none
+/// spoke of since skiff's node began: one a carry found in reach
+/// that went out of it since.
+fn tern_out_of_reach(skiff: &Shared<Memory>) {
+    let tern = facts::Machine {
+        state: Readiness::Unreachable,
+        ..facts::measure("tern", &facts::Sources::nowhere())
+    };
+    skiff
+        .store
+        .put_machine(&tern)
+        .expect("what it said is kept");
+}
+
+/// What a carry skiff's node carries on by itself came to, once its
+/// orderer WCJQSG was told: what the holder in `dir` was given where
+/// a session was started again, that start held for real until what
+/// comes with it is dropped, and what WCJQSG was told, none where it
+/// was told nothing in time. No future of the test's runs that
+/// carry, so it looks every few milliseconds for what the carry
+/// leaves, and stops the node's carries before it answers, since one
+/// that went wrong is carried on for up to an hour and a failed
+/// assertion would wait on it.
+async fn carried_on_ends(
+    skiff: &Shared<Memory>,
+    dir: &Path,
+) -> (Option<Vec<String>>, Option<String>, LetGo) {
+    let mut given: Option<Vec<String>> = None;
+    let mut let_go = LetGo::default();
+    let told = tokio::time::timeout(PATIENCE, async {
+        loop {
+            // Written whole beside it and renamed, so read whole.
+            if let (None, Ok(said)) = (&given, fs::read_to_string(dir.join("given"))) {
+                let said: Vec<String> = said.lines().map(str::to_owned).collect();
+                let (holder, program) =
+                    holds_for_real(&dir.join("held"), given_after(&said, "--id"));
+                let_go.0.extend([holder, program]);
+                given = Some(said);
+            }
+            if let [told] = said_to(skiff, "WCJQSG").as_slice() {
+                break told.text.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .ok();
+    skiff
+        .stopped
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    (given, told, let_go)
+}
+
+// Every carry a node carries on, a session's own, an orchestrator's
+// or one it made to ease its machine, ends in `carry_on`, which lets
+// go what the carry held of the handover before the node does what a
+// failed carry asks of it: kept, the node would wait on a hold its
+// own process has and leave the done file as a carry's, its session
+// closed. Until 9 December 2026 no test ran `carry_on`, each calling
+// what it calls once the carry has ended (a lead's bar and a security
+// reader's door of that day). Never whole: a whole carry runs the
+// harness's own program for what no session held, which no test
+// starts.
+#[tokio::test]
+async fn a_carry_the_node_carries_on_lets_its_holds_go_before_its_session_is_brought_back() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let (mut skiff, session, began) = carried_on(dir.path(), "WCJQSG");
+    tern_out_of_reach(&skiff);
+    // Skiff's own asks would be a fenced agent's, which starts
+    // nothing here: what the carry asks, and what brings its session
+    // back, is asked as who asked the carry was judged.
+    skiff.vouched = Some(Arc::new(Vouched {
+        by: By::Agent(crate::declared::Kind::Fence),
+        charged: None,
+        unfenced: None,
+        sprouted_from: None,
+    }));
+    let places = Places {
+        quests: dir.path().join("quests"),
+        scratch: skiff.scratch.clone().expect("it shares a scratch"),
+        home: dir.path().join("home"),
+        state: dir.path().join("state"),
+    };
+    let ordered = crate::carry::Ordered {
+        by: "WCJQSG".to_owned(),
+        why: "skiff is short of memory".to_owned(),
+    };
+    let vouched = Vouched {
+        by: By::Person,
+        charged: None,
+        unfenced: None,
+        sprouted_from: None,
+    };
+
+    skiff.carry_on(
+        (vec![session], false, began),
+        (QUEST.to_owned(), "tern".to_owned(), Arc::new(places)),
+        (ordered, None),
+        vouched,
+        None,
+    );
+    let (given, told, _let_go) = carried_on_ends(&skiff, dir.path()).await;
+
+    let told = told.expect("its orderer is told how the carry ended, once");
+    for words in [
+        "failed at its share step",
+        "tern went out of reach once the carry found it",
+        "Nothing was started on tern, so HARBOR runs again here, on skiff, and was asked \
+         to go on.",
+    ] {
+        assert!(told.contains(words), "{words}: {told}");
+    }
+    let given = given.expect("its holder is given a start");
+    assert_eq!(
+        given[given.len() - 3..],
+        ["pi", "--session", "s-harbour"],
+        "the session is started again from its log: {given:?}"
+    );
+    let word = word_left(&skiff, "s-harbour").expect("the word is left for its log to open by");
+    assert_eq!(
+        (&word["to"], &word["step"]),
+        (&json!("tern"), &json!("share")),
+        "naming where the carry went and the step the carry itself said: {word}"
+    );
+    assert_eq!(
+        stands_as(&skiff),
+        (json!("failed"), json!("share")),
+        "its carry stands failed, at the step"
+    );
+    let asked = said_to(&skiff, "HARBOR");
+    assert_eq!(
+        asked.iter().map(|one| one.intent).collect::<Vec<_>>(),
+        [Some(Intent::Question)],
+        "and the session itself is asked to go on, once: {asked:?}"
+    );
+    assert!(
+        holds_done(&skiff, "s-harbour").is_some(),
+        "neither the carry nor the node holds its done file any more"
+    );
+}
+
+// The carry itself, run for real, asks for the hold on what it
+// gathered: where another has its told session's done file, it goes
+// no further and says so as its push fails, and the node, which then
+// finds the done file still another's, starts that session nowhere
+// and tells its orderer both.
+#[tokio::test]
+async fn a_carry_the_node_carries_on_goes_no_further_with_a_done_file_another_holds() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let (skiff, session, began) = carried_on(dir.path(), "WCJQSG");
+    let _other = holds_done(&skiff, "s-harbour").expect("another carry holds it");
+    let places = Places {
+        quests: dir.path().join("quests"),
+        scratch: skiff.scratch.clone().expect("it shares a scratch"),
+        home: dir.path().join("home"),
+        state: dir.path().join("state"),
+    };
+    let ordered = crate::carry::Ordered {
+        by: "WCJQSG".to_owned(),
+        why: "skiff is short of memory".to_owned(),
+    };
+    let vouched = Vouched {
+        by: By::Person,
+        charged: None,
+        unfenced: None,
+        sprouted_from: None,
+    };
+
+    skiff.carry_on(
+        (vec![session], false, began),
+        (QUEST.to_owned(), "tern".to_owned(), Arc::new(places)),
+        (ordered, None),
+        vouched,
+        None,
+    );
+    let (given, told, _let_go) = carried_on_ends(&skiff, dir.path()).await;
+
+    let told = told.expect("its orderer is told how the carry ended, once");
+    for words in [
+        "failed at its push step",
+        "HARBOR's done file is held by another carry, which starts it where it goes or \
+         fails saying so, or by this machine's node as it brings that session back here, \
+         so this carry goes no further",
+        "HARBOR doesn't run again here, on skiff: another carry holds its done file, so it \
+         may start it where it goes, and nothing is started here.",
+    ] {
+        assert!(told.contains(words), "{words}: {told}");
+    }
+    assert_eq!(given, None, "no holder is given anything to start");
+    assert_eq!(
+        word_left(&skiff, "s-harbour"),
+        None,
+        "and no word says nothing of it started, which would keep that carry from starting it"
+    );
+    assert_eq!(
+        stands_as(&skiff),
+        (json!("failed"), json!("push")),
+        "its carry stands failed, at the step"
+    );
+}
