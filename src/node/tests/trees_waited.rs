@@ -129,3 +129,39 @@ async fn the_trees_that_waited_for_a_dropped_link_begin_once_it_is_back() {
         "counting none placed on tern beside the first"
     );
 }
+
+// What our council (000225) found: the looks ahead of a start read
+// its count as its placing will, yet still read the bookings of
+// who asks, where the placing reads those the carry's own line
+// names. A carry carried on asks as nobody a make knows, so in the
+// room its session's own make booked, which no list of agents'
+// rooms names, the look found no machine to wait for and the trees
+// failed at once on a dropped link. The look reads the carry's
+// bookings too.
+#[tokio::test(start_paused = true)]
+async fn the_trees_of_a_carry_wait_for_a_dropped_link_to_the_room_its_sessions_make_booked() {
+    let agent = By::Agent(crate::declared::Kind::Fence);
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let (shared, _tern) = carrying_to_tern_filled(dir.path(), false).await;
+    let _stops = Stops(shared.stopped.clone());
+    keeps_harbours_carry(&shared, "HARBOR", "tern", jiff::SignedDuration::ZERO);
+    let starts = starts_counted(&shared);
+    starts.asking();
+    starts.sent();
+    starts.answered(true);
+    terns_link_dropped(&shared);
+    let answer = harbours_arrival_answered(&shared, agent, Some("HARBOR"), HARBOURS_QUEST).await;
+    assert!(
+        waited_for_terns_link(),
+        "the trees' start waits for tern's link: {answer}, {:?}",
+        crate::lines::said()
+    );
+    let lent = "may be placed as HARBOR";
+    assert_eq!(
+        (crate::lines::said().iter())
+            .filter(|line| line.contains(lent))
+            .count(),
+        1,
+        "and the log says once, at its placing, whose bookings it is placed by"
+    );
+}

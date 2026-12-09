@@ -469,7 +469,9 @@ areas sharing one would hide one from a reader:
   dropped. The look ahead of their start weighs it as its placing
   will, so trees bound for a machine holding all it may wait for the
   next dial as any start does, and are asked of it once its link is
-  back; a session's arrival bound there waits for none.
+  back; a session's arrival bound there waits for none. The look
+  reads the bookings the carry's own line lends the start, so the
+  trees wait the same for the room their session's make booked.
 - `unnamed.rs`: a machine no way in names any more. One a way once
   named, that no way the node keeps names, no link reached this run,
   the book holds no make of and names no room, and no session is kept
