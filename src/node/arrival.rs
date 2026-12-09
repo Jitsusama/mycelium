@@ -484,8 +484,10 @@ impl Arrivals {
     /// the cells that arrived brought heard within a day of `now`,
     /// where this node holds none of it heard later, and each talk
     /// brought that counts a message where what this node holds of
-    /// it, though heard later, counts none ([`counts`]). A cell's
-    /// file is
+    /// it, though heard later, counts none ([`counts`]). A talk this
+    /// node holds that stands over one brought says no less in its
+    /// hour and its day than the one brought does ([`no_less`]). A
+    /// cell's file is
     /// its session's to write, so the ties each cell brought are held
     /// to [`bounded`]'s count and strength, once, the first time they
     /// are weighed here: from then on they fade from when each was
@@ -522,8 +524,13 @@ impl Arrivals {
             let brings = record["today"].as_u64().is_some_and(|today| today != 0);
             let later = (made.get(&key))
                 .is_some_and(|held| held.heard() >= heard && (!brings || counts(held)));
+            let brought = counted_at(record, heard, now);
             if !later {
-                made.insert(key, daemon::Record::from(counted_at(record, heard, now)));
+                made.insert(key, daemon::Record::from(brought));
+            } else if brings
+                && let Some(raised) = made.get(&key).and_then(|held| no_less(held, &brought))
+            {
+                made.insert(key, raised);
             }
         }
     }
@@ -537,6 +544,32 @@ impl Arrivals {
 /// one whose count can't be read, counts.
 fn counts(held: &daemon::Record) -> bool {
     held.value()["today"].as_u64() != Some(0)
+}
+
+/// `held`, the record this node made of a cell's own talk, with its
+/// hour's and its day's counts raised to those `brought` says, the
+/// talk the cell brought as it stands now ([`counted_at`]); none
+/// where neither is past what `held` counts. A node counts of a
+/// cell's day only the messages that reached it, so its record of a
+/// cell that sent one message here stood in place of fifty the cell
+/// sent where it left, and the cell was heard as one that sent one.
+/// Where this node holds those messages too, its own count is the
+/// greater and stands; the two are never summed, since nothing
+/// tells which messages both count. The rest of the record, when
+/// it was heard among it, is this node's.
+fn no_less(held: &daemon::Record, brought: &Value) -> Option<daemon::Record> {
+    let mut said = held.value();
+    let mut raised = false;
+    for count in ["hour", "today"] {
+        let (Some(own), Some(came)) = (said[count].as_u64(), brought[count].as_u64()) else {
+            continue;
+        };
+        if came > own {
+            said[count] = came.into();
+            raised = true;
+        }
+    }
+    raised.then(|| daemon::Record::from(said))
 }
 
 /// `record`, a tie or a talk a cell brought, heard at `heard`, with
@@ -1549,9 +1582,10 @@ mod tests {
                 harbour_after((5, 50), &to_it),
                 harbour_after((5, 50), &by_it)
             ),
-            (Some((5.0 + 50.0 / 24.0, 7)), Some((1.0 + 1.0 / 24.0, 1))),
+            (Some((5.0 + 50.0 / 24.0, 7)), Some((5.0 + 50.0 / 24.0, 1))),
             "what it brought stands past a message to it; its own talk here, one message \
-             of it, is the later word and stands in its place"
+             of it, is the later word, its ties as counted here and its counts no less \
+             than it brought"
         );
         // A talk brought that counts nothing has nothing to set
         // against the record made here, which is the later one.

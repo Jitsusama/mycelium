@@ -7591,7 +7591,11 @@ in order and says each step:
    as no more than its `today`, for an hour from when it was
    heard, and as none after: no message it counted is under an
    hour old by then, and a cell busy as it left would else be
-   heard as busy for the day. A message
+   heard as busy for the day. The node's own record, once it
+   stands, says no less in its `hour` and its `today` than the
+   talk brought says of them then, for the day that talk is
+   kept: a node counts of a cell's day only the messages that
+   reached it, and the two counts are never summed. A message
    sent to the cell moves that record's time and counts nothing in
    it, so of itself it leaves the brought talk standing. A talk
    brought that counts none yields to that record once it is heard
@@ -17422,7 +17426,9 @@ subject's hubs, and orders each one's fits, by how much each cell
 talked. Of a cell living on the room that is what the room heard
 itself or, of one carried there, what that cell brought until the
 room's own record of it, heard no earlier, counts a message the
-cell sent ([Carrying a Quest](#carrying-a-quest)). Of a cell living
+cell sent, and from then that record with its counts no less
+than the cell brought ([Carrying a Quest](#carrying-a-quest)). Of a
+cell living
 on another
 machine it is what that machine says with its facts, its `talked`
 (see `"Machine"`), where it says the cell's count: the count that
