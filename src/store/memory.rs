@@ -1580,6 +1580,20 @@ impl Store for Memory {
         Ok(())
     }
 
+    fn remove_machine(&self, machine: &str) -> io::Result<bool> {
+        let mut held = self.held();
+        if let Some(kind) = held.machines_fail {
+            return Err(kind.into());
+        }
+        // As the folders store does: the record alone goes, the
+        // marks stand, and it is told only where one went.
+        let went = held.machines.remove(machine).is_some();
+        if went {
+            held.tell(&Change::Machine(machine.to_owned()));
+        }
+        Ok(went)
+    }
+
     fn mark_worker(&self, machine: &str, worker: bool) {
         let mut held = self.held();
         // As the folders store does: a worker admitted whose far end says

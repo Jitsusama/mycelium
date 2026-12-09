@@ -1029,6 +1029,21 @@ pub trait Store: Clone + Send + Sync + 'static {
     /// what it said before.
     fn put_machine(&self, machine: &Machine) -> io::Result<()>;
 
+    /// Takes away the record of what a machine named `machine` said it
+    /// is ([`Store::put_machine`]), answering whether one went. The
+    /// record alone goes: whether the machine is a worker, that it
+    /// left, when its links were let in, and each presence, lease and
+    /// carry told that is kept under its name stand as they were, and
+    /// are read as those of a machine that said nothing. A name no
+    /// record is kept by, and a record not there, answer that none
+    /// went. One that went is told as a change of that machine, once
+    /// it is gone and never before.
+    ///
+    /// # Errors
+    ///
+    /// When a record is there and can't be taken away, naming it.
+    fn remove_machine(&self, machine: &str) -> io::Result<bool>;
+
     /// Keeps whether a link let in with `machine` reached it as a
     /// `worker`, as its way in alone says, so it reads so from now until a
     /// put of it says otherwise, whether or not it has said what it is.
