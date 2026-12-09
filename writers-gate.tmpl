@@ -5,9 +5,10 @@
 # A writer's own run before it lands, at one head of mycelium's, in the
 # shape KP0L6A ruled on 9 December 2026 (0e7c03bf) from three measures:
 # the quick lints one after another; then, BESIDE one another and each
-# on a target folder of its own, clippy, red-first, the library's own
-# tests, and the bin's tests with every file under tests/ and the doc
-# tests after them; beside those, the eleven a merge waits for at the
+# on a target folder of its own, clippy, red-first, a type-check for a
+# Mac, the library's own tests, and the bin's tests with every file
+# under tests/ and the doc tests after them; beside those, the eleven a
+# merge waits for at the
 # made tip, or, where no tip is named, the eleven but clippy at the
 # head; and the tests in nix's sandbox at the head where the merge rule
 # owes them (KP0L6A, 58bc4503): where the head changes src/share,
@@ -32,7 +33,22 @@
 # one program by itself before it is called the head's, said in the
 # landing line.
 #
-# MEASURED as this file, twice, on 9 December 2026, on rooms of 88
+# THE MAC'S TYPE-CHECK (KP0L6A, d88dea3e, after a line only a Mac
+# compiles lay broken in main from the 952nd to the 1017th): `cargo
+# check` of the library, the command, every test program and the
+# benches for aarch64-apple-darwin, on this Linux room. A red there is
+# a red of the gate. Nothing is linked, no test is run and no C is
+# compiled, so a landing line says «type-checked for a Mac on Linux»
+# and never «built». The Mac's standard library is read out of the
+# Mac's own rustc of the nixpkgs the head locks, fetched from the
+# cache and never run; where the cache lacks it the step is NOT RUN,
+# says so, and the gate goes on without it, since an absent path is no
+# red: say that line to Z3U3FS. One build script, blake3's, asks a C
+# compiler for the Mac's NEON code, and two programs that only write
+# an empty file stand where it asks a compiler and an archiver: a
+# type-check reads the work of neither.
+#
+# MEASURED as its second version, twice, on 9 December 2026, on rooms of 88
 # cores with other runs beside it. With a tip named and no tests owed
 # in nix (head 573d21f8, room ...687748, 22:00Z): 8 min 16 s whole
 # (496 s), rc 0, 71 test programs of 71, 8862 passed: quick lints 16 s;
@@ -45,6 +61,14 @@
 # in its sandbox, took 856 s and alone bounded the run. A run on a room
 # with fewer free cores takes longer: say your own time, from the
 # log's last lines.
+# THE MAC'S TYPE-CHECK MEASURED as the third version, three times that
+# day, no tip named and no tests owed in nix: at a head that mends the
+# Mac's compile (d88286d0, room ...687170, 22:47Z) rc 0, the step 178 s
+# beside clippy's 178 s, 7 min 15 s whole (435 s); at a head cut before
+# that mend (60e2eb4c, the same room) red by the step alone in 168 s,
+# four errors named, every other step rc 0; with a path no cache holds
+# (12c161a1, room ...687748) NOT RUN said and rc 0. The same check on
+# a kept folder already warm took 32 s at main's 1018th.
 #
 # Fill in three: @ASKER@, your address; @HEAD@, the head's whole sha,
 # in the opening line that lays the checkout and in H; @TIP@, the made
@@ -241,6 +265,66 @@ after_lints() {
     hp=$!
   fi
 }
+# The head type-checked for a Mac, on a kept folder of its own. Run
+# beside the others alone, so what it exports stays its own.
+mac() {
+  local code=0 path host each name sys=${here}/mac
+  path=$(nix eval --raw --inputs-from . nixpkgs#legacyPackages.aarch64-darwin.rustc.unwrapped.outPath 2>> "$L") || path=
+  if [[ -n ${path} && ! -d ${path}/lib/rustlib/aarch64-apple-darwin/lib ]]; then
+    nix-store --realise "${path}" > "${here}/out/mac-fetch.out" 2>&1 ||
+      nix copy --from https://cache.nixos.org "${path}" >> "${here}/out/mac-fetch.out" 2>&1
+  fi
+  if [[ -z ${path} || ! -d ${path}/lib/rustlib/aarch64-apple-darwin/lib ]]; then
+    echo "MAC NOT RUN: the cache lacks the Mac's rustc path (${path:-none named by the nixpkgs the head locks}), so the head is NOT type-checked for a Mac on Linux and the gate goes on without it; no red by it. Say this line to Z3U3FS." >> "$L"
+    return 0
+  fi
+  host=$(nix develop -c rustc --print sysroot 2>> "$L")
+  rm -rf "${sys}"
+  mkdir -p "${sys}/root/lib/rustlib" "${sys}/no-sdk"
+  ln -s "${path}/lib/rustlib/aarch64-apple-darwin" "${sys}/root/lib/rustlib/aarch64-apple-darwin"
+  for each in "${host}"/lib/rustlib/*; do
+    name=${each##*/}
+    [[ -e ${sys}/root/lib/rustlib/${name} ]] || ln -s "${each}" "${sys}/root/lib/rustlib/${name}"
+  done
+  cat > "${sys}/check.sh" << 'EOS'
+#!/usr/bin/env bash
+export RUSTFLAGS="${RUSTFLAGS:-} --sysroot ${MAC_SYSROOT}"
+exec cargo check --locked --keep-going --target aarch64-apple-darwin --all-targets
+EOS
+  cat > "${sys}/no-cc" << 'EOS'
+#!/usr/bin/env bash
+out=
+while (($#)); do
+  case $1 in
+    -o)
+      out=$2
+      shift
+      ;;
+    -o*) out=${1#-o} ;;
+    *) ;;
+  esac
+  shift
+done
+[[ -z ${out} ]] || : > "${out}"
+exit 0
+EOS
+  cat > "${sys}/no-ar" << 'EOS'
+#!/usr/bin/env bash
+[[ $# -lt 2 ]] || : > "$2"
+exit 0
+EOS
+  chmod +x "${sys}/no-cc" "${sys}/no-ar"
+  export MAC_SYSROOT=${sys}/root SDKROOT=${sys}/no-sdk
+  export CC_aarch64_apple_darwin=${sys}/no-cc AR_aarch64_apple_darwin=${sys}/no-ar
+  step mac "${K}/mac" nix develop -c bash "${sys}/check.sh" || code=$?
+  if ((code == 0)); then
+    echo "mac: the head is type-checked for a Mac on Linux: the library, the command, the tests and the benches for aarch64-apple-darwin; nothing linked, no test run" >> "$L"
+  else
+    echo "MAC IS RED: the head does not type-check for a Mac (aarch64-apple-darwin); what it says first:" >> "$L"
+    grep -E '^error|^ +--> ' "${here}/out/mac.out" | cut -c1-200 | sed -n '1,12p' >> "$L"
+  fi
+  return "${code}"
+}
 # One half of the tests, built and then run.
 half() {
   local name=$1 target=$2 code=0
@@ -276,7 +360,7 @@ step counts "${K}/lint" bash nix/counts.sh || lint=1
 step tree "${K}/lint" bash nix/tree.sh || lint=1
 step rumdl "${K}/lint" nix develop -c rumdl check . || lint=1
 if ((lint)); then
-  echo "a quick lint is red, so clippy, red-first, the tests and the checks in nix were not run" >> "$L"
+  echo "a quick lint is red, so clippy, red-first, the Mac's type-check, the tests and the checks in nix were not run" >> "$L"
   end 1
   exit 1
 fi
@@ -286,6 +370,8 @@ step clippy "${K}/lint" nix develop -c cargo clippy --all-targets -- -D warnings
 cp=$!
 step red-first "${K}/rf" nix develop -c bash scripts/red-first.sh "${base}" "${H}" &
 rp=$!
+mac &
+mp=$!
 half lib "${K}/lib" --lib &
 lp=$!
 rest &
@@ -297,6 +383,7 @@ wait "${cp}" || {
   echo "CLIPPY IS RED: mend the lint first; the tests' lines follow" >> "$L"
 }
 wait "${rp}" || bad=1
+wait "${mp}" || bad=1
 wait "${lp}" || bad=1
 wait "${op}" || bad=1
 grep -v '^warning\|Compiling\|Finished\|Running\|^$' "${here}/out/red-first.out" |
