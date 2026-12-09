@@ -5292,12 +5292,56 @@ const TOLD_STOPPED_EACH: usize = 16;
 
 /// Why a node started again brings back no session of a failed carry
 /// a stopped run left untold that it didn't make itself, where the
-/// failure's line keeps no judgement of who asked it that reads
-/// whole ([`Shared::stopped_here`]). What it gives: no session
-/// starts again as an asker nobody judged.
+/// failure's line keeps no judgement of who asked it, as one kept
+/// before 9 December 2026 ([`Shared::stopped_here`]). What it
+/// gives: no session starts again as an asker nobody judged.
 const ASKER_UNKEPT: &str = "this machine's node was stopped before it brought it back, and \
                             who asked its carry, as whom it would start again, was judged as \
                             that ran and isn't kept";
+
+/// Why it brings back none where the failure's line keeps something
+/// of who asked that doesn't read whole as this node writes it
+/// ([`Vouched::of_kept`]): said apart from a line that keeps
+/// nothing, since of this one "isn't kept" would be untrue (a
+/// keeper's row of 9 December 2026). What it gives: whoever is told
+/// knows the record itself is what to look at.
+const ASKER_UNREAD: &str = "this machine's node was stopped before it brought it back, and \
+                            what its record keeps of who asked its carry doesn't read as this \
+                            node writes it";
+
+/// Why it brings back none whose kept asker would start in no fence,
+/// where an account other than this node's could write its record of
+/// carries ([`record_own`]). What it gives: a line another account
+/// wrote there starts no session as the person, or as an agent in no
+/// fence.
+const RECORD_OPEN: &str = "this machine's node was stopped before it brought it back, and its \
+                           record of carries, which keeps who asked this one, is one another \
+                           account could write, so it isn't believed for a start in no fence";
+
+/// Whether the record at `file` is one no account but this node's
+/// could have written: a plain file of this account's, never a
+/// link, that no group and no other may write, in a folder of this
+/// account's that none of them may write in, since whoever writes
+/// in the folder puts another file under the name.
+///
+/// What it gives (a security reader's finding of 9 December 2026):
+/// on a machine whose sessions run as another account than its
+/// node's, as a room's do, no session has the node start one in no
+/// fence by a line it wrote into the record. It proves that case
+/// alone. Where sessions run as the node's own account, as on the
+/// person's own machine, owner and bits are the same for both, and
+/// what guards the record there is the fence over its folder, which
+/// this doesn't ask.
+fn record_own(file: &Path) -> bool {
+    let own = rustix::process::geteuid().as_raw();
+    let ours = |found: &fs::Metadata| found.uid() == own && found.mode() & 0o022 == 0;
+    let folder = file
+        .parent()
+        .filter(|folder| !folder.as_os_str().is_empty());
+    let folder = folder.unwrap_or_else(|| Path::new("."));
+    fs::symlink_metadata(file).is_ok_and(|found| found.is_file() && ours(&found))
+        && fs::metadata(folder).is_ok_and(|found| found.is_dir() && ours(&found))
+}
 
 /// Why it brings back none whose kept line names no quest or no
 /// session by a name of one ([`Shared::stopped_here`]).
@@ -5508,7 +5552,12 @@ impl Vouched {
     /// one, or where those that showed it unfenced are no list of a
     /// session and its quest each. A line is whatever was written to
     /// the file, so one read in part would start a session as less,
-    /// or more, than the node judged.
+    /// or more, than the node judged. What reads whole is taken as it
+    /// was judged, however long ago within the week a look looks
+    /// back: a session its starts count toward that ended since, or
+    /// one that showed it unfenced then and wouldn't now, is asked of
+    /// nothing here, and an agent's fence is held to no kind this
+    /// machine runs (two keepers' rows of 9 December 2026).
     fn of_kept(said: &serde_json::Value) -> Option<Self> {
         let said = said.as_object()?;
         let by = serde_json::from_value(said.get("by")?.clone()).ok()?;
@@ -5527,6 +5576,29 @@ impl Vouched {
             unfenced,
             sprouted_from: None,
         })
+    }
+
+    /// Whether a start asked as this judgement says may run in no
+    /// fence: the person's, an agent's that runs in none, or one's
+    /// shown unfenced ([`asks_in`]). Any other is an agent's in a
+    /// fence, which starts in that fence or not at all.
+    fn starts_loose(&self) -> bool {
+        let fenced = matches!(self.by, By::Agent(kind) if kind > crate::declared::Kind::None);
+        self.unfenced.is_some() || !fenced
+    }
+
+    /// As whom this judgement has a session start, in the words of
+    /// the node's log.
+    fn said(&self) -> String {
+        let shown = if self.unfenced.is_some() {
+            ", shown unfenced"
+        } else {
+            ""
+        };
+        match self.by {
+            By::Person => format!("the person{shown}"),
+            By::Agent(kind) => format!("an agent {kind}{shown}"),
+        }
     }
 }
 
@@ -18826,8 +18898,13 @@ impl<S: Store> Shared<S> {
     /// that day). Where a line keeps none, as one kept before then,
     /// or one that doesn't read whole as a judgement, a start judged
     /// anew would be this node's own, as no asker's: none is brought
-    /// back, and whoever is told hears why. No judgement kept stands
-    /// over the line of the node's own carry.
+    /// back, and whoever is told hears which of the two. One that
+    /// would start in no fence ([`Vouched::starts_loose`]) is
+    /// believed only off a record no other account could write
+    /// ([`record_own`]), and each the node believes it says in its
+    /// log, with the session and as whom, so a line another hand
+    /// wrote leaves a trace of the start it made. No judgement kept
+    /// stands over the line of the node's own carry.
     /// Nor is one of a carry that failed at a step by which a start
     /// may have been asked where it went, as when it fails, nor one
     /// whose line names a quest or a session that is no name of one,
@@ -18855,10 +18932,23 @@ impl<S: Store> Shared<S> {
                 unfenced: None,
                 sprouted_from: None,
             });
-        } else if let Some(vouched) = one.asked.as_ref().and_then(Vouched::of_kept) {
-            return Ok(vouched);
         } else {
-            ASKER_UNKEPT
+            match one.asked.as_ref().map(Vouched::of_kept) {
+                None => ASKER_UNKEPT,
+                Some(None) => ASKER_UNREAD,
+                Some(Some(vouched)) if vouched.starts_loose() && !record_own(&self.carries) => {
+                    RECORD_OPEN
+                }
+                Some(Some(vouched)) => {
+                    said!(
+                        "a look brings {session:?} back as {}, as its record of carries keeps \
+                         who asked its carry of {}: a stop ended the task that judged them",
+                        vouched.said(),
+                        carry.at
+                    );
+                    return Ok(vouched);
+                }
+            }
         };
         Err(FailedHere {
             not: vec![(carry.said("address").to_owned(), why.to_owned())],
