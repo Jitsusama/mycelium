@@ -384,8 +384,8 @@ pub struct Cell {
     /// bar, whose cells say none, does not count.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub joined: Option<u32>,
-    /// Since when none is joined to it, as its record says, there only
-    /// while `joined` is 0.
+    /// When the last joined to it left, as its record says, there
+    /// only while `joined` is 0 and one has been joined.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unjoined_since: Option<Box<str>>,
     /// What a session's plan does next and what it chose last, as its

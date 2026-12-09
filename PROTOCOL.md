@@ -1899,7 +1899,8 @@ The lines are:
    can't answer, until it can. An end older than `started_by` says none.
    What a holder there counts of the terminals joined to it goes in
    the presence itself as `joinedAs`, an object of `joined` and, while
-   that is 0, `unjoined_since`, as the holder's record says them:
+   that is 0 and a terminal has left, `unjoined_since`, as the holder's
+   record says them:
    written by the sending end and never sent to an end told as a
    worker is. It is read with the holds at each reading of presence
    and goes ahead of the pace once read, but nothing wakes a link as
@@ -9752,9 +9753,12 @@ joined to its holder that is still joined, or none. A held session says
 `joined` where its holder counts them: how many terminals are joined
 to it now, a window of the person's on any machine that joined it
 among them whether it said which window it is or not, as one joined
-from another machine doesn't. While that is 0 it says
-`unjoined_since` too, an RFC 3339 time: its holder's start, or when
-the last terminal left. Its own machine's node reads both from the
+from another machine doesn't. While that is 0 and a terminal has
+been joined, it says `unjoined_since` too, an RFC 3339 time: when the
+last terminal left. A session nobody has joined since its holder
+started says no time, though its holder's record says its own start
+there, so a session started with no terminal is told apart from one
+whose window was lost. Its own machine's node reads both from the
 holder's record, and a link carries them with its presence (A Link,
 above), so another machine's node says them of a session that
 machine's own link told it with its hold, a minute or two behind
@@ -18426,7 +18430,7 @@ asker's word, said beside it and never in its place, to be drawn and
 never weighed; it comes and goes with its book's line as `made_by`
 does, so it too changes while a cell lives), `joined` and
 `unjoined_since` (what its session's record says its holder counts of
-the terminals joined to it, and since when none is: a `joined` of 0
+the terminals joined to it, and when the last left: a `joined` of 0
 is a session whose holder counts no terminal joined to it, and one
 left out is not known; both move as windows join and leave, so they
 too change while a cell lives),

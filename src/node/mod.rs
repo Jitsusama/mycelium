@@ -2912,9 +2912,12 @@ fn session_held(presence: &store::Presence, machine: &str, held: &[hold::Held]) 
         // still joined, or in none.
         session.window = one.windows.last().cloned();
         // And as many terminals are joined to it as its holder counts,
-        // said which window each is or not.
+        // said which window each is or not. Since when none is, is when
+        // the last left: a hold nobody has joined says its own start
+        // there, which is no time a terminal left.
         session.joined = one.joined;
-        session.unjoined_since = one.unjoined_since.clone().filter(|_| one.joined == Some(0));
+        let left = |at: &String| one.joined == Some(0) && *at != one.since;
+        session.unjoined_since = one.unjoined_since.clone().filter(left);
     }
     Some(session)
 }

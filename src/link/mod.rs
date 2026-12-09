@@ -14692,13 +14692,15 @@ fn claimed(body: &Value, joined: Option<&Value>) -> Value {
 
 /// What `held`, a holder's record, counts of the terminals joined to
 /// it, as it goes with its session's presence: how many are `joined`
-/// and, while none is, the `unjoined_since` it says. None of a holder
-/// from before the count.
+/// and, while none is and one has been, the `unjoined_since` it says:
+/// a hold nobody has joined says its own start there, which is no time
+/// a terminal left. None of a holder from before the count.
 fn joined_said(held: &hold::Held) -> Option<Value> {
     let joined = held.joined?;
     let mut said = serde_json::Map::new();
     said.insert("joined".to_owned(), joined.into());
-    if let Some(since) = held.unjoined_since.as_ref().filter(|_| joined == 0) {
+    let left = |at: &&String| joined == 0 && **at != held.since;
+    if let Some(since) = held.unjoined_since.as_ref().filter(left) {
         said.insert("unjoined_since".to_owned(), since.clone().into());
     }
     Some(Value::Object(said))
