@@ -1667,6 +1667,49 @@ mod tests {
         }
     }
 
+    // Our council on the talk a cell brings (000002): once the cell
+    // sent one message here, this node's own record of its talk,
+    // the later one, stood whole in place of what it brought. So a
+    // cell that sent fifty that day where it left was heard as one
+    // that sent one, and ranked early among a subject's fits for
+    // it. A node counts of a cell's day only the messages that
+    // reached it.
+    #[test]
+    fn a_cells_own_talk_here_says_no_less_than_the_talk_it_brought() {
+        let arrivals = harbour_counting((json!(5), json!(50)), (Value::Null, Value::Null));
+        // How much HARBOR is heard at `at`, having sent `sent`
+        // messages here a second before.
+        let heard_at = |at: i64, sent: usize| {
+            let said = jiff::Timestamp::from_millisecond(at - 1_000).expect("a time");
+            let messages: Vec<crate::record::Message> = (0..sent)
+                .map(|n| {
+                    let message = json!({"id": format!("m{n}"), "from": "HARBOR",
+                                         "groups": ["peer.kelp01"], "at": said.to_string(),
+                                         "text": "said"});
+                    serde_json::from_value(message).expect("a message")
+                })
+                .collect();
+            let mut made = super::tie::records(super::tie::talk(&messages, &HashMap::new(), at));
+            arrivals.ties(&mut made, at);
+            crate::node::hub::heard(&made["tie:HARBOR"].value()).map(|(_, heard)| heard)
+        };
+        assert_eq!(
+            heard_at(NOW, 1),
+            Some(5.0 + 50.0 / 24.0),
+            "one message here is the later word, and says no less than it brought"
+        );
+        assert_eq!(
+            heard_at(NOW - 60_000 + HOUR, 1),
+            Some(1.0 + 50.0 / 24.0),
+            "an hour on, its hour is its talk here, its day no less than it brought"
+        );
+        assert_eq!(
+            heard_at(NOW, 60),
+            Some(60.0 + 60.0 / 24.0),
+            "talk here past what it brought stands as this node counts it"
+        );
+    }
+
     #[test]
     fn no_tie_a_cell_brought_is_stronger_than_the_middle_held_here() {
         let scratch = tempfile::tempdir().expect("a scratch folder");
