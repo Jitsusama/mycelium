@@ -8,7 +8,6 @@ use super::unsaid::{booked, hangs_up, later, presents, told, told_to};
 use super::{connects, says};
 use crate::node::Shared;
 use crate::node::worker::Holdings;
-use crate::store::Store as _;
 use crate::store::memory::Memory;
 
 /// What a finding told again says of why.
@@ -618,16 +617,25 @@ async fn the_log_says_a_telling_refused_for_each_cell_waits_on_the_seat() {
     );
 }
 
-/// What the node of `shared` told `cell` of seats not said again,
-/// each finding's words in the order it was told them.
-fn told_in_order(shared: &Shared<Memory>, cell: &str) -> Vec<String> {
-    let store = &shared.store;
-    (store.message_ids(0).iter())
-        .filter_map(|id| store.message(id))
-        .filter_map(|body| crate::mesh::message(&body))
-        .filter(|told| told.text.contains("hung up at"))
-        .filter(|told| told.groups.iter().any(|group| group.as_str() == cell))
-        .map(|told| told.text)
+/// The sessions this thread's log says `cell` was told of as not
+/// said again, in the order it says so. The store keeps no order
+/// among what it is told in one millisecond, its ids ending in a
+/// number drawn by chance, so the order is read from the log.
+fn told_in_order(cell: &str) -> Vec<String> {
+    let told = format!("told {cell} that ");
+    (crate::lines::said().iter())
+        .filter_map(|line| line.split_once(&told))
+        .filter_map(|(_, of)| of.split(',').next())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// What the node of `shared` told its hold's owner of seats not
+/// said again, in no order.
+fn owner_told(shared: &Shared<Memory>) -> Vec<String> {
+    (told(shared).into_iter())
+        .filter(|(to, _)| to == "peer.own001")
+        .map(|(_, text)| text)
         .collect()
 }
 
@@ -658,15 +666,22 @@ async fn what_is_owed_is_told_before_the_one_held_back_as_the_next_finding_comes
     later(5).await;
     third.leave();
     let _fourth = presents(&shared, &holdings, ("08c9", "4WRKR8", "LEAD04"));
-    let owner = told_in_order(&shared, "peer.own001");
+    assert_eq!(
+        told_in_order("OWN001"),
+        ["05f6", "06a7"],
+        "first what the store refused it, then the one held back"
+    );
+    let owner = owner_told(&shared);
     assert_eq!(owner.len(), 2, "the owner is told both: {owner:?}");
+    let reads =
+        |of: &str, what: &str| (owner.iter()).any(|text| text.contains(of) && text.contains(what));
     assert!(
-        owner[0].contains("3WRKR5 on skiff") && owner[0].contains(AGAIN),
-        "first what the store refused it, again: {owner:?}"
+        reads("3WRKR5 on skiff", AGAIN),
+        "what the store refused it says it is told again: {owner:?}"
     );
     assert!(
-        owner[1].contains("2WRKR6 on skiff") && owner[1].contains("This node held this back"),
-        "then the one held back: {owner:?}"
+        reads("2WRKR6 on skiff", "This node held this back"),
+        "and the other that it was held back: {owner:?}"
     );
     assert!(
         !(told(&shared).iter()).any(|(_, text)| text.contains("3WRKR7 on skiff")),
@@ -675,10 +690,14 @@ async fn what_is_owed_is_told_before_the_one_held_back_as_the_next_finding_comes
 
     later(5).await;
     holdings.let_go_ended(&shared);
-    let owner = told_in_order(&shared, "peer.own001");
+    assert_eq!(
+        told_in_order("OWN001"),
+        ["05f6", "06a7", "07b8"],
+        "which is told as the next pace ends"
+    );
     assert!(
-        owner.len() == 3 && owner[2].contains("3WRKR7 on skiff"),
-        "which is told as the next pace ends: {owner:?}"
+        (owner_told(&shared).iter()).any(|text| text.contains("3WRKR7 on skiff")),
+        "in a finding of its own"
     );
 }
 
