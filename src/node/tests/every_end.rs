@@ -616,6 +616,145 @@ async fn an_end_of_a_session_this_node_watched_says_its_leaving_was_watched() {
     );
 }
 
+// The other side of that word: an end is said watched of no session
+// this node never saw running, as one that ended before the node
+// started, nor of one it couldn't read at a look since it last ran:
+// what said such a one left may have come and gone unseen. Each is
+// noted by the two words, as before, which what purges trees keeps.
+#[tokio::test]
+async fn an_end_of_a_session_this_node_did_not_watch_says_no_leaving() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    began(dir.path(), 2);
+    let store = Memory::default();
+    session(&store, "0e7f", false, 40, &json!({}));
+    let mut skiff = started(dir.path(), &store);
+    skiff.carries = dir.path().join("carries.jsonl");
+    skiff.scratch = Some(dir.path().join("scratch"));
+    runs_here(&store, "0e80", &json!({}));
+    looked(&skiff, 30);
+
+    // The second one's process goes, and the look after can't read
+    // which sessions are parked.
+    session(&store, "0e80", false, 25, &json!({}));
+    let blind = dir.path().join("unread");
+    fs::write(&blind, "").expect("a file where a folder is read");
+    let parked = std::mem::replace(&mut skiff.parked, blind);
+    looked(&skiff, 20);
+    skiff.parked = parked;
+    looks(&skiff);
+    for unwatched in ["0e7f", "0e80"] {
+        let line = kept_line(dir.path(), unwatched).expect("its end is kept");
+        assert_eq!(
+            (&line["why"], &line["by"]),
+            (&json!("ended"), &json!(["own", "seen"])),
+            "{unwatched}: ended, by the two words and no more: {line}"
+        );
+    }
+}
+
+// Nor is it said by a node that shares no quests, which has no
+// scratch folders to read a handover in and so sees no session leave
+// by a done file: its ends say the two words, though it saw the
+// session running and every look since read all it could.
+#[tokio::test]
+async fn a_node_that_reads_no_handover_says_no_leaving_of_an_end() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    began(dir.path(), 2);
+    let store = Memory::default();
+    let mut skiff = started(dir.path(), &store);
+    skiff.carries = dir.path().join("carries.jsonl");
+    assert!(skiff.scratch.is_none(), "it shares no quests");
+    runs_here(&store, "0e85", &json!({}));
+    looked(&skiff, 20);
+    session(&store, "0e85", false, 15, &json!({}));
+    looked(&skiff, 10);
+    looks(&skiff);
+    let line = kept_line(dir.path(), "0e85").expect("its end is kept");
+    assert_eq!(
+        (&line["why"], &line["by"]),
+        (&json!("ended"), &json!(["own", "seen"])),
+        "ended, by the two words and no more: {line}"
+    );
+}
+
+// Our round on the follow-up to the mend
+// (council-20261209T012833514-000036, F3, F10 and F15): a session
+// that came back and ran here in no hold inside its carry's hour,
+// then went, is kept as having left when the hold that still names
+// it ends, as one seen in its hold so is.
+#[tokio::test]
+async fn a_holds_end_is_no_word_of_a_session_seen_outside_it_inside_its_carrys_hour() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    began(dir.path(), 2);
+    let store = Memory::default();
+    let mut skiff = started(dir.path(), &store);
+    skiff.carries = dir.path().join("carries.jsonl");
+    let _let_go = joined_hold(dir.path(), &store, "5e551081", ("0e81", "0e82"));
+    looked(&skiff, 180);
+    carried_away(&skiff, "0e81", 50);
+    store
+        .remove_own_presence("0e81")
+        .expect("its presence goes");
+    looked(&skiff, 45);
+
+    // It is back half an hour ago, in no hold, and then gone again.
+    runs_here(&store, "0e81", &json!({}));
+    looked(&skiff, 30);
+    store
+        .remove_own_presence("0e81")
+        .expect("its presence goes");
+    hold_ends(dir.path(), "5e551081");
+    looks(&skiff);
+    let kept = ends(&skiff);
+    assert!(
+        !kept.contains_key("0e81"),
+        "one seen running here inside its carry's hour left by it: {kept:?}"
+    );
+    let line = kept_line(dir.path(), "0e81").expect("the one carried away is kept");
+    assert!(line["why"].is_null(), "as no end: {line}");
+}
+
+// The same round (F7): a look that can't read the carries still
+// takes in when it saw a session running here in no hold, so one
+// seen so past its carry's hour only by such a look ends with the
+// hold that names it, and is not kept as having left by an older
+// time.
+#[tokio::test]
+async fn a_look_that_cant_read_the_carries_still_sees_who_runs_in_no_hold() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    began(dir.path(), 2);
+    let store = Memory::default();
+    let mut skiff = started(dir.path(), &store);
+    skiff.carries = dir.path().join("carries.jsonl");
+    let _let_go = joined_hold(dir.path(), &store, "5e551083", ("0e83", "0e84"));
+    looked(&skiff, 180);
+    carried_away(&skiff, "0e83", 120);
+    store
+        .remove_own_presence("0e83")
+        .expect("its presence goes");
+    looked(&skiff, 100);
+
+    // Back in no hold, seen only by a look that can't read the
+    // carries, and gone again before they read.
+    let blind = dir.path().join("unread");
+    fs::create_dir(&blind).expect("a folder where a file is read");
+    let carries = std::mem::replace(&mut skiff.carries, blind);
+    runs_here(&store, "0e83", &json!({}));
+    looked(&skiff, 30);
+    store
+        .remove_own_presence("0e83")
+        .expect("its presence goes");
+    skiff.carries = carries;
+    hold_ends(dir.path(), "5e551083");
+    looks(&skiff);
+    assert_eq!(
+        ended(&skiff),
+        ["0e83"],
+        "one seen running here past its carry's hour, by a look that couldn't read \
+         the carries, ended with the hold that names it"
+    );
+}
+
 // Our rounds on the mend (councils 000031 and 000032): a look that
 // can note no end, as one that can't read which sessions are parked
 // or one that can't read the carries, still sees who runs in a hold.
