@@ -1,0 +1,256 @@
+#!/usr/bin/env bash
+# asker @ASKER@
+# cores 32
+# kept-tree @HEAD@
+# A writer's own run before it lands, at one head of mycelium's, in the
+# shape KP0L6A ruled on 9 December 2026 (0e7c03bf) from three measures:
+# the quick lints one after another; then, BESIDE one another and each
+# on a target folder of its own, clippy, red-first, the library's own
+# tests, and the bin's tests with every file under tests/ and the doc
+# tests after them; beside those, the eleven a merge waits for at the
+# made tip, and the tests in nix's sandbox at the head only where the
+# head changes src/share, src/node/hub.rs, tests/hubs.rs or tests/realm,
+# which main's gate holds to them; the run sees that by itself. Its
+# last step counts the test programs that said a result against the
+# ones cargo lists, so a program dropped is a red. What comes back is
+# under ./out/: the log, with each step's rc, seconds and end, in the
+# order the steps ended; each step's words; the keeper's record of what
+# passed at the tip, unchanged, with its sum; and rc.
+#
+# MEASURED as this very file at head 573d21f8 on run room ...687170, 88
+# cores, the room's other runs beside it, 9 December 2026 21:21Z: 7 min
+# 56 s whole (476 s), rc 0, 71 test programs of 71, 8862 passed. By
+# part: quick lints 13 s; then beside one another clippy 193 s,
+# red-first 191 s, the library's own tests 462 s (built 417, run 45),
+# the rest 429 s (built 151, run 272, doc 6). The eleven beside it was
+# answered from what the keeper already held, so an eleven that must
+# build is not in that number. A run on a room with fewer free cores
+# takes longer: say your own time, from the log's last lines.
+#
+# Fill in three: @ASKER@, your address; @HEAD@, the head's whole sha,
+# in the opening line that lays the checkout and in H; @TIP@, the made
+# tip's whole sha, or none where no tip is made yet. Lay the folder
+# whole in the road's inbox as TAG, then start, as a background command
+# of the harness, the waiter:
+#   bash /world/kept-runs/ask-sh/wait.sh TAG
+set -uo pipefail
+H=@HEAD@
+TIP=@TIP@
+here=$(pwd)
+mkdir -p "${here}/out"
+L=${here}/out/gate-${H:0:8}.log
+{
+  date -u +%FT%TZ
+  hostname
+  nproc
+  uptime
+  command -v nix git nix-offload || true
+} > "$L" 2>&1
+end() {
+  date -u +%FT%TZ >> "$L"
+  uptime >> "$L"
+  echo "seconds=${SECONDS}" >> "$L"
+  echo "rc=$1" >> "$L"
+  echo "rc=$1" > "${here}/out/rc"
+  echo "rc=$1" > "${here}/out/rc.txt"
+}
+# The road's wrap lays the checkout at the head and names it, the kept
+# target folder and a short folder for what the tests make. Where it
+# couldn't, the run clones and builds cold, and says so.
+work=${ASKSH_TREE:-}
+if [[ -z ${work} ]]; then
+  # Why not is in the wrap's own note under ./out/, named in two parts
+  # here: the mover reads a run.sh that says the road's tree file by its
+  # whole name as one asking for the road's clone.
+  why=${here}/out/kept-tree
+  echo "no kept checkout, so a clone and a cold build: $(cat "${why}.txt" 2>&1)" >> "$L"
+  work=${here}/mycelium
+  if [[ ! -d ${work}/.git ]]; then
+    git clone -q https://github.com/Jitsusama/mycelium.git "${work}" >> "$L" 2>&1 ||
+      git clone -q git@github.com:Jitsusama/mycelium.git "${work}" >> "$L" 2>&1
+  fi
+fi
+[[ -z ${ASKSH_TMP:-} ]] || export TMPDIR=${ASKSH_TMP}
+# Four target folders under the kept one, since two cargos on one
+# folder wait on each other's lock. Three are kept from run to run;
+# red-first's is emptied at the end, as it builds in a clone at a path
+# cargo has not seen and so leaves a whole build behind each time.
+K=${CARGO_TARGET_DIR:-${here}/target}/gate
+mkdir -p "${K}"
+# The dev shell's cargo is cargo itself here: the run is on a lent room
+# already.
+export WORK_RUNS_ELSEWHERE=1
+cd "${work}" || {
+  end no-tree
+  exit 1
+}
+# The kept checkout names no remote, so what is fetched is fetched by
+# the repository's own address, whichever of the two this room reaches.
+fetched() {
+  git fetch -q https://github.com/Jitsusama/mycelium.git "$@" >> "$L" 2>&1 ||
+    git fetch -q git@github.com:Jitsusama/mycelium.git "$@" >> "$L" 2>&1
+}
+fetched +refs/heads/main:refs/remotes/origin/main
+lay() {
+  local sha=$1
+  git cat-file -e "${sha}^{commit}" 2>> "$L" || fetched "${sha}"
+  [[ $(git rev-parse HEAD) == "${sha}" ]] || git checkout -q --detach "${sha}" >> "$L" 2>&1
+  [[ $(git rev-parse HEAD) == "${sha}" ]]
+}
+gate=$(git show refs/remotes/origin/main:scripts/merge-gate.sh) || {
+  end no-gate
+  exit 1
+}
+# One step on the target folder named: its words in a file of its own;
+# its rc, seconds and end in the log.
+step() {
+  local name=$1 target=$2 code=0 from=${SECONDS}
+  shift 2
+  CARGO_TARGET_DIR=${target} "$@" > "${here}/out/${name}.out" 2>&1 || code=$?
+  echo "${name}-rc=${code} seconds=$((SECONDS - from)) ended $(date -u +%T)" >> "$L"
+  return "${code}"
+}
+# Checks by name at one commit, built in nix's sandbox on this room, so
+# the keeper keeps them as passed there.
+built() {
+  local sha=$1 log=$2 code=0 drv said
+  shift 2
+  nix-offload there --here --keep-going "github:Jitsusama/mycelium/${sha}" "$@" >> "${log}" 2>&1 || code=$?
+  if ((code != 0)) && ! grep -q 'Cannot build\|test result' "${log}"; then
+    code=0
+    nix-offload there --here --keep-going "git+file://${work}?rev=${sha}" "$@" >> "${log}" 2>&1 || code=$?
+  fi
+  if ((code != 0)); then
+    while read -r drv; do
+      echo "failed-log ${drv}" >> "${log}"
+      said=$(nix log "${drv}" 2>&1) || echo "failed-log: nix log ended $?" >> "${log}"
+      grep -E ' \.\.\. FAILED$|panicked at|error: test failed|targets? failed|^test result: FAILED|^FAIL ' <<< "${said}" |
+        cut -c1-300 >> "${log}"
+    done < <(sed -n "s/^error: Cannot build '\(.*\.drv\)'.*/\1/p" "${log}" | sort -u)
+  fi
+  return "${code}"
+}
+beside() {
+  local name=$1 code=0 from=${SECONDS}
+  shift
+  "$@" || code=$?
+  echo "${name}-rc=${code} seconds=$((SECONDS - from)) ended $(date -u +%FT%TZ)" >> "$L"
+  return "${code}"
+}
+# The keeper's record at one commit, brought out unchanged, its time kept.
+record() {
+  local sha=$1 sum=$2 kept
+  for kept in /var/lib/nix-offload-passed "${XDG_STATE_HOME:-${HOME}/.local/state}/nix-offload/passed"; do
+    if [[ -e ${kept}/${sha} ]]; then
+      cp -p "${kept}/${sha}" "${here}/out/passed-${sha}"
+      sha256sum "${here}/out/passed-${sha}" | cut -d' ' -f1 > "${here}/out/${sum}"
+      echo "passed-from ${kept}/${sha}, last changed $(date -u -r "${kept}/${sha}" +%FT%TZ)" >> "$L"
+    fi
+  done
+}
+ep=
+sp=
+# Started once the lints have passed, beside red-first and the tests:
+# the eleven at the tip, and the tests in nix's sandbox at the head
+# where main's gate holds the head to them.
+after_lints() {
+  local sha=$1 base=$2 asks left owed
+  if [[ ${TIP} =~ ^[0-9a-f]{40}$ ]]; then
+    asks=$(bash -c "${gate}" merge-gate.sh --asks) || return 1
+    mapfile -t eleven <<< "${asks}"
+    git cat-file -e "${TIP}^{commit}" 2>> "$L" || fetched "${TIP}"
+    echo "the eleven at the tip ${TIP}: ${eleven[*]}" >> "$L"
+    beside eleven built "${TIP}" "${here}/out/eleven-${TIP:0:8}.log" "${eleven[@]}" &
+    ep=$!
+  fi
+  owed=$(git diff --name-only "${base}" "${sha}" -- src/share src/node/hub.rs tests/hubs.rs tests/realm | sed -n '1,3p')
+  if [[ -n ${owed} ]]; then
+    left=$(bash -c "${gate}" merge-gate.sh --asks --after | grep 'mycelium-tests-pass-in-dev$') || return 1
+    echo "the head changes ${owed//$'\n'/ }, which main's gate holds to the tests in a debug build, so ${left} is built at the head" >> "$L"
+    beside suite built "${sha}" "${here}/out/suite-${sha:0:8}.log" "${left}" &
+    sp=$!
+  fi
+}
+# One half of the tests, built and then run.
+half() {
+  local name=$1 target=$2 code=0
+  shift 2
+  step "${name}-build" "${target}" nix develop -c cargo test --locked --no-run "$@" || code=1
+  step "${name}" "${target}" nix develop -c cargo test --locked --no-fail-fast "$@" || code=1
+  return "${code}"
+}
+rest() {
+  local code=0
+  half rest "${K}/rest" --bins --test '*' || code=1
+  step doc "${K}/rest" nix develop -c cargo test --locked --no-fail-fast --doc || code=1
+  return "${code}"
+}
+lay "${H}" || {
+  end no-commit
+  exit 1
+}
+base=$(git merge-base refs/remotes/origin/main HEAD) || {
+  end no-base
+  exit 1
+}
+echo "head ${H} base ${base} tip ${TIP} targets under ${K}" >> "$L"
+git log -1 --format='signed %G? %ae' HEAD >> "$L" 2>&1
+# The quick lints come first and one after another: where one is red
+# nothing else is run, so a lint's fault is never said after the tests.
+lint=0
+step fmt "${K}/lint" nix develop -c cargo fmt --check || lint=1
+step counts "${K}/lint" bash nix/counts.sh || lint=1
+step tree "${K}/lint" bash nix/tree.sh || lint=1
+step rumdl "${K}/lint" nix develop -c rumdl check . || lint=1
+if ((lint)); then
+  echo "a quick lint is red, so clippy, red-first, the tests and the eleven were not run" >> "$L"
+  end 1
+  exit 1
+fi
+bad=0
+after_lints "${H}" "${base}" || bad=1
+step clippy "${K}/lint" nix develop -c cargo clippy --all-targets -- -D warnings &
+cp=$!
+step red-first "${K}/rf" nix develop -c bash scripts/red-first.sh "${base}" "${H}" &
+rp=$!
+half lib "${K}/lib" --lib &
+lp=$!
+rest &
+op=$!
+# Clippy ends first of these and its line stands in the log before the
+# tests' lines; the rest run on, so one run says the lint and the tests.
+wait "${cp}" || {
+  bad=1
+  echo "CLIPPY IS RED: mend the lint first; the tests' lines follow" >> "$L"
+}
+wait "${rp}" || bad=1
+wait "${lp}" || bad=1
+wait "${op}" || bad=1
+grep -v '^warning\|Compiling\|Finished\|Running\|^$' "${here}/out/red-first.out" |
+  tail -n 1 | cut -c1-300 >> "$L"
+rm -rf "${K}/rf"
+grep -hE ' \.\.\. FAILED$|panicked at' "${here}/out/lib.out" "${here}/out/rest.out" "${here}/out/doc.out" |
+  cut -c1-300 | sed -n '1,40p' >> "$L"
+# The last step: every test program cargo lists said a result. Cargo
+# lists the library, the bin and each file under tests/; the doc tests
+# are one more.
+listed=$(nix develop -c cargo metadata --no-deps --format-version 1 2>> "$L" |
+  grep -o '"kind":\["\(lib\|bin\|test\)"\]' | grep -c .)
+listed=$((listed + 1))
+said=$(cat "${here}/out/lib.out" "${here}/out/rest.out" "${here}/out/doc.out" | grep -c '^test result:')
+awk -v said="${said}" -v listed="${listed}" '/^test result:/ { p += $4; f += $6 }
+  END { printf "tests: programs %d of %d listed, passed %d, failed %d\n", said, listed, p, f }' \
+  "${here}/out/lib.out" "${here}/out/rest.out" "${here}/out/doc.out" >> "$L"
+if [[ ${said} != "${listed}" ]]; then
+  echo "COUNT IS RED: ${said} test programs said a result and cargo lists ${listed}" >> "$L"
+  bad=1
+fi
+[[ -z ${ep} ]] || wait "${ep}" || bad=1
+[[ -z ${sp} ]] || wait "${sp}" || bad=1
+if [[ -n ${ep} ]]; then
+  echo "eleven: Cannot build said $(grep -c 'Cannot build' "${here}/out/eleven-${TIP:0:8}.log") times" >> "$L"
+  record "${TIP}" passed-sum
+fi
+[[ -z ${sp} ]] || record "${H}" passed-head-sum
+end "${bad}"
+[[ ${bad} == 0 ]]
