@@ -23008,19 +23008,30 @@ impl<S: Store> Shared<S> {
     /// log says so: a guess there could start a session twice.
     ///
     /// A line said before this carry began counts for nothing. A
-    /// carry takes a session's done file only where it was written
-    /// since the carry began ([`through::Through::since`]), so such
-    /// a line under a session's name speaks of an older leaving,
-    /// since which the session ran here again, and bringing it back
-    /// puts back only what stood before this carry. A whole carry
-    /// takes the quest's own trees' done file wherever nothing
-    /// marks it started, whatever its age, so a line under the
-    /// trees' name may speak of the very file this carry asks of:
-    /// passed over, it leaves the trees' start asked of that
-    /// machine twice, which no pi takes up. Both times compared
-    /// are this node's clock, so one set back between a carry's
-    /// beginning and a line said beside it leaves that line
-    /// unread. And inside the hour the node's memory holds the
+    /// carry takes the done file of a session it was told only
+    /// where that was written since the carry began
+    /// ([`through::Through::since`]), so such a line under a
+    /// session's name speaks of an older leaving, since which the
+    /// session ran here again, and bringing it back puts back only
+    /// what stood before this carry. A whole carry takes the
+    /// quest's own trees' done file wherever nothing marks it
+    /// started, whatever its age, so a line under the trees' name
+    /// may speak of the very file this carry asks of. The start is
+    /// asked of that machine again whether the line counts or not
+    /// ([`Self::start`]), which no pi takes up. Passed over, the
+    /// line leaves this ask counted as begun nowhere where this
+    /// node refuses it, places it nowhere, or is answered what
+    /// proves that nothing began ([`CarryStarts::refused_unbegun`]):
+    /// where the carry fails at its start with each of its starts
+    /// counted so
+    /// ([`CarryStarts::none_left`]), it is kept as failed before
+    /// any start and its sessions are brought back
+    /// ([`Self::carry_failed`]), though the first ask may have
+    /// laid the trees there. Both times compared are this node's clock, so one
+    /// set back between a carry's beginning and a line said beside
+    /// it leaves that line unread, and one set back after a line
+    /// was said lets it count for a carry begun after it. And
+    /// inside the hour the node's memory holds the
     /// name, an ask under it by the asker and cell the first was
     /// booked to is one asked again, whichever carry asks it, and
     /// proves nothing either ([`once`]): the hour is for a first

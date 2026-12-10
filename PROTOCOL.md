@@ -9368,15 +9368,24 @@ carry told beside the one that asked: of the same session before
 it left, or a whole one of the same quest, for its own trees'
 start. A
 carry that began after the line was said reads nothing in it: a
-carry takes a session's done file only where it was written since
-the carry began, so the line speaks of a leaving before it, since
-which the session ran here again. A whole carry takes the quest's
-own trees' done file wherever nothing marks it started, whatever
-its age, so a line under the trees' name, passed over so, leaves
-the trees' start asked of that machine twice, which no pi takes
-up. Both times compared are the node's own clock: one set back
-between a carry's beginning and a line said beside it leaves that
-line unread. Inside the hour the node's memory holds the name, an
+carry takes the done file of a session it was told only where
+that was written since the carry began, so the line speaks of a
+leaving before it, since which the session ran here again. A
+whole carry takes the quest's own trees' done file wherever
+nothing marks it started, whatever its age, so a line under the
+trees' name may speak of the very file a later carry asks of.
+That carry asks the trees' start of that machine again whether
+the line counts or not, which no pi takes up. Passed over, the
+line leaves such an ask counted as begun nowhere where this node
+refuses it, places it nowhere, or is answered what proves that
+nothing began: where that carry fails at its start with each of
+its starts counted so, it is kept as failed at `start-unsent`
+and its sessions are brought back, though the first ask may have
+laid the trees on that machine. Both times compared are the
+node's own clock: one set back between a carry's beginning and a
+line said beside it leaves that line unread, and one set back
+after a line was said lets it count for a carry begun after it.
+Inside the hour the node's memory holds the name, an
 ask under it by the same asker for the same cell is one asked
 again whichever carry asks it, and proves nothing either. Where
 that record can't be read, a carry's start counts as
