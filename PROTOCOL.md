@@ -104,7 +104,8 @@ that carries its node's asks, and a node that refuses that line hears
 none.
 A machine's links are read as one, and what a link said goes with it.
 The node's record of the session names those machines, least first,
-as `twice`, and nothing acts on it.
+as `twice`. One thing acts on it: the look for lost lanes, of a lane
+a presence that names this machine shuts out (The Socket).
 
 The mesh's folder may be shared with another account, as a worker
 machine's is with the account its sessions run as, which can then put a
@@ -16020,6 +16021,31 @@ its machine would refuse the whole ask for; the log says once
 `MACHINE's node didn't say the session ID ended there, and a
 presence that names this machine keeps any other machine's word
 of it out, so its lane, held HELD, is told as ended to nobody`.
+Nor is it asked of or told while a link of this node says its
+session lives on that link's machine (`twice`, The Store): the
+store refuses that machine's word of the id while the presence
+stands, and the link that holds the word refused says so once it
+has held it 45 seconds. The going is then forgotten as any is
+whose session stands, and the log says once, for as long as the
+links say the same, `a link here says the session ID lives on
+MACHINES, and a presence that names this machine keeps that word
+of it out, so its lane on MACHINE, held HELD, is told as ended to
+nobody while one says so`. The look at which no link says so
+knows the going anew: it settles again and is asked of and told
+as above, late by as long as a link said so and never dropped.
+What a link says is kept by the link alone, so such a lane's
+going settles from no earlier than this node began: one started
+again asks nothing of it in its first ten minutes, whenever the
+lane went. Four things that leaves. A link that hears its machine
+as a worker judges its word before the store does and drops one
+whose id a presence standing here goes by, so it says nothing
+held twice: a lane whose session lives on a worker of this node,
+as a room is to the node that made it, is still told on `ended`.
+A link keeps 64 such sessions and counts the rest, and one only
+counted holds nothing back. A machine no link of this node
+reaches says nothing, here as on any node. And a link that first
+stands more than ten minutes after this node began, less the 45
+seconds, says so too late for a lane that settled before.
 The look that finds that presence gone knows the lane's going
 anew, from then, where a look of this node since it started saw
 the presence stand: but for the word of a machine the presence
