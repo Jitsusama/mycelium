@@ -79,7 +79,7 @@ mod outbox;
 mod paced;
 mod patch;
 mod reached;
-mod recall;
+pub mod recall;
 pub mod refused;
 mod runs;
 mod said_again;

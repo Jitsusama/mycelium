@@ -36,6 +36,37 @@ pub(super) const CANNOT: &str = "be asked what its sessions wrote";
 /// carry, as its asker is told ([`super::carried::Carries`]).
 pub(super) const CARRIED: &str = "a recall";
 
+/// Whether `why` is how an ask of `machine` is answered where its
+/// link, or its end of it, is too old to carry a recall: words this
+/// machine's own link says, which the other end may say too and
+/// gain nothing by.
+pub(super) fn too_old(machine: &str, why: &str) -> bool {
+    why == format!("{machine}'s mycelium is too old to {CANNOT}")
+        || why == format!("{machine}'s link here is too old to carry {CARRIED}")
+}
+
+/// How a recall asked of another machine went
+/// ([`super::starts::Asks::recall`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Recalled {
+    /// What its node answered: `recalled`, `unread` and
+    /// `unread_why`, as that end passed them on. Nothing in it is
+    /// held to a shape yet.
+    Answered(serde_json::Map<String, Value>),
+    /// Its node or its end refused it, or answered something else,
+    /// in these words: the other end's, as long as it chose.
+    Refused(String),
+    /// No link reaches it now.
+    Unreached,
+    /// Its link is at rest, and none is dialled for a recall.
+    AtRest,
+    /// Its link, or its end of it, is too old to carry one.
+    TooOld,
+    /// It was asked and nothing came: its link dropped, or the time
+    /// its asker waits ran out.
+    Unanswered,
+}
+
 /// The longest ask an end hands its node, in bytes, as it is written:
 /// 64 sessions of eight words of 64 characters fit in less.
 const ASK_LONGEST: usize = 256 * 1024;
@@ -44,7 +75,7 @@ const ASK_LONGEST: usize = 256 * 1024;
 /// bytes, its end counted: a mebibyte of text, each byte written as
 /// two at the most, and the fields about its lines. One past it is
 /// refused whole and unread.
-pub(crate) const ANSWER_LONGEST: usize = 4 * 1024 * 1024;
+const ANSWER_LONGEST: usize = 4 * 1024 * 1024;
 
 /// How long this machine's node is waited on to answer one: the
 /// longest a recall waits for a reader, and five seconds for its

@@ -22,6 +22,7 @@ use crate::client::Client;
 use crate::hold::end::Asker;
 use crate::lend::{Lend, Lent};
 use crate::link::at_rest::AtRest;
+use crate::link::recall::{self, Recalled};
 use crate::link::dial::{Dial, Ssh};
 use crate::placement::Need;
 use crate::share::exchange::Places;
@@ -207,6 +208,10 @@ pub(super) enum Asked {
         session: String,
         held: Option<String>,
     },
+    /// Search what that machine's sessions wrote for what `asked`
+    /// names, a recall as its node reads one. Never asked again: it
+    /// runs a reader there each time.
+    Recall { asked: serde_json::Value },
     /// Have that machine take a signed build.
     Take(Take),
     /// Have that machine take a signed build this machine's node
@@ -759,6 +764,41 @@ impl Asks {
             held: held.map(str::to_owned),
         };
         self.send(machine, asked, Some(ANSWERED_WITHIN)).await
+    }
+
+    /// Asks `machine` what its sessions wrote of what `asked` names,
+    /// a recall as its node reads one, through the link reaching it
+    /// now, and says how that went ([`Recalled`]), waiting `within`
+    /// and no longer.
+    ///
+    /// It rides a link that is up and makes none: a machine at rest
+    /// is said to be so and isn't dialled, since a search is no
+    /// cause to wake one, and one no link reaches is asked nothing.
+    /// It is put once, to one link: an ask its link drops is asked
+    /// of no link again, since each runs a reader there. And it
+    /// holds off no rest asked meanwhile: a link dropped under it
+    /// leaves it unanswered, which its asker says.
+    pub async fn recall(
+        &self,
+        machine: &str,
+        asked: serde_json::Value,
+        within: Duration,
+    ) -> Recalled {
+        if self.at_rest().rests(machine) {
+            return Recalled::AtRest;
+        }
+        let Ok((_, answered)) = self.put(machine, Asked::Recall { asked }, Some(within)) else {
+            return Recalled::Unreached;
+        };
+        match waited(machine, Some(within), answered).await {
+            Ok(Some(Ok(Response::Recalled(found)))) => Recalled::Answered(found),
+            Ok(Some(Err(why))) if recall::too_old(machine, &why) => Recalled::TooOld,
+            Ok(Some(Err(why))) => Recalled::Refused(why),
+            Ok(Some(Ok(_))) => Recalled::Refused(format!(
+                "{machine} answered a recall as none is answered"
+            )),
+            Ok(None) | Err(_) => Recalled::Unanswered,
+        }
     }
 
     /// Asks `machine` to take the signed build `take` names, through the
