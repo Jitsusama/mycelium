@@ -3446,7 +3446,12 @@ The lines are:
     passed on, kept only from the machine that made this one, or from
     a machine whose own way is held as its own word, which is why it
     says that first, a way held as its maker's word counting so only
-    once its machine has said the same way over this very link;
+    once its machine has said the same way over this very link,
+    and only where the record of that maker was laid as this
+    machine was made: a way heard from a maker kept on an end's
+    first word counts so for no end, so on a machine that keeps
+    its maker so a way is passed on by that maker, or by an end
+    whose own way is held as heard from itself;
     an end let in by a key pinned from a way its line says a
     machine passed on, which nothing else held to its name,
     counts so only while the way held is the very way that key

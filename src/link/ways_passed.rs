@@ -762,8 +762,16 @@ impl Passing {
     /// Whether the other end's machine has said its own way over its own
     /// link with this machine, and that way stands as of `now`: the
     /// way kept for it was heard from it, or from `maker`, the
-    /// machine that made this one, and is the one it said over this
-    /// link ([`Self::stands_as_its_makers`]). Where the key that
+    /// machine that made this one by a record laid as it was made,
+    /// and is the one it said over this link
+    /// ([`Self::stands_as_its_makers`]). A way heard from a maker
+    /// kept on an end's own first word ([`Maker::OnItsWord`])
+    /// vouches for no end, as it keeps no end's word alive
+    /// ([`Self::stands_already`]): a room first to say that word
+    /// passed a way on under another's name, and the end its key
+    /// let in, by saying that very way, passed on ways under any
+    /// name not held (our council 000054: F11; the owner's ruling,
+    /// bf130797, 10 December 2026). Where the key that
     /// let the end in was pinned from a way its line names the
     /// passer of, and nothing else held it to its name
     /// ([`Self::named_ahead`]), the way kept vouches for it only
@@ -790,7 +798,7 @@ impl Passing {
             return true;
         }
         let said = (self.told.get(&self.other)).is_some_and(|(way, _)| *way == held.way);
-        said && maker.another().is_some_and(|made| made == held.from)
+        said && matches!(maker, Maker::Another(made) if *made == held.from)
     }
 }
 
