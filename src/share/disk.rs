@@ -467,8 +467,9 @@ pub(super) fn is_name_byte(byte: u8) -> bool {
 /// session's write landing in between would be taken for this one, and
 /// never cross.
 ///
-/// The file is made at `mode`, or at the mode `path` has already, and only
-/// then written, so a secret is never readable by more than it should be.
+/// The file is made at `mode`, or at the mode `path` has already, as
+/// [`with_its_group`] lays it, and only then written, so a secret is
+/// never readable by more than it should be.
 fn staged_write(path: &Path, bytes: &[u8], mode: Option<u32>) -> io::Result<Option<Seen>> {
     let folder = path
         .parent()
@@ -488,6 +489,7 @@ fn staged_write(path: &Path, bytes: &[u8], mode: Option<u32>) -> io::Result<Opti
             .ok()
             .map(|held| held.permissions().mode() & PERMISSIONS),
     };
+    let mode = mode.map(|mode| with_its_group(folder, mode));
     // One left by an earlier process of the same id would keep its mode.
     let _ = fs::remove_file(&staged);
     let mut options = fs::OpenOptions::new();
@@ -508,6 +510,22 @@ fn staged_write(path: &Path, bytes: &[u8], mode: Option<u32>) -> io::Result<Opti
         let _ = fs::remove_file(&staged);
     })?;
     written
+}
+
+/// `mode` as a file is laid at in `folder`: with its group's write
+/// where the folder lets its group write, is not sticky, and `mode`
+/// lets the group read and the owner write. Where a node and its
+/// sessions are two accounts of one group, a session could else put
+/// a file the node laid aside for another and not write in it.
+/// Whoever may write such a folder may do that much already, so it
+/// gives the group no more.
+fn with_its_group(folder: &Path, mode: u32) -> u32 {
+    let shared = fs::metadata(folder).is_ok_and(|held| held.permissions().mode() & 0o1020 == 0o020);
+    if shared && mode & 0o240 == 0o240 {
+        mode | 0o020
+    } else {
+        mode
+    }
 }
 
 /// The bits of a mode that say who may read, write and run a file.
