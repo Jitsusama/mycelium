@@ -1618,8 +1618,9 @@ fn ordered_at(carry: &Value) -> Option<jiff::Timestamp> {
 
 /// Where `carries` lead the session `id` from `on`, and none where
 /// they lead it nowhere from there. They are read by what each
-/// says it is from and to and by when it was ordered, never by how
-/// the node says each stands: a node judges that from where it
+/// says it is from and to and by when it was ordered, and but in
+/// the one place below never by how the node says each stands: a
+/// node judges that from where it
 /// sees the id run as it is asked, the very listing a window would
 /// follow, so a carry's standing vouches for nothing the listing
 /// doesn't say itself, and the first carry of a session carried on
@@ -1628,13 +1629,18 @@ fn ordered_at(carry: &Value) -> Option<jiff::Timestamp> {
 /// ones from where the last led, the oldest that itself led on
 /// takes the session on: one that is to `on`, or that a later
 /// carry is from where it is to. Where none of them led on, the
-/// one that is to `listed`, the machine the node lists the
-/// session on, does: of two ordered from one machine the session
-/// went by one, and the other reads to a node that sees the
-/// session elsewhere as carrying, never as failed or unused, so
-/// the newest of them led a window two machines behind away from
-/// where its session was listed (our council 000144). Where none
-/// is to `listed`, or none was given, the newest does: the one
+/// one that is to `listed`, the machine the join heard the
+/// session listed on, does, where the node says it arrived: of
+/// two ordered from one machine the session went by one, and the
+/// other reads to a node that sees the session elsewhere as
+/// carrying, never as failed or unused, so the newest of them led
+/// a window two machines behind away from where its session was
+/// listed (our council 000144). That it arrived is asked there
+/// alone: an id may be listed on two machines, as where a seat
+/// says it, and the node says a carry arrived only where it sees
+/// the session run at its end, so a listing the node's own sight
+/// does not bear out picks no carry (our council 000146). Where
+/// none is so, or no `listed` was given, the newest does: the one
 /// ordered again after a step that failed is the one that took
 /// the session (our council 000139). And so again, and they lead
 /// to where the last of those is to, nowhere where that is `on`
@@ -1648,6 +1654,11 @@ fn ordered_at(carry: &Value) -> Option<jiff::Timestamp> {
 /// `listed`, so a seat left on it that orders a carry of the id
 /// and is listed at that carry's end is followed, and one that
 /// orders it back to `on` leads nowhere (our council 000142).
+/// Something at the end of an older carry from that machine,
+/// ordering nothing, that says the id where the node sees it run
+/// is followed too: the carries cannot tell a carry the session
+/// went by from one it did not, where the node sees the id at its
+/// end (our council 000146).
 /// A carry back to `on` whose step failed reads as one that took
 /// the session back, as it did to the walk before this one: they
 /// lead nowhere though one ordered again after it took the
@@ -1669,6 +1680,13 @@ fn led_from<'carries>(
     fn said<'carry>(carry: &'carry Value, field: &str) -> Option<&'carry str> {
         carry.get(field).and_then(Value::as_str)
     }
+    /// A later carry: where it is from and to, and whether the
+    /// node says it arrived.
+    struct Leg<'carry> {
+        from: &'carry str,
+        to: &'carry str,
+        arrived: bool,
+    }
     let mut of_it: Vec<&Value> = carries
         .iter()
         .filter(|carry| said(carry, "session") == Some(id))
@@ -1679,31 +1697,37 @@ fn led_from<'carries>(
         .iter()
         .rposition(|carry| said(carry, "from") == Some(on))?;
     let mut led = said(of_it.get(first).copied()?, "to")?;
-    let legs: Vec<(&str, &str)> = of_it
+    let legs: Vec<Leg> = of_it
         .iter()
         .copied()
         .skip(first + 1)
-        .filter_map(|carry| Some((said(carry, "from")?, said(carry, "to")?)))
+        .filter_map(|carry| {
+            Some(Leg {
+                from: said(carry, "from")?,
+                to: said(carry, "to")?,
+                arrived: said(carry, "state") == Some("arrived"),
+            })
+        })
         .collect();
     let mut later = legs.as_slice();
     while led != on {
-        let led_on = |(at, to): &(usize, &str)| {
-            *to == on || later.iter().skip(at + 1).any(|(from, _)| from == to)
+        let led_on = |(at, leg): &(usize, &Leg)| {
+            leg.to == on || later.iter().skip(at + 1).any(|next| next.from == leg.to)
         };
-        let from_there: Vec<(usize, &str)> = later
+        let from_there: Vec<(usize, &Leg)> = later
             .iter()
             .enumerate()
-            .filter(|(_, (from, _))| *from == led)
-            .map(|(at, (_, to))| (at, *to))
+            .filter(|(_, leg)| leg.from == led)
             .collect();
-        let next = from_there
-            .iter()
-            .find(|leg| led_on(leg))
-            .or_else(|| from_there.iter().rfind(|(_, to)| Some(*to) == listed));
-        let Some(&(at, to)) = next.or(from_there.last()) else {
+        let next = from_there.iter().find(|leg| led_on(leg)).or_else(|| {
+            from_there
+                .iter()
+                .rfind(|(_, leg)| leg.arrived && Some(leg.to) == listed)
+        });
+        let Some(&(at, leg)) = next.or(from_there.last()) else {
             break;
         };
-        led = to;
+        led = leg.to;
         later = later.split_at(at + 1).1;
     }
     (led != on).then_some(led)
