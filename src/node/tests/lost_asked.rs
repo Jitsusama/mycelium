@@ -16,7 +16,7 @@ use tokio::io::{BufReader, Lines};
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 
 use super::carried::{carried, heard, said};
-use super::told_lost::{booked, lane_on, looks_in, runs_here, told_lost};
+use super::told_lost::{booked, lane_on, looks_in, runs_here, started, told_lost};
 use super::*;
 
 /// The node's side of a link's `Carry` connection, as a test holds
@@ -369,5 +369,61 @@ async fn an_unknown_told_so_is_never_counted_or_worded_as_a_loss() {
     assert!(
         said.iter().any(|line| line == counts),
         "and the log counts it among those not confirmed: {said:?}"
+    );
+}
+
+// A lane on a machine no link reaches, nor rests from, waits on
+// nothing: there is no node to ask, so it is told at the look that
+// finds it, in the words it was told in before there was an ask,
+// and the log counts it as it did.
+#[tokio::test]
+async fn a_lane_on_a_machine_no_link_reaches_is_told_at_the_look_that_finds_it_as_before() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    booked(dir.path(), "tern", "g1", &json!({}));
+    let store = Memory::default();
+    runs_here(&store, "OAR001");
+    gone_from_tern(&store, ("0g01", "LANE01"), "g1");
+
+    let skiff = started(dir.path(), &store);
+    looks_in(&skiff, 0);
+    let told = told_lost(&store);
+    assert_eq!(told.len(), 1, "its starter is told at that look: {told:?}");
+    let lane = listed(&told[0], "LANE01");
+    assert!(
+        lane.contains(
+            "it ended, and how is kept on tern, not said to this node; its presence was \
+             last written at"
+        ),
+        "in the words it was told in before: {lane}"
+    );
+    let said = crate::lines::said();
+    assert!(
+        said.iter()
+            .any(|line| line == "told OAR001 of 1 lanes ended with no end asked"),
+        "and the log counts it as it did, saying nothing of an ask: {said:?}"
+    );
+}
+
+// An ask is made for a finding that waits on it and for no other. A
+// lane with no cell here to tell has none, and neither has one whose
+// going has yet to settle, so the machine of each is asked nothing.
+#[tokio::test]
+async fn a_lane_with_no_cell_here_to_tell_or_yet_to_settle_has_its_machine_asked_nothing() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    booked(dir.path(), "tern", "h1", &json!({"started_by": "OAR009"}));
+    booked(dir.path(), "tern", "h2", &json!({}));
+    let store = Memory::default();
+    runs_here(&store, "OAR001");
+    gone_from_tern(&store, ("0h01", "LANE01"), "h1");
+    lane_on(&store, ("0h02", "LANE02"), ("tern", "h2"), 2);
+    store.remove_presence("0h02", "tern").expect("let go");
+
+    let (skiff, (mut lines, _writing)) = skiff_linked(dir.path(), &store, &terns_end()).await;
+    looks_in(&skiff, 1);
+    assert!(handed_nothing(&mut lines).await, "tern is asked of neither");
+    assert_eq!(
+        told_lost(&store),
+        Vec::<String>::new(),
+        "and nobody is told of either"
     );
 }
