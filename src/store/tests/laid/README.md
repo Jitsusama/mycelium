@@ -47,3 +47,11 @@ of it that shares its helpers:
   machine, goes to the whole of it, withdraws another's or is a node's
   alone to write, and no more or longer targets than a worker's
   session may name; and what a worker's session may say is taken.
+- `stray.rs`: what becomes of a presence file laid by hand that
+  names a machine no record is kept of, as one naming this machine
+  itself is. One the store reads, in a folder of the account's alone
+  or the account's own in a shared one, is marked out of reach at a
+  node's start and taken away by the first look past a day; one
+  another account laid in a shared folder is read as none, never
+  marked and left where it lies. The memory store does as the
+  folders do for the first.
