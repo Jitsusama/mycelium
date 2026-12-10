@@ -31,8 +31,14 @@
 //! no room beside this one, to no machine this one made, and from
 //! the person's own machine to none. A few are read at once and the
 //! next is refused, never held to wait.
+//!
+//! The person's own ask reaches further ([`afar`]): a session the
+//! record shows on another machine is asked of that machine, over
+//! the link that reaches it, and the answers are merged into one.
 
-use std::collections::HashSet;
+pub(super) mod afar;
+
+use std::collections::HashMap;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -177,11 +183,14 @@ impl Sought {
 /// Why an answer leaves a session unread, said beside its id as
 /// `unread_why`: one of these fixed lines, 96 characters at most,
 /// and never a word a reader or an asker wrote. The first that
-/// holds of a session, in this order, is the one said.
+/// holds of a session, in this order, is the one said. Of a session
+/// asked of another machine, the line says that its machine is why
+/// and never a word that machine wrote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Unread {
     /// The record shows it on another machine, so this machine's
-    /// reader was not asked of it.
+    /// reader was not asked of it: said to a link's ask, which
+    /// reaches no further.
     Elsewhere,
     /// This machine's configuration names no reader.
     NoReader,
@@ -197,7 +206,54 @@ enum Unread {
     Misshapen,
     /// The answer held a mebibyte of text before it.
     Past,
+    /// No link reaches the machine the record shows it on.
+    Unreached,
+    /// That machine's link is at rest, and none is dialled to
+    /// search.
+    AtRest,
+    /// That machine's build, or its link's, carries no recall.
+    TooOld,
+    /// That machine is being asked a recall by this node already.
+    Asking,
+    /// That machine was asked and nothing came in the ask's wait.
+    Unanswered,
+    /// That machine reads this one as not the one that made it.
+    NotItsMaker,
+    /// That machine is reading as many recalls as it reads at once.
+    BusyThere,
+    /// That machine refused the ask for another reason; the log
+    /// says that it did.
+    Refused,
+    /// That machine left it unread for this reason of its own.
+    There(There),
 }
+
+/// Why another machine left a session unread, as it said it: each
+/// one of the lines a machine says of its own reader.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum There {
+    /// It shows the session on another machine still.
+    Elsewhere,
+    /// It names no reader.
+    NoReader,
+    /// Its reader was not done in time.
+    Late,
+    /// Its reader answered nothing.
+    Failed,
+    /// Its reader left the session out.
+    LeftOut,
+    /// Its reader's answer, or its own, was out of shape.
+    Misshapen,
+    /// Its answer held a mebibyte of text before it.
+    Past,
+    /// It said nothing of the session, or a line this build doesn't
+    /// know.
+    Unsaid,
+}
+
+/// What one machine said of one session: its lines in shape
+/// ([`shaped`]), or why it is unread.
+type Found = Result<(Vec<(Value, usize)>, Value), Unread>;
 
 impl Unread {
     /// The line an answer says for it.
@@ -210,7 +266,40 @@ impl Unread {
             Self::LeftOut => "left out by its reader",
             Self::Misshapen => "its answer was out of shape",
             Self::Past => "past a mebibyte of text",
+            Self::Unreached => "no link reaches its machine",
+            Self::AtRest => "its machine's link is at rest",
+            Self::TooOld => "its machine's build carries no recall",
+            Self::Asking => "its machine is being asked already",
+            Self::Unanswered => "its machine answered nothing in time",
+            Self::NotItsMaker => "its machine answers only the machine that made it",
+            Self::BusyThere => "its machine is reading four recalls already",
+            Self::Refused => "refused by its machine",
+            Self::There(There::Elsewhere) => "its machine says it is on another",
+            Self::There(There::NoReader) => "no reader on its machine",
+            Self::There(There::Late) => "not in time on its machine",
+            Self::There(There::Failed) => "its machine's reader answered nothing",
+            Self::There(There::LeftOut) => "left out by its machine's reader",
+            Self::There(There::Misshapen) => "its answer was out of shape on its machine",
+            Self::There(There::Past) => "past a mebibyte of text on its machine",
+            Self::There(There::Unsaid) => "unread on its machine",
         }
+    }
+
+    /// Why another machine left a session unread, where it said
+    /// `why`: the line of this build's that it is, and else that
+    /// it is unread there.
+    fn there(why: Option<&str>) -> Self {
+        let known = [
+            (Self::Elsewhere, There::Elsewhere),
+            (Self::NoReader, There::NoReader),
+            (Self::Late, There::Late),
+            (Self::Failed, There::Failed),
+            (Self::LeftOut, There::LeftOut),
+            (Self::Misshapen, There::Misshapen),
+            (Self::Past, There::Past),
+        ];
+        let said = known.iter().find(|(here, _)| Some(here.said()) == why);
+        Self::There(said.map_or(There::Unsaid, |(_, there)| *there))
     }
 }
 
@@ -285,28 +374,25 @@ impl Ask {
         })
     }
 
-    /// The answer to this ask, where a reader `said` what it did, or
-    /// why it said nothing, of the sessions `asked` lets by: each of
-    /// those it answered in shape ([`shaped`]), as it first answered
-    /// it, in the order asked, until the text of their lines would
-    /// pass [`TEXT_MOST`]; and as unread every other session the ask
-    /// names, each with why ([`Unread`]).
-    fn answered(
-        &self,
-        said: Result<&Value, Unread>,
-        asked: impl Fn(&str) -> bool,
-    ) -> Map<String, Value> {
-        let said = said.map(|said| said.get("recalled").and_then(Value::as_array));
-        // What the reader said of one session, in shape.
-        let of = |id: &str| {
-            if !asked(id) {
-                return Err(Unread::Elsewhere);
-            }
-            let named = |one: &&Value| one.get("id").and_then(Value::as_str) == Some(id);
-            let entry = said?.and_then(|said| said.iter().find(named));
-            let entry = entry.ok_or(Unread::LeftOut)?;
-            shaped(entry, self.most).ok_or(Unread::Misshapen)
-        };
+    /// What this machine's reader, which `said` what it did or why
+    /// it said nothing, said of the session `id`, in shape
+    /// ([`shaped`]) and as it first answered it.
+    fn here(&self, said: Result<&Value, Unread>, id: &str) -> Found {
+        let said = said?.get("recalled").and_then(Value::as_array);
+        let named = |one: &&Value| one.get("id").and_then(Value::as_str) == Some(id);
+        let entry = said.and_then(|said| said.iter().find(named));
+        let entry = entry.ok_or(Unread::LeftOut)?;
+        shaped(entry, self.most).ok_or(Unread::Misshapen)
+    }
+
+    /// The answer to this ask, where `of` gives what was found of
+    /// each session it names, whichever machine was asked: each
+    /// session found, in the order asked, until the text of their
+    /// lines would pass [`TEXT_MOST`]; and as unread every other,
+    /// each with why ([`Unread`]). One bound holds over the whole
+    /// answer, so machines that each answered within it are cut to
+    /// it together.
+    fn answered(&self, mut of: impl FnMut(&str) -> Found) -> Map<String, Value> {
         let (mut recalled, mut unread) = (Vec::new(), Vec::new());
         let mut why = Map::new();
         let mut left = Some(TEXT_MOST);
@@ -385,7 +471,28 @@ pub(super) async fn answer(
     ask: &Ask,
     asked: impl Fn(&str) -> bool,
 ) -> Map<String, Value> {
-    let said = match (words.split_first(), ask.handed(&asked)) {
+    let said = said_here(words, ask, &asked).await;
+    let said = said.as_ref().map_err(|unread| *unread);
+    ask.answered(|id| {
+        if asked(id) {
+            ask.here(said, id)
+        } else {
+            Err(Unread::Elsewhere)
+        }
+    })
+}
+
+/// What this machine's reader, run by `words`, says of the sessions
+/// of `ask` that `asked` lets by, or why it said nothing: that this
+/// machine names no reader, where `words` is empty. A reader that
+/// answers nothing is said in the log, with how it failed and no
+/// more.
+async fn said_here(
+    words: &[String],
+    ask: &Ask,
+    asked: impl Fn(&str) -> bool,
+) -> Result<Value, Unread> {
+    match (words.split_first(), ask.handed(&asked)) {
         (Some(reader), Some(handed)) => {
             let within = Duration::from_millis(ask.within);
             run(reader, &handed, within).await.map_err(|(unread, why)| {
@@ -397,22 +504,21 @@ pub(super) async fn answer(
         // and each of its sessions is said to be elsewhere before
         // this is read.
         _ => Err(Unread::NoReader),
-    };
-    ask.answered(said.as_ref().map_err(|unread| *unread), asked)
+    }
 }
 
 /// The sessions of `sessions`, the record's, that it shows on
-/// another machine than `here`: a recall of one is not this
-/// machine's reader's to answer. The record keeps one machine for a
-/// session, so one two machines say, as around a carry, is where it
-/// was last said to be.
+/// another machine than `here`, each with that machine: a recall of
+/// one is not this machine's reader's to answer. The record keeps
+/// one machine for a session, so one two machines say, as around a
+/// carry, is where it was last said to be.
 pub(super) fn elsewhere<'a>(
     sessions: impl Iterator<Item = &'a crate::record::Session>,
     here: &str,
-) -> HashSet<String> {
+) -> HashMap<String, String> {
     sessions
         .filter(|one| one.machine != here)
-        .map(|one| one.id.clone())
+        .map(|one| (one.id.clone(), one.machine.clone()))
         .collect()
 }
 
@@ -588,14 +694,22 @@ impl<S: Store> Shared<S> {
         let (from, made) = (asked.from.as_str(), asked.proven && asked.made);
         let ((by, claims, _), _) = self.judged_noting().await?;
         let its_makers = self.keeps_a_maker() && self.is_its_makers((made, from), by, &claims);
+        // Its asker names it, so it is said only where it is shaped
+        // as a machine's name, and quoted.
+        let named = if crate::ssh::shaped_as_a_machine(from) {
+            format!("{from:?}")
+        } else {
+            "an asker under no machine's name".to_owned()
+        };
         if let Some(why) = its_makers.then(|| self.unread_as_its_maker(from)).flatten() {
-            // Quoted, since its asker names it.
-            let unread = format!(
-                "recall: {from:?} isn't read as the machine that made this one, so it is \
-                 answered nothing of what this machine's sessions wrote: {why}; said once"
-            );
-            if self.untold.first(&unread) {
-                said!("{unread}");
+            // Said once for the reason, whoever asks: the reason is
+            // this machine's own, and the name its asker's.
+            if self.untold.first(&format!("recall, not its maker: {why}")) {
+                said!(
+                    "recall: {named} isn't read as the machine that made this one, so it \
+                     is answered nothing of what this machine's sessions wrote: {why}; \
+                     said once for this reason, whoever asks"
+                );
             }
             return Err(ONLY_ITS_MAKER.to_owned());
         }
@@ -613,16 +727,14 @@ impl<S: Store> Shared<S> {
         let Ok(_reading) = self.recalls_afar.try_acquire() else {
             return Err(AFAR_BUSY.to_owned());
         };
-        // Quoted, since its asker names it.
-        let answered = format!(
-            "recall: {from:?}, the machine that made this one, is answered what this \
-             machine's sessions wrote, as it asks over its link; said once"
-        );
-        if self.untold.first(&answered) {
-            said!("{answered}");
+        if self.untold.first("recall, answered its maker") {
+            said!(
+                "recall: {named}, the machine that made this one, is answered what this \
+                 machine's sessions wrote, as it asks over its link; said once"
+            );
         }
         let elsewhere = elsewhere(self.lock().state.each_session(), &self.machine);
-        let found = answer(&self.recalls, &ask, |id| !elsewhere.contains(id)).await;
+        let found = answer(&self.recalls, &ask, |id| !elsewhere.contains_key(id)).await;
         Ok(Response::Recalled(found))
     }
 }

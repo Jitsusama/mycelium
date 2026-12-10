@@ -793,6 +793,9 @@ impl Asks {
         match waited(machine, Some(within), answered).await {
             Ok(Some(Ok(Response::Recalled(found)))) => Recalled::Answered(found),
             Ok(Some(Err(why))) if recall::too_old(machine, &why) => Recalled::TooOld,
+            Ok(Some(Err(why))) if recall::refused_as_no_maker(machine, &why) => {
+                Recalled::NotItsMaker
+            }
             Ok(Some(Err(why))) => Recalled::Refused(why),
             Ok(Some(Ok(_))) => Recalled::Refused(format!(
                 "{machine} answered a recall as none is answered"

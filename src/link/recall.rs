@@ -56,6 +56,9 @@ pub enum Recalled {
     /// Its node or its end refused it, or answered something else,
     /// in these words: the other end's, as long as it chose.
     Refused(String),
+    /// Its end of the link doesn't vouch that this machine made it,
+    /// and says what its sessions wrote to no other.
+    NotItsMaker,
     /// No link reaches it now.
     Unreached,
     /// Its link is at rest, and none is dialled for a recall.
@@ -65,6 +68,21 @@ pub enum Recalled {
     /// It was asked and nothing came: its link dropped, or the time
     /// its asker waits ran out.
     Unanswered,
+}
+
+/// What the end of `here` answers a recall from an end it doesn't
+/// vouch made its machine.
+fn not_its_maker(here: &str) -> String {
+    format!(
+        "{here} says what its sessions wrote only to the machine that made it, over a link \
+         a key a hand pinned proved, which this one isn't"
+    )
+}
+
+/// Whether `why` is how the end of `machine` refuses a recall from
+/// an end it doesn't vouch made it.
+pub(super) fn refused_as_no_maker(machine: &str, why: &str) -> bool {
+    why == not_its_maker(machine)
 }
 
 /// The longest ask an end hands its node, in bytes, as it is written:
@@ -146,13 +164,7 @@ impl<S: Store> End<S> {
         let here = &self.here;
         let reading = Arc::clone(&self.recalling.reading);
         let node = if !self.vouches_for_its_maker() {
-            Err((
-                NOT_ITS_MAKER,
-                format!(
-                    "{here} says what its sessions wrote only to the machine that made it, \
-                     over a link a key a hand pinned proved, which this one isn't"
-                ),
-            ))
+            Err((NOT_ITS_MAKER, not_its_maker(here)))
         } else if asked.to_string().len() > ASK_LONGEST {
             Err((
                 ASKED_LONG,

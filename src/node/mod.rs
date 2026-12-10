@@ -6807,6 +6807,9 @@ struct Shared<S> {
     /// The turns of the recalls asked over links that this node
     /// reads at once, one each ([`recall::AFAR_AT_ONCE`]).
     recalls_afar: Arc<tokio::sync::Semaphore>,
+    /// The machines it is asking a recall of now, each asked one
+    /// at a time (`recall::afar`).
+    recalling: Arc<recall::afar::Asking>,
     /// The account its fences' launchers run what it starts as, where it
     /// is another than the node's own, as a worker machine's is
     /// (`worker`); none otherwise, and then no folder is judged for it.
@@ -10115,6 +10118,7 @@ impl<S: Store> Shared<S> {
             secret_asks: secret_asks::Asking::new(secret_asks).map(Arc::new),
             recalls: recalls.into(),
             recalls_afar: Arc::new(tokio::sync::Semaphore::new(recall::AFAR_AT_ONCE)),
+            recalling: Arc::default(),
             launches_as,
             launches_home: launches_as.and_then(enters::home_of),
             spoken: Arc::default(),
@@ -14959,9 +14963,10 @@ impl<S: Store> Shared<S> {
     /// is run ([`recall::Ask::read`]). This machine's reader is asked of
     /// each session the ask names but those the record shows on
     /// another machine, so of one that ended or was never heard of
-    /// too, whose log may lie here. A session on another machine is
-    /// unread: no link carries a recall yet. Nothing of the ask or
-    /// its answer is kept.
+    /// too, whose log may lie here. A session the record shows on
+    /// another machine is asked of that machine, over the link that
+    /// reaches it now, at once with this machine's reader
+    /// ([`recall::afar`]). Nothing of the ask or its answer is kept.
     async fn recall(
         &self,
         asked: &serde_json::Value,
@@ -14992,7 +14997,8 @@ impl<S: Store> Shared<S> {
             .map_err(|error| format!("who asks couldn't be told: {error}"))??;
         let ask = recall::Ask::read(asked)?;
         let elsewhere = recall::elsewhere(self.lock().state.each_session(), &self.machine);
-        Ok(recall::answer(&self.recalls, &ask, |id| !elsewhere.contains(id)).await)
+        let links = (&self.asks, &self.recalling, &*self.untold);
+        Ok(recall::afar::answer(&self.recalls, &ask, &elsewhere, links).await)
     }
 
     /// Updates `machine` to its configuration's main: this one through its
