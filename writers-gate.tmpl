@@ -7,10 +7,14 @@
 # the quick lints one after another; then, BESIDE one another and each
 # on a target folder of its own, clippy, red-first, a type-check for a
 # Mac, the library's own tests, and the bin's tests with every file
-# under tests/ and the doc tests after them; beside those, the eleven a
-# merge waits for at the
-# made tip, or, where no tip is named, the eleven but clippy at the
-# head; and the tests in nix's sandbox at the head where the merge rule
+# under tests/ and the doc tests after them; beside those, the checks a
+# merge waits for (twelve since main's 1036th, eleven before it) at the
+# made tip, as main's gate names them, or, where no tip is named, those
+# the head's OWN gate names, but clippy and the Mac's type-check, which
+# cargo runs here, at the head (a head cut before a check joined main's
+# list holds no such check in its flake: FCF1K1's fault of the cut
+# before this one, whose step asked main's twelve of a tree of eleven
+# and ended 1 in seconds); and the tests in nix's sandbox at the head where the merge rule
 # owes them (KP0L6A, 58bc4503): where the head changes src/share,
 # src/node/hub.rs, tests/hubs.rs or tests/realm, and where a line the
 # head adds to a test names a file nix's sandbox does not hold or runs
@@ -53,6 +57,13 @@
 # compiler for the Mac's NEON code, and two programs that only write
 # an empty file stand where it asks a compiler and an archiver: a
 # type-check reads the work of neither.
+# SINCE MAIN'S 1036th (10 December 2026, KP0L6A ba585bca) main's own
+# check, `mycelium-type-checks-for-a-mac`, is one of the twelve a merge
+# waits for, so WHERE A TIP IS NAMED and main's gate names that check
+# among those built at the tip, THIS STEP FALLS AWAY, said in the log
+# in one line: the tip is type-checked for a Mac by the twelve, once.
+# It STAYS for a head with no tip, and for a tip wherever main's gate
+# does not name the check among those a merge waits for.
 #
 # MEASURED as its second version, twice, on 9 December 2026, on rooms of 88
 # cores with other runs beside it. With a tip named and no tests owed
@@ -82,6 +93,21 @@
 # 1017th) red by the step alone in 214 s, every other step rc 0; no
 # tip named (d88286d0) the head read, rc 0; the shell's read of its
 # own library made empty, NOT RUN said and rc 0.
+# AS MENDED on 10 December 2026, the fourth version (a head asked its
+# OWN gate's list where no tip is named; the Mac's step falling away
+# to the tip's twelfth check where one is), three arms, each rc 0: a
+# head cut before the 1036th with no tip (46ba2d45, room ...687230,
+# 00:17Z) asked 11 checks where main's gate names 12, at-head 212 s,
+# the Mac's step 181 s, 7 min 29 s whole (449 s), 73 programs of 73,
+# 9090 passed; a head with its tip (55a60be1 and de807a2c, room
+# ...686075, 00:27Z) the twelve at the tip 203 s, the Mac's step not
+# run and said so in one line, 8 min 25 s whole (505 s), 9092 passed;
+# a head cut after the 1036th with no tip (55a60be1, the same room,
+# 00:37Z, its folders warm) asked 12 of 12, at-head 197 s, the Mac's
+# step 174 s, 4 min 54 s whole (294 s). That last arm's first run
+# (room ...687230, load 35 to 40) was red by one library test that
+# raced, every step of this run as cut: it was laid once more, whole,
+# by KP0L6A's word (664f44bd), which makes no rule of it.
 #
 # Fill in three: @ASKER@, your address; @HEAD@, the head's whole sha,
 # in the opening line that lays the checkout and in H; @TIP@, the made
@@ -240,18 +266,29 @@ hp=
 # where no tip is named and the tests in nix's sandbox where the merge
 # rule owes them.
 after_lints() {
-  local sha=$1 base=$2 asks left owed named
+  local sha=$1 base=$2 asks left owed named its own
   local -a eleven heads=()
   asks=$(bash -c "${gate}" merge-gate.sh --asks) || return 1
   mapfile -t eleven <<< "${asks}"
   if [[ ${TIP} =~ ^[0-9a-f]{40}$ ]]; then
     git cat-file -e "${TIP}^{commit}" 2>> "$L" || fetched "${TIP}"
-    echo "the eleven at the tip ${TIP}: ${eleven[*]}" >> "$L"
+    echo "the ${#eleven[@]} checks a merge waits for, as main's gate names them, at the tip ${TIP}: ${eleven[*]}" >> "$L"
     beside eleven built "${TIP}" "${here}/out/eleven-${TIP:0:8}.log" "${eleven[@]}" &
     ep=$!
   else
-    mapfile -t heads < <(printf '%s\n' "${eleven[@]}" | grep -v 'mycelium-passes-clippy$')
-    echo "no tip is named, so the eleven but clippy, which cargo runs here, are built at the head: ${heads[*]}" >> "$L"
+    # At a head the head's own gate names what its flake holds: main's
+    # list may name a check that joined it after the head was cut.
+    its=$(git show "${sha}:scripts/merge-gate.sh" 2>> "$L") || its=
+    own=
+    [[ -z ${its} ]] || own=$(bash -s -- --asks <<< "${its}" 2>> "$L") || own=
+    if [[ -n ${own} ]] && ! grep -qv '^checks\.x86_64-linux\.[a-z0-9-][a-z0-9-]*$' <<< "${own}"; then
+      mapfile -t eleven <<< "${own}"
+      echo "no tip is named, so the head's own gate is asked what a merge waits for: ${#eleven[@]} checks (main's gate names $(wc -l <<< "${asks}"))" >> "$L"
+    else
+      echo "no tip is named and the head's own gate did not say its list, so main's is asked of the head" >> "$L"
+    fi
+    mapfile -t heads < <(printf '%s\n' "${eleven[@]}" | grep -v 'mycelium-passes-clippy$\|mycelium-type-checks-for-a-mac$')
+    echo "those but clippy and the Mac's type-check, which cargo runs here, are built at the head: ${heads[*]}" >> "$L"
   fi
   owed=$(git diff --name-only "${base}" "${sha}" -- src/share src/node/hub.rs tests/hubs.rs tests/realm | sed -n '1,3p')
   named=$(outside "${base}" "${sha}")
@@ -284,6 +321,11 @@ after_lints() {
 # exports and where it stands stay its own.
 mac() {
   local code=0 path host each name sys=${here}/mac src=${work} flake=. what="the head"
+  if [[ ${TIP} =~ ^[0-9a-f]{40}$ ]] &&
+    bash -c "${gate}" merge-gate.sh --asks 2>> "$L" | grep -q 'mycelium-type-checks-for-a-mac$'; then
+    echo "mac: a tip is named and main's gate names checks.x86_64-linux.mycelium-type-checks-for-a-mac among those built at it, so the tip ${TIP:0:12} is type-checked for a Mac on Linux by that check and this step is not run; its rc is the tip's checks' rc" >> "$L"
+    return 0
+  fi
   if [[ ${TIP} =~ ^[0-9a-f]{40}$ ]]; then
     src=${K}/mac-src
     flake=path:${src}
