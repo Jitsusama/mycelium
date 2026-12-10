@@ -34049,6 +34049,143 @@ mod tests {
         );
     }
 
+    // On 10 December 2026 seats on three rooms could put a note the
+    // share had laid aside for another and could not write in it: the
+    // node there runs as one account and its seats as another of the
+    // same group, and a file landed at the mode its sender said,
+    // whatever its folder gave the group.
+    #[test]
+    fn a_file_laid_where_its_folder_lets_the_group_write_is_the_groups_to_write() {
+        use std::os::unix::fs::PermissionsExt;
+        const NOTE: &str = "attachments/note.md";
+        const SECRET: &str = "attachments/secret.md";
+        let at = |machine: &Machine, path: &str| machine.places.quests.join(QUEST).join(path);
+        let mode = |machine: &Machine, path: &str| {
+            fs::metadata(at(machine, path))
+                .map(|held| held.permissions().mode() & 0o777)
+                .ok()
+        };
+        let moded = |machine: &Machine, path: &str, mode: u32| {
+            fs::set_permissions(at(machine, path), fs::Permissions::from_mode(mode)).expect("set");
+        };
+        let (skiff, tern) = (Machine::new("skiff"), Machine::new("tern"));
+        shared(&skiff, QUEST, "# Given\n");
+        let written = |text: &str| {
+            skiff.write(NOTE, text);
+            skiff.write(SECRET, text);
+            moded(&skiff, NOTE, 0o644);
+            moded(&skiff, SECRET, 0o600);
+        };
+        written("one\n");
+        skiff
+            .places
+            .give_to_write("tern", QUEST)
+            .expect("the quest given to write");
+        let mut near = skiff.exchange(&tern).for_worker();
+        let mut far = tern.exchange(&skiff);
+        talk(&mut near, &mut far);
+        assert_eq!(
+            tern.read(NOTE).as_deref(),
+            Some("one\n"),
+            "the note crossed"
+        );
+
+        // A folder only its owner writes: each lands as it was sent.
+        moded(&tern, "attachments", 0o755);
+        written("the second\n");
+        talk(&mut near, &mut far);
+        assert_eq!(
+            tern.read(NOTE).as_deref(),
+            Some("the second\n"),
+            "written again"
+        );
+        assert_eq!(
+            (mode(&tern, NOTE), mode(&tern, SECRET)),
+            (Some(0o644), Some(0o600)),
+            "where the folder gives its group no write, each lands as sent"
+        );
+
+        // The same folder letting its group write, and nothing else
+        // changed: the note is the group's to write too.
+        moded(&tern, "attachments", 0o775);
+        written("and a third one\n");
+        talk(&mut near, &mut far);
+        assert_eq!(
+            tern.read(NOTE).as_deref(),
+            Some("and a third one\n"),
+            "once more"
+        );
+        assert_eq!(
+            mode(&tern, NOTE),
+            Some(0o664),
+            "one its group may read lands with the group's write"
+        );
+        assert_eq!(
+            mode(&tern, SECRET),
+            Some(0o600),
+            "and one its group may not read lands as sent"
+        );
+
+        // A sticky folder lets nobody put another's file aside, so
+        // the group gains no write in one by this.
+        moded(&tern, "attachments", 0o1775);
+        written("and then a fourth\n");
+        talk(&mut near, &mut far);
+        assert_eq!(
+            tern.read(NOTE).as_deref(),
+            Some("and then a fourth\n"),
+            "again"
+        );
+        assert_eq!(
+            mode(&tern, NOTE),
+            Some(0o644),
+            "in a sticky folder it lands as sent"
+        );
+    }
+
+    // The group's write is the room's folder's doing and stays there:
+    // what the room then writes comes home to a copy as wide as it was.
+    #[test]
+    fn a_file_a_room_wrote_in_by_its_groups_write_comes_home_no_wider() {
+        use std::os::unix::fs::PermissionsExt;
+        const NOTE: &str = "attachments/note.md";
+        let at = |machine: &Machine| machine.places.quests.join(QUEST).join(NOTE);
+        let mode = |machine: &Machine| {
+            fs::metadata(at(machine))
+                .map(|held| held.permissions().mode() & 0o777)
+                .ok()
+        };
+        let (skiff, tern) = (Machine::new("skiff"), Machine::new("tern"));
+        shared(&skiff, QUEST, "# Given\n");
+        skiff.write(NOTE, "one\n");
+        fs::set_permissions(at(&skiff), fs::Permissions::from_mode(0o644)).expect("set");
+        skiff
+            .places
+            .give_to_write("tern", QUEST)
+            .expect("the quest given to write");
+        let mut near = skiff.exchange(&tern).for_worker();
+        let mut far = tern.exchange(&skiff);
+        talk(&mut near, &mut far);
+        let folder = tern.places.quests.join(QUEST).join("attachments");
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o775)).expect("set");
+        skiff.write(NOTE, "the second\n");
+        talk(&mut near, &mut far);
+        assert_eq!(
+            mode(&tern),
+            Some(0o664),
+            "the room's copy is its group's to write"
+        );
+
+        tern.write(NOTE, "the second\nand a line the room added\n");
+        talk(&mut near, &mut far);
+        assert_eq!(
+            skiff.read(NOTE).as_deref(),
+            Some("the second\nand a line the room added\n"),
+            "what the room wrote comes home"
+        );
+        assert_eq!(mode(&skiff), Some(0o644), "to a copy no wider than it was");
+    }
+
     // #729 round 9 D: a worker's file was written at no mode, which keeps
     // the mode of the file it lands on, so what a worker wrote over a file
     // this machine runs was left for it to run. Its bytes land in a file
