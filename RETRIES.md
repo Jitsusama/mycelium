@@ -32,7 +32,7 @@ named. Where the code holds a number or a name, it is named beside it.
 | A node asking after an arrival (§10) | Q6MSGA | nothing: one ask over a link that stands | 60 s doubling to 15 min, a carry | none | one ask a machine a look, four carries a look, a day a carry | one listing of its holds, a look at its presences and records |
 | A room asking the room beside before it carries a seat there (an arrival weighed) | VTE40Q | nothing: one ask over the link between the two rooms, where it stands | none: asked once a carry, 10 s for its answer; a no, a silence, no link or a link too old refuses the carry with its seat still running | n/a | one ask a carry, and a carry is a seat's own ask, a program's on its maker (its own row) or the room's look | a read of what its maker told and gave; no mark made, its node asked nothing; its log says four refusals a link |
 | A node bringing a session back after its carry failed (since the 1091st, #2233) | Q6MSGA | nothing: one start of its own, on this machine | once more, at once, naming no folder, and only where the first start was refused because the folder its carry's line keeps is gone (`back_here` in `src/node/mod.rs`, by the start's own `lacks_folder`), which is said before anything starts; any other refusal is asked nothing again, and the second ask's answer stands whatever it is | none: nothing is dialled | one more start a bringing back | nothing far; one more start judged by this machine's own node, and one line in its log |
-| A node beginning again the sessions a boot ended (§14) | VTE40Q | nothing: starts of its own, on this machine | one that began, or was refused for its line or its folder, is asked once a boot; one no machine takes now is asked again while the boot lasts, at the first look that finds what this machine declares or its room lacks changed, else after 1 min doubling to 16 min, with no count that ends it (the line begun or let go, or the boot's end, stops it); while the machine could run no session (a feed its room lacks) none is asked and no line is marked | none: nothing is dialled, and every ask is at a minute's look | three starts a look, a look a minute, one look at a time, none while under a fifth of the machine's memory is free or its room says a session would lack a thing | nothing far; a read of the kept lines a look, one start judged and held by this machine's own node for each, and where a line waits one reading of this machine's declaration and its room's record |
+| A node beginning again the sessions a boot ended (§14) | VTE40Q | nothing: starts of its own, on this machine | one that began, or was refused for its line or its folder, is asked once a boot; one no machine takes now is asked again while the boot lasts, at the first look that finds what this machine declares or its room lacks changed, else after 1 min doubling to 16 min, with no count that ends it (the line begun or let go, or the boot's end, stops it); while the machine could run no session (a feed its room lacks), or its room's record doesn't say whether it could (absent, unreadable, or kept by nobody within two minutes), none is asked and no line is marked | none: nothing is dialled, and every ask is at a minute's look | three starts a look, a look a minute, one look at a time, none while under a fifth of the machine's memory is free or its room says a session would lack a thing or doesn't say | nothing far; a read of the kept lines a look, one start judged and held by this machine's own node for each, and where a line waits one reading of this machine's declaration and its room's record |
 
 9 Dec 17:49Z, guessed from the code and two times: the tunnel returning
 moved home's address; the hurry woke all 55 waiting links in one 3 s look;
@@ -679,7 +679,15 @@ up owing eighteen starts at once.
    reads the machine as placement does, and where its room says a
    session there would lack a thing, or a condition of the machine
    refuses every start, it asks for none at that look and marks no
-   line; the log says so once for a cause. THE EVENT that ends it is
+   line; the log says so once for a cause. A record that doesn't say
+   holds them back the same way: where the node is told of its
+   room's record and it isn't there (a boot empties its folder, and
+   nothing orders its first write ahead of the node's first look),
+   can't be read, or wasn't kept within two minutes of now, none is
+   asked, and the log says which of the three once. The cost is a
+   room whose keeper never writes: it begins no return until the
+   record says, and the log's line is where that is read. THE EVENT
+   that ends it is
    the room's record saying nothing is lacked. The node watches no
    file for it: it reads that record at each minute's look, so the
    returns begin at the first look after the record clears, a minute
