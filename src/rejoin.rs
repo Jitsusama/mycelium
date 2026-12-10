@@ -5545,6 +5545,37 @@ mod tests {
         );
     }
 
+    // An id may be listed on two machines, as where a seat says
+    // it, and a join goes by the listing it heard. The listing
+    // picked whichever carry was to it, so something at the end of
+    // a carry the node does not see the session at drew the window
+    // (our council 000146 of 10 December 2026; HBZALA). A node says
+    // a carry arrived only where it sees the session run at its
+    // end, so a carry to the listing that reads otherwise is passed
+    // over for the newest.
+    #[tokio::test]
+    async fn carries_lead_to_a_listing_only_by_a_carry_the_node_says_arrived() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let [first, second, third, ..] = ORDERED;
+        let older_to_kestrel_reads = [
+            ("seen-on-osprey", "carrying", "arrived"),
+            ("failed-there", "failed", "carrying"),
+            ("stuck-there", "stuck", "carrying"),
+        ];
+        for (name, older, newer) in older_to_kestrel_reads {
+            let records = serde_json::json!([
+                carry(first, "skiff", "tern", "stuck"),
+                carry(second, "tern", "kestrel", older),
+                carry(third, "tern", "osprey", newer),
+            ]);
+            let said = said_listed_on_kestrel(dir.path(), name, records).await;
+            assert!(
+                matches!(&said, Carried::Taken { to: Some(to), .. } if to == "osprey"),
+                "{name}: the newest leads, to osprey"
+            );
+        }
+    }
+
     // A window is moved at once only on the word of the join's own
     // account, and nothing failed with that taken out (KP0L6A and our
     // council 000139 of 10 December 2026). No test can answer as

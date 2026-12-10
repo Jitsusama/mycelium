@@ -2990,6 +2990,30 @@ fn a_join_with_a_window_open_follows_no_carry_once_the_newest_reads_stuck() {
     );
 }
 
+// A seat on kestrel says the id and the join hears it listed
+// there, while the node sees the session run on osprey, where the
+// newer of two carries from tern took it: the carry to kestrel
+// reads carrying, and the window is not moved to the seat (our
+// council 000146 of 10 December 2026; HBZALA).
+#[test]
+fn a_join_with_a_window_open_follows_no_carry_to_a_listing_that_never_arrived() {
+    let carries = serde_json::json!([
+        carry_of("2026-11-16T09:00:00Z", "0e50", "skiff", "tern", "stuck"),
+        carry_of(
+            "2026-11-16T10:04:00Z",
+            "0e50",
+            "tern",
+            "kestrel",
+            "carrying"
+        ),
+        carry_of("2026-11-16T10:05:00Z", "0e50", "tern", "osprey", "arrived"),
+    ]);
+    assert!(
+        !follows_to_kestrel_on("chain9", &carries),
+        "the node sees the session on osprey, the window is not moved to kestrel"
+    );
+}
+
 // A carry its session refused took it nowhere, whatever a newer
 // carry between other machines says of the id.
 #[test]
