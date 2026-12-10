@@ -93,7 +93,7 @@ use crate::hold::outcome::Outcome;
 use crate::link::stubs::RELAYED_FROM;
 use crate::node::ended::CARRIED_WITHIN;
 use crate::node::ended::confirmed::{Confirming, There};
-use crate::node::ended::goings::{Goings, Noticed};
+use crate::node::ended::goings::{Goings, Noticed, shows_standing};
 pub use crate::node::ended::relayed::{Relayed, relayed_in};
 use crate::node::idle::{Stretch, Told};
 use crate::node::own_hold;
@@ -331,7 +331,11 @@ impl Telling {
     /// ([`crate::store::Stubbed`]). A going such a file hid is
     /// known anew at the look that finds the file gone
     /// ([`Noticed::shown_again`]), as it was then, but one told
-    /// under it ([`Self::told_shut_out`]).
+    /// under it ([`Self::told_shut_out`]). While a link here says
+    /// the id such a file goes by lives on its machine, the file
+    /// shows a session standing ([`shows_standing`]): its going is
+    /// forgotten as any is whose session stands, which the log
+    /// says once, and known anew once no link says so.
     pub fn gone_since(
         &self,
         gone: Vec<Session>,
@@ -363,7 +367,7 @@ impl Telling {
         let stands = |id: &str| {
             sessions
                 .iter()
-                .any(|one| one.id == id && !names_its_reader(one))
+                .any(|one| one.id == id && shows_standing(one))
         };
         let hides = |id: &str| {
             sessions
@@ -371,6 +375,7 @@ impl Telling {
                 .any(|one| one.id == id && names_its_reader(one))
         };
         let mut noticed = self.noticed.lock().unwrap_or_else(PoisonError::into_inner);
+        noticed.lives_said(&gone, sessions, here);
         noticed.shown_again(&hides, now);
         let known = noticed.since(gone, &stands, now);
         noticed.hid_by(&hides);
@@ -485,7 +490,7 @@ fn own_word(session: &Session, here: &str) -> bool {
 /// machine's word of its id out of the store, which holds one
 /// presence an id, so while it stands a lane of that id reads as
 /// back nowhere though it runs elsewhere ([`Lost::shut_out`]).
-fn names_its_reader(session: &Session) -> bool {
+pub(super) fn names_its_reader(session: &Session) -> bool {
     session.presence.get("session").is_none()
 }
 
@@ -720,9 +725,19 @@ pub fn elsewhere(
             // What marks it as told outlives this node, so it is when
             // its presence was last written, not when the node looked.
             let at = one.at.parse::<jiff::Timestamp>().ok()?;
-            let settled = now.duration_since(*since) >= SETTLED_AFTER;
             let listed = || sessions.iter().filter(|other| other.id == one.id);
-            let back = listed().any(|other| !names_its_reader(other));
+            let shut_out = listed().any(names_its_reader);
+            // One shut out settles from no earlier than this node
+            // began: what a link says of where it lives is the
+            // link's alone, and a node started again holds none of
+            // it until its links stand and said it again.
+            let from = if shut_out {
+                (*since).max(known.seen.1)
+            } else {
+                *since
+            };
+            let settled = now.duration_since(from) >= SETTLED_AFTER;
+            let back = listed().any(shows_standing);
             if !settled || !lately(*since, now) || back || (known.coming_back)(&one.id) {
                 return None;
             }
@@ -760,7 +775,7 @@ pub fn elsewhere(
                 at,
                 how: None,
                 there: None,
-                shut_out: listed().any(names_its_reader),
+                shut_out,
             })
         })
         .collect()

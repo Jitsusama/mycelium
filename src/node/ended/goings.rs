@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::node::ended::lost::stub;
+use crate::node::ended::lost::{names_its_reader, stub};
 use crate::record::Session;
 
 /// The goings elsewhere this node knows, each until [`UNLISTED_FOR`]
@@ -102,6 +102,28 @@ impl Goings {
     }
 }
 
+/// The goings a link says live elsewhere, by the going's machine and
+/// its session's id: what the lane was held as, and the machines
+/// the links name.
+type Lives = HashMap<(String, String), (String, Vec<String>)>;
+
+/// Whether `session`, listed here, shows that its session stands
+/// somewhere: any but one listed with its presence emptied
+/// ([`names_its_reader`]), and that one too while a link here says
+/// its id lives on that link's machine ([`Session::twice`]). The
+/// store refuses that machine's word of the id for as long as the
+/// file stands, and the link that keeps the word refused says so
+/// once it was refused for as long as a word may take to move
+/// between machines: the one thing here that hears where a lane
+/// such a file shuts out runs. It is the link's for as long as it
+/// stands and says so, so a lane held back by it is judged again
+/// once it doesn't. A link that hears its machine as a worker says
+/// nothing of the kind: it judges a worker's word before the store
+/// does, and drops one whose id a presence standing here goes by.
+pub(super) fn shows_standing(session: &Session) -> bool {
+    !names_its_reader(session) || !session.twice.is_empty()
+}
+
 /// When this node first knew each session elsewhere gone, each kept
 /// until [`UNLISTED_FOR`] looks have lacked it: a link says a session
 /// ended and keeps what it last said, never when it took it away.
@@ -128,6 +150,9 @@ pub(super) struct Noticed {
     /// Those of them passed on as ended while such a session went
     /// by their id ([`Self::told_hid`]).
     told: HashSet<(String, String)>,
+    /// The goings a link said live elsewhere at the last look
+    /// ([`Self::lives_said`]).
+    lives: Lives,
 }
 
 impl Noticed {
@@ -179,6 +204,41 @@ impl Noticed {
         if self.hid.remove(&key) {
             self.told.insert(key);
         }
+    }
+
+    /// Says in the log, once for as long as the links say the same,
+    /// each of `gone` held on another machine than `here` that a
+    /// link says lives elsewhere while a session of `sessions` listed
+    /// with its presence emptied goes by its id ([`shows_standing`]): such a
+    /// going is one whose session stands, so [`Self::since`] forgets
+    /// it and no cell is told of it, for as long as a link says so.
+    pub(super) fn lives_said(&mut self, gone: &[Session], sessions: &[Session], here: &str) {
+        let lives = |one: &Session| {
+            let held = one.held.clone().filter(|_| one.machine != here)?;
+            let hides = |other: &&Session| other.id == one.id && names_its_reader(other);
+            let on = sessions
+                .iter()
+                .find(hides)
+                .map(|other| other.twice.clone())?;
+            (!on.is_empty()).then(|| ((one.machine.clone(), one.id.clone()), (held, on)))
+        };
+        let lives: Lives = gone.iter().filter_map(lives).collect();
+        let mut new: Vec<_> = (lives.iter())
+            .filter(|(key, said)| self.lives.get(*key) != Some(*said))
+            .collect();
+        new.sort();
+        for ((machine, id), (held, on)) in new {
+            said!(
+                "a link here says the session {} lives on {}, and a presence that names this \
+                 machine keeps that word of it out, so its lane on {}, held {}, is told as \
+                 ended to nobody while one says so",
+                id.escape_debug(),
+                on.join(", ").escape_debug(),
+                machine.escape_debug(),
+                held.escape_debug()
+            );
+        }
+        self.lives = lives;
     }
 
     /// Each of `gone` with when this node first knew it gone: `now`
