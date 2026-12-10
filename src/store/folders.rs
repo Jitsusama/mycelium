@@ -421,6 +421,10 @@ struct Patience {
     /// Whether the log was told that a file there is none this node's
     /// account vouches for: said once, whichever file it is.
     laid: bool,
+    /// Whether the log was told that a file there says it is carried
+    /// from a machine under a session its name is not of: said once,
+    /// whichever file it is.
+    misnamed: bool,
     /// Each presence file the last scan couldn't read and found still
     /// there, by its name. Kept apart from the presences read, so it
     /// outlasts a folder that couldn't be opened.
@@ -1098,6 +1102,20 @@ impl Folders {
         let error = match read {
             Err(error) if !fails_for_the_file(&error) => Some(error),
             read => match kept_from(stamp, read) {
+                // One carried here is found again by its session's
+                // name alone, to mark it out of reach and to let it
+                // go, so under another name nothing would ever end
+                // it: no end of a link writes one so, and it is read
+                // as none until its stamp moves.
+                Some(kept) if misnamed(name, &kept) => {
+                    self.says_misnamed(name);
+                    let body = Some(Arc::new(Value::Null));
+                    return Tried::Kept(Kept {
+                        stamp,
+                        body,
+                        facts: None,
+                    });
+                }
                 Some(kept) => return Tried::Kept(self.as_said(name, kept)),
                 None => None,
             },
@@ -1378,6 +1396,23 @@ impl Folders {
                 "the presence {named} is no copy of this node's own nor a file of \
                  its account's{alone} that says what a presence does, so it is \
                  read as none, as each such file in the presence folder is from here on"
+            );
+        }
+    }
+
+    /// Says once, of the presence file `name`, that a file in the
+    /// presence folder says it is carried from a machine under a
+    /// session its name is not of, and is read as none; every later
+    /// one is told so already.
+    fn says_misnamed(&self, name: &str) {
+        if !std::mem::replace(&mut self.patience().misnamed, true) {
+            // Its name is its writer's to choose, as a laid file's is.
+            let session = name.strip_suffix(".json").and_then(|of| safe(of).ok());
+            let named = session.map_or("under a name no session bears", |_| name);
+            said!(
+                "the presence {named} says it is carried from a machine, of a \
+                 session its name is not of, so it is read as none, as each such file \
+                 in the presence folder is from here on"
             );
         }
     }
@@ -3574,6 +3609,26 @@ fn kept_from(stamp: Stamp, read: io::Result<Option<Vec<u8>>>) -> Option<Kept> {
         }),
         Ok(None) | Err(_) => None,
     }
+}
+
+/// Whether the presence file `name`, read as `kept`, says it is carried
+/// from a machine under a session its name is not of: its `machine` and
+/// its `session` are each a word, and `name` is not that session's file.
+/// One that names no machine is this machine's own session's and is
+/// judged as it was, whatever its name; one that says no session reads
+/// as no presence already.
+fn misnamed(name: &str, kept: &Kept) -> bool {
+    let Some(body) = kept.body.as_deref() else {
+        return false;
+    };
+    let carried = body.get(MACHINE).is_some_and(Value::is_string);
+    let session = body.get("session").and_then(Value::as_str);
+    carried
+        && session.is_some_and(|session| {
+            safe(session)
+                .ok()
+                .is_none_or(|of| name.strip_suffix(".json") != Some(of))
+        })
 }
 
 /// Whether a read was refused for what the file is, so that only a change
