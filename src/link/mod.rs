@@ -79,6 +79,7 @@ mod outbox;
 mod paced;
 mod patch;
 mod reached;
+mod recall;
 pub mod refused;
 mod runs;
 mod said_again;
@@ -532,6 +533,21 @@ pub enum Frame {
         /// asking node kept it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         held: Option<String>,
+    },
+    /// Ask the other end's node what its machine's sessions wrote
+    /// of what a recall names ([`crate::wire::RecallFor`]), answered
+    /// by [`Frame::Started`]: what its reader found
+    /// ([`crate::wire::Response::Recalled`]), or why nothing is
+    /// said. An end hands it to its node only where it vouches that
+    /// the other end's machine made its own.
+    Recall {
+        /// Which ask, so its answer finds it.
+        ask: u64,
+        /// The recall, as the daemon interface's `recall` names its
+        /// `sessions`, `most` and `within`. Nothing in it is
+        /// believed: the node that answers holds it to a recall's
+        /// bounds itself.
+        asked: Value,
     },
     /// Have the other end's machine take a signed build
     /// ([`crate::take`]).
@@ -2068,6 +2084,7 @@ async fn run_paced(
         waiting: taken_up,
         last_words: last_words::LastWords::default(),
         unbegun_refused: 0,
+        recalling: recall::Held::default(),
         ending: BTreeMap::new(),
         lived: HashSet::new(),
         keeps: Keeps::of(lent || releases),
@@ -2576,6 +2593,7 @@ fn awaited(frame: &Frame) -> bool {
             Lent::Body(_) => false,
         },
         Frame::Started { .. }
+        | Frame::Recall { .. }
         | Frame::Steer { .. }
         | Frame::Update { .. }
         | Frame::Stood { .. }
@@ -2793,6 +2811,7 @@ const fn heard_ahead(frame: &Frame) -> bool {
         | Frame::Taken { .. }
         | Frame::Lent { .. }
         | Frame::Started { .. }
+        | Frame::Recall { .. }
         | Frame::Steer { .. }
         | Frame::Update { .. }
         | Frame::Stood { .. }
@@ -2904,6 +2923,7 @@ const fn asks(frame: &Frame) -> bool {
             | Frame::Stood { .. }
             | Frame::Stays { .. }
             | Frame::Unbegun { .. }
+            | Frame::Recall { .. }
             | Frame::Take { .. }
             | Frame::Carry { .. }
             | Frame::End { .. }
@@ -4644,6 +4664,7 @@ fn cannot_carry(asked: &Asked, said: &Hello) -> Option<&'static str> {
             said.unbegun,
             "say whether an arrival began no session there",
         ),
+        Asked::Recall { .. } => (said.recalls, recall::CANNOT),
         Asked::Take(take) | Asked::Passed(take) if take.kind == crate::take::Kind::Pi => {
             (said.takes && said.takes_pi, "be asked to take pi")
         }
@@ -5142,6 +5163,9 @@ struct End<S: Store> {
     /// ask after an arrival, each a bit, so each is said once while
     /// its link stands ([`Self::unbegun`]).
     unbegun_refused: u8,
+    /// What this end keeps of the recalls the other end asks
+    /// ([`Self::recall`]).
+    recalling: recall::Held,
     /// The sessions a worker said ended, or had and left out of a Have,
     /// that this end, a home node's, hasn't yet let go ([`HeldEnd`]). A
     /// worker's node on an older build reads its own fenced session as
@@ -7108,6 +7132,7 @@ impl<S: Store> End<S> {
             renews @ (Frame::Update { .. } | Frame::Take { .. }) => self.renew(renews),
             of_it @ (Frame::Stood { .. } | Frame::Stays { .. }) => self.of_its_build(&of_it),
             Frame::Unbegun { ask, session, held } => self.unbegun(ask, session, held),
+            Frame::Recall { ask, asked } => self.recall(ask, asked),
             Frame::Run { ask, run } if self.asks_as_a_sibling() => {
                 self.run_for_a_sibling(ask, run);
             }
@@ -7561,6 +7586,10 @@ impl<S: Store> End<S> {
             // proved the link, and again by this machine's node: a
             // machine asks it of an arrival its own carry asked here.
             | Frame::Unbegun { .. }
+            // Judged as it's answered ([`Self::recall`]), by whether
+            // this end vouches that the other end's machine made this
+            // one, and again by this machine's node.
+            | Frame::Recall { .. }
             // Made whole before a frame is weighed ([`patch::Heard`]), so
             // one is weighed as a presence.
             | Frame::Patch { .. }
@@ -8557,6 +8586,7 @@ impl<S: Store> End<S> {
             Asked::Stood => Frame::Stood { ask: id },
             Asked::Stays { lift } => Frame::Stays { ask: id, lift },
             Asked::Unbegun { session, held } => unbegun::asks(id, session, held),
+            Asked::Recall { asked } => recall::asks(id, asked),
             Asked::Take(take) => self.take_of(id, take, false),
             Asked::Passed(take) => self.take_of(id, take, true),
             Asked::Carry {
@@ -29847,6 +29877,7 @@ mod tests {
             homes: true,
             lists: true,
             unbegun: true,
+            recalls: true,
         };
         send(
             &mut Counted::new(&mut far_writing, 0),

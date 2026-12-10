@@ -666,6 +666,13 @@ pub enum Request {
         /// none.
         #[serde(default)]
         unbegun: bool,
+        /// Whether the link carries a node's recall of what the
+        /// sessions of the machine it reaches wrote
+        /// ([`Request::Recall`], as that machine's end hands it on),
+        /// which one older than that can't read; a link that doesn't
+        /// say is handed none.
+        #[serde(default)]
+        recalls: bool,
     },
     /// This machine's own health as its health daemon says it, now and
     /// then each time a word moves, for as long as the connection stays:
