@@ -5471,6 +5471,80 @@ mod tests {
         }
     }
 
+    /// What a node that says `records` answers of the session 0e50
+    /// to a join on skiff that heard it listed on kestrel, read
+    /// through the ask that join makes of a node of its own under
+    /// `dir`.
+    async fn said_listed_on_kestrel(dir: &Path, name: &str, records: Value) -> Carried {
+        let at = dir.join(name);
+        std::fs::create_dir(&at).expect("a folder of its own");
+        let node = carries_said(&at, &records);
+        carried(&node, "0e50", "skiff", Some("kestrel")).await
+    }
+
+    // No case gave the walk a listing but the windows that follow
+    // or stay, seconds each (our council 000146 of 10 December
+    // 2026). Of two carries from tern, neither of which led on, the
+    // one the node says arrived where the join heard the session
+    // listed leads, the older or the newer. One that led on comes
+    // before it though it was ordered after the one to the listing.
+    // And once the unused one, the newest, reads stuck, half an
+    // hour after it was ordered, none takes the session.
+    #[tokio::test]
+    async fn carries_lead_a_join_that_heard_a_listing_to_the_carry_that_arrived_there() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let [first, second, third, fourth, ..] = ORDERED;
+        let histories = [
+            (
+                "by-the-older",
+                serde_json::json!([
+                    carry(first, "skiff", "tern", "stuck"),
+                    carry(second, "tern", "kestrel", "arrived"),
+                    carry(third, "tern", "osprey", "carrying"),
+                ]),
+                "kestrel",
+            ),
+            (
+                "by-the-newer",
+                serde_json::json!([
+                    carry(first, "skiff", "tern", "stuck"),
+                    carry(second, "tern", "osprey", "stuck"),
+                    carry(third, "tern", "kestrel", "arrived"),
+                ]),
+                "kestrel",
+            ),
+            (
+                "led-on-after-it",
+                serde_json::json!([
+                    carry(first, "skiff", "tern", "stuck"),
+                    carry(second, "tern", "kestrel", "arrived"),
+                    carry(third, "tern", "osprey", "stuck"),
+                    carry(fourth, "osprey", "wren", "carrying"),
+                ]),
+                "wren",
+            ),
+        ];
+        for (name, records, leads) in histories {
+            let said = said_listed_on_kestrel(dir.path(), name, records).await;
+            assert!(
+                matches!(&said, Carried::Taken { to: Some(to), .. } if to == leads),
+                "{name}: they lead to {leads}"
+            );
+        }
+        let unused = serde_json::json!([
+            carry(first, "skiff", "tern", "stuck"),
+            carry(second, "tern", "kestrel", "arrived"),
+            carry(third, "tern", "osprey", "stuck"),
+        ]);
+        assert!(
+            matches!(
+                said_listed_on_kestrel(dir.path(), "unused-reads-stuck", unused).await,
+                Carried::Nowhere
+            ),
+            "once the unused carry reads stuck none takes the session"
+        );
+    }
+
     // A window is moved at once only on the word of the join's own
     // account, and nothing failed with that taken out (KP0L6A and our
     // council 000139 of 10 December 2026). No test can answer as

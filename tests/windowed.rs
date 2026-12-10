@@ -2973,6 +2973,23 @@ fn a_join_with_a_window_open_follows_the_carry_that_is_to_where_its_session_is_l
     );
 }
 
+// The carry the session did not go by reads carrying for half an
+// hour and stuck after it. Then none of its carries is read as
+// taking the session, and the window stays until its words end
+// (our council 000146 of 10 December 2026).
+#[test]
+fn a_join_with_a_window_open_follows_no_carry_once_the_newest_reads_stuck() {
+    let carries = serde_json::json!([
+        carry_of("2026-11-16T09:00:00Z", "0e50", "skiff", "tern", "stuck"),
+        carry_of("2026-11-16T10:04:00Z", "0e50", "tern", "kestrel", "arrived"),
+        carry_of("2026-11-16T10:05:00Z", "0e50", "tern", "osprey", "stuck"),
+    ]);
+    assert!(
+        !follows_to_kestrel_on("chain10", &carries),
+        "the newest carry is stuck, the window is not moved at once"
+    );
+}
+
 // A carry its session refused took it nowhere, whatever a newer
 // carry between other machines says of the id.
 #[test]
