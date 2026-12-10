@@ -10,8 +10,10 @@
 //! is held twice. Each end says its set as it changes, to the node's
 //! [`Held`], by the link it came over: an end the node keeps sets it
 //! there, and one another machine dialled says it on the line that
-//! carries its node's asks. Nothing acts on it; the node's record of
-//! each session names the machines that hold it twice.
+//! carries its node's asks. Only the look for lost lanes acts on
+//! it, of a lane a presence that names this machine shuts out; the
+//! node's record of each session names the machines that hold it
+//! twice.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Duration;

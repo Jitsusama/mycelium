@@ -28,7 +28,11 @@
 //! no link reaches that machine at a look, nor rests, the lane
 //! waits for a look at which one does, for as long as it is due.
 //! Once asked, an ask that couldn't be put hushes it as any answer
-//! but `ended` does. The hush lasts while the presence stands: the
+//! but `ended` does. It is asked of only once this node has run
+//! a settle, and not at all while a link here says its session
+//! lives on that link's machine: its going is forgotten for as
+//! long as one says so ([`super::goings::shows_standing`]), and
+//! known anew, settled and asked of once none does. The hush lasts while the presence stands: the
 //! look that finds it gone knows the lane's going anew
 //! ([`super::goings::Noticed::shown_again`]), so the lane drops
 //! out of those due for its settle, its ask is let go, and it is

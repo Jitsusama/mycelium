@@ -1748,8 +1748,8 @@ impl Asks {
 
     /// The machines whose links here say each session held here lives
     /// there, least first, by the session: one session held twice,
-    /// which nothing acts on. A machine's links are read as one, and
-    /// what a link said goes with it.
+    /// which only the look for lost lanes acts on. A machine's links
+    /// are read as one, and what a link said goes with it.
     #[must_use]
     pub fn twice(&self) -> BTreeMap<String, Vec<String>> {
         self.lock().twice.by_session()

@@ -236,8 +236,9 @@ pub struct Session {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation: Option<String>,
     /// The machines whose links here say it lives there while it is
-    /// held here, least first: one session held twice, which nothing
-    /// acts on ([`crate::link::starts::Asks::twice`]).
+    /// held here, least first: one session held twice, which only
+    /// the look for lost lanes acts on
+    /// ([`crate::link::starts::Asks::twice`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub twice: Vec<String>,
     /// When its machine last wrote its presence.
