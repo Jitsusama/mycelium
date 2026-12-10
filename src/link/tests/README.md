@@ -24,6 +24,9 @@ grow no further:
 - `nodes_own.rs`: what a worker's own node says under its machine's
   name, as how a carry it took on ended. It is kept as it comes where
   more than a hello names the worker, and under no other node's name.
+- `stops_kept.rs`: a stop's record asked kept or dropped. An end hands
+  it to its node only for the machine that made this one, over a key a
+  hand pinned, and each way it ends is told by a word of its own.
 - `other_words_paced.rs`: a worker that says other words under many ids
   kept here as another's. The first few in a while are said whole,
   each with its id, and those past them are counted.
