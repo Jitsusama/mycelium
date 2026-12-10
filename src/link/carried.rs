@@ -2442,6 +2442,73 @@ mod tests {
         linking.abort();
     }
 
+    // A search of what another machine's sessions wrote crosses the
+    // node's socket to the link that machine dialled, as each ask it
+    // carries does: a room's link is one the machine that made it
+    // dialled, and the person's own machine asks its rooms.
+    #[tokio::test]
+    async fn a_dialled_link_asks_the_other_machine_the_recall_its_node_hands_it() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let path = folder.path().join("node.sock");
+        let listener = tokio::net::UnixListener::bind(&path).expect("the node binds");
+        let (asks, mut asked) = mpsc::unbounded_channel();
+        let linking = tokio::spawn(async move {
+            let (taken, _first_taken) = oneshot::channel();
+            carry(
+                &path,
+                ("tern", false),
+                &asks,
+                &mut (Some(taken), watch::channel(Node::default()).0),
+                &mut watch::channel(None).1,
+            )
+            .await
+        });
+        let (stream, _) = listener.accept().await.expect("the link asks its node");
+        let (reading, mut writing) = stream.into_split();
+        let mut node = BufReader::new(reading).lines();
+        let first = node.next_line().await.expect("it asks").expect("a line");
+        assert!(first.contains("Carry"), "the link asks to carry: {first}");
+        write(&mut writing, &Reply::Ok(Response::Carrying))
+            .await
+            .expect("the node answers");
+        let seeks = json!({"sessions": [{"id": "s-far", "words": ["harbour"]}], "within": 4000});
+        let handed = json!({"ask": 0, "asked": {"Recall": {"asked": seeks}}});
+        write(&mut writing, &handed)
+            .await
+            .expect("the node hands it");
+        let Some(Ask {
+            asked, answer: to, ..
+        }) = tokio::time::timeout(PATIENCE, asked.recv())
+            .await
+            .expect("the link is asked in time")
+        else {
+            panic!("the link couldn't read a recall");
+        };
+        assert_eq!(
+            crossing(asked),
+            Some(handed["asked"].clone()),
+            "the link is asked what its node handed it, field for field"
+        );
+        let found = json!({"recalled": [], "unread": ["s-far"]});
+        let answer: Reply = Ok(Response::Recalled(
+            found.as_object().cloned().expect("an answer's map"),
+        ));
+        to.send(answer.clone()).expect("the link answers");
+        let line = tokio::time::timeout(PATIENCE, node.next_line())
+            .await
+            .expect("the link says it in time")
+            .expect("its connection holds")
+            .expect("a line");
+        assert!(
+            matches!(
+                serde_json::from_str::<FromLink>(&line),
+                Ok(FromLink::Answered(Answered { ask: 0, reply })) if reply == answer
+            ),
+            "the node hears what the other machine answered: {line}"
+        );
+        linking.abort();
+    }
+
     /// What a room asks to be told of a source as a node hands it to a
     /// link, and its answer.
     fn senses_handed() -> (Value, Reply) {

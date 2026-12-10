@@ -56,7 +56,9 @@ impl Tern {
         })
         .await
         .expect("the link's end");
-        stream.set_nonblocking(true).expect("it is read as it comes");
+        stream
+            .set_nonblocking(true)
+            .expect("it is read as it comes");
         let stream = UnixStream::from_std(stream).expect("a stream of this runtime's");
         let (reading, writing) = stream.into_split();
         let lines = BufReader::new(reading).lines();
@@ -248,8 +250,14 @@ async fn a_machine_that_refuses_a_recall_leaves_its_sessions_unread_and_the_log_
 
     let its_maker = "only the machine that made this one is answered what its sessions wrote";
     for (refusal, said) in [
-        (its_maker, "its machine answers only the machine that made it"),
-        (its_maker, "its machine answers only the machine that made it"),
+        (
+            its_maker,
+            "its machine answers only the machine that made it",
+        ),
+        (
+            its_maker,
+            "its machine answers only the machine that made it",
+        ),
         ("tern has\nwords of its own", "refused by its machine"),
         (
             "four recalls asked over links are being read here already",
@@ -404,7 +412,11 @@ async fn a_mebibyte_of_text_bounds_what_every_machine_answered_together() {
         "43 sessions whole, then the lines of the next that fit, said to hold more"
     );
     assert_eq!(
-        (&answered["unread"], why(&answered, ids[44]), why(&answered, ids[45])),
+        (
+            &answered["unread"],
+            why(&answered, ids[44]),
+            why(&answered, ids[45])
+        ),
         (
             &json!(ids[44..]),
             &json!("past a mebibyte of text"),

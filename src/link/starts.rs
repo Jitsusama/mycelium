@@ -22,8 +22,8 @@ use crate::client::Client;
 use crate::hold::end::Asker;
 use crate::lend::{Lend, Lent};
 use crate::link::at_rest::AtRest;
-use crate::link::recall::{self, Recalled};
 use crate::link::dial::{Dial, Ssh};
+use crate::link::recall::{self, Recalled};
 use crate::placement::Need;
 use crate::share::exchange::Places;
 use crate::steer::Steer;
@@ -797,9 +797,9 @@ impl Asks {
                 Recalled::NotItsMaker
             }
             Ok(Some(Err(why))) => Recalled::Refused(why),
-            Ok(Some(Ok(_))) => Recalled::Refused(format!(
-                "{machine} answered a recall as none is answered"
-            )),
+            Ok(Some(Ok(_))) => {
+                Recalled::Refused(format!("{machine} answered a recall as none is answered"))
+            }
             Ok(None) | Err(_) => Recalled::Unanswered,
         }
     }

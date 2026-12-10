@@ -317,8 +317,10 @@ async fn a_refusal_over_a_link_is_said_once_for_what_was_read_whatever_its_asker
         let named = said.iter().filter(|line| line.contains("names \"gull\""));
         named.cloned().collect::<Vec<_>>()
     };
+    // Where a person works, since there the link's word is believed
+    // and the node's own reading is all that refuses.
     let dir = tempfile::tempdir().expect("a temporary folder");
-    let (mut link, _) = a_room(dir.path(), Keeps::AsAWorker, false);
+    let (mut link, _) = a_room(dir.path(), Keeps::AsAWorker, true);
     reads(&mut link, dir.path(), "true", &found());
     fs::write(dir.path().join("state").join("made-by"), "gull").expect("another's name");
     let before = crate::lines::said().len();
@@ -329,12 +331,14 @@ async fn a_refusal_over_a_link_is_said_once_for_what_was_read_whatever_its_asker
     let said = unread(&crate::lines::said()[before..]);
     assert_eq!(said.len(), 1, "said once for the three: {said:?}");
     assert!(
-        said[0].contains(&format!("{BESIDE:?} isn't read as the machine that made this one")),
+        said[0].contains(&format!(
+            "{BESIDE:?} isn't read as the machine that made this one"
+        )),
         "naming the first that asked: {said:?}"
     );
 
     let dir = tempfile::tempdir().expect("a temporary folder");
-    let (mut link, _) = a_room(dir.path(), Keeps::AsAWorker, false);
+    let (mut link, _) = a_room(dir.path(), Keeps::AsAWorker, true);
     reads(&mut link, dir.path(), "true", &found());
     fs::write(dir.path().join("state").join("made-by"), "gull").expect("another's name");
     let before = crate::lines::said().len();

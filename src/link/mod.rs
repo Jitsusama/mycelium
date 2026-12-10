@@ -7585,11 +7585,11 @@ impl<S: Store> End<S> {
             // Judged as it's answered ([`Self::unbegun`]), by what
             // proved the link, and again by this machine's node: a
             // machine asks it of an arrival its own carry asked here.
-            | Frame::Unbegun { .. }
-            // Judged as it's answered ([`Self::recall`]), by whether
-            // this end vouches that the other end's machine made this
-            // one, and again by this machine's node.
-            | Frame::Recall { .. }
+            // And a recall is judged as it's answered
+            // ([`Self::recall`]), by whether this end vouches that
+            // the other end's machine made this one, and again by
+            // this machine's node.
+            | Frame::Unbegun { .. } | Frame::Recall { .. }
             // Made whole before a frame is weighed ([`patch::Heard`]), so
             // one is weighed as a presence.
             | Frame::Patch { .. }

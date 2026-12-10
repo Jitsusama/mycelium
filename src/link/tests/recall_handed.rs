@@ -129,7 +129,11 @@ async fn a_recall_is_handed_on_for_no_end_but_the_machine_a_room_vouches_made_it
         far.write_all(both.as_bytes()).await.expect("it asks");
         let answers = started_for(&mut lines, &[1, 2]).await;
         for (ask, reply) in answers {
-            assert_eq!(reply, Err(why.to_owned()), "{carrier:?}: ask {ask} is refused");
+            assert_eq!(
+                reply,
+                Err(why.to_owned()),
+                "{carrier:?}: ask {ask} is refused"
+            );
         }
         assert!(
             asks.try_recv().is_err(),
@@ -161,7 +165,10 @@ async fn a_second_recall_over_a_link_is_refused_while_its_first_is_being_read() 
         skiff_recalling(Carrier::Maker, dir.path(), said, Some(Arc::clone(&go))).await;
     far.write_all(asking(1).as_bytes()).await.expect("it asks");
     let heard = tokio::time::timeout(PATIENCE, asks.recv()).await;
-    assert!(heard.is_ok_and(|heard| heard.is_some()), "the first is read");
+    assert!(
+        heard.is_ok_and(|heard| heard.is_some()),
+        "the first is read"
+    );
     far.write_all(asking(2).as_bytes())
         .await
         .expect("it asks again");

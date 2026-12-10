@@ -246,7 +246,10 @@ fn what_is_written_of_a_session_another_machine_left_unread_is_each_line_a_node_
         "past a mebibyte of text on its machine",
         "unread on its machine",
     ] {
-        assert!(line.chars().count() <= 96, "a line is 96 characters at most");
+        assert!(
+            line.chars().count() <= 96,
+            "a line is 96 characters at most"
+        );
         assert_eq!(
             protocol.matches(&format!("`{line}`")).count(),
             1,
