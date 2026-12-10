@@ -332,3 +332,31 @@ async fn a_key_given_the_word_for_another_name_is_refused_the_name_told_with_not
         "nothing under the name is moved, and no link is let in under it"
     );
 }
+
+// Our council (000067): the name in other letters over a way that
+// is not the word's key was refused by a fold of letters no test
+// held; every such way said the name as the node was told it.
+#[tokio::test]
+async fn the_name_told_to_dial_in_is_refused_in_other_letters_over_a_way_without_the_word() {
+    let plain = |store: Memory| skiff_over(store, |made| made, None);
+    let keyed = |store: Memory| skiff_keyed(store, "Tern", false);
+    let ways: [(&str, Linked, &str); 2] = [
+        ("a plain dial", &plain, "TERN"),
+        ("a key with no word", &keyed, "Tern"),
+    ];
+    for (way, linked, said) in ways {
+        let skiff = Memory::default();
+        told_dials_in(&skiff, "tern");
+        let (kinds, ended) = heard_of(linked(skiff.clone()), said).await;
+        assert_eq!(kinds, ["Hello"], "{way}: it is said skiff's hello alone");
+        let refused = ended.err().map(|refused| refused.to_string());
+        assert!(
+            (refused.as_deref()).is_some_and(|why| why.contains("let in by such a key alone")),
+            "{way}: {said} is refused as the name itself is: {refused:?}"
+        );
+        assert!(
+            machines_kept(&skiff).is_empty() && skiff.admitted_at(said).is_none(),
+            "{way}: and nothing is kept or let in under it"
+        );
+    }
+}
