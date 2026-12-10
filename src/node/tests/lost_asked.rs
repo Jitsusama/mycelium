@@ -472,6 +472,7 @@ async fn a_lane_a_word_of_here_shuts_out_is_told_once_its_machines_node_says_it_
     names_skiff(&store, ("0j01", "LANE01"));
 
     let (skiff, (mut lines, mut writing)) = skiff_linked(dir.path(), &store, &terns_end()).await;
+    looks_in(&skiff, 11);
     let asked = heard(&mut lines).await;
     assert_eq!(
         asked["asked"],
@@ -480,7 +481,7 @@ async fn a_lane_a_word_of_here_shuts_out_is_told_once_its_machines_node_says_it_
     );
     let ended = json!({"0j01": {"is": "ended", "since": "2026-12-10T07:00:00Z"}});
     said(&mut writing, &answer(&asked, &ended)).await;
-    looks_until(&skiff, 1, || !told_lost(&store).is_empty()).await;
+    looks_until(&skiff, 11, || !told_lost(&store).is_empty()).await;
     let told = told_lost(&store);
     assert_eq!(told.len(), 1, "its starter is told once: {told:?}");
     let lane = listed(&told[0], "LANE01");
@@ -488,7 +489,7 @@ async fn a_lane_a_word_of_here_shuts_out_is_told_once_its_machines_node_says_it_
         lane.contains("on tern, held j1,") && lane.contains("it ended, as tern's node confirms"),
         "as a loss tern confirms: {lane}"
     );
-    looks_in(&skiff, 2);
+    looks_in(&skiff, 12);
     assert_eq!(told_lost(&store).len(), 1, "nor is it told again");
 }
 
@@ -510,6 +511,7 @@ async fn a_lane_a_word_of_here_shuts_out_is_told_to_nobody_on_any_word_but_ended
     names_skiff(&store, ("0k02", "LANE02"));
 
     let (skiff, (mut lines, mut writing)) = skiff_linked(dir.path(), &store, &terns_end()).await;
+    looks_in(&skiff, 11);
     let asked = heard(&mut lines).await;
     assert_eq!(
         asked["asked"],
@@ -524,8 +526,8 @@ async fn a_lane_a_word_of_here_shuts_out_is_told_to_nobody_on_any_word_but_ended
             .filter(|line| line.ends_with("is told as ended to nobody"))
             .collect::<Vec<_>>()
     };
-    looks_until(&skiff, 1, || hushed().len() == 2).await;
-    looks_in(&skiff, 2);
+    looks_until(&skiff, 11, || hushed().len() == 2).await;
+    looks_in(&skiff, 12);
     looks_in(&skiff, 30);
     let mut said = hushed();
     said.sort();
@@ -565,6 +567,7 @@ async fn a_lane_hushed_while_a_word_of_here_shut_it_out_is_asked_anew_once_that_
     names_skiff(&store, ("0n01", "LANE01"));
 
     let (skiff, (mut lines, mut writing)) = skiff_linked(dir.path(), &store, &terns_end()).await;
+    looks_in(&skiff, 11);
     let asked = heard(&mut lines).await;
     let unknown = json!({"0n01": {"is": "unknown"}});
     said(&mut writing, &answer(&asked, &unknown)).await;
@@ -572,16 +575,16 @@ async fn a_lane_hushed_while_a_word_of_here_shut_it_out_is_asked_anew_once_that_
         (crate::lines::said().iter())
             .any(|line| line.contains("0n01") && line.ends_with("is told as ended to nobody"))
     };
-    looks_until(&skiff, 1, hushed).await;
+    looks_until(&skiff, 11, hushed).await;
 
     store.remove_presence("0n01", "skiff").expect("let go");
-    looks_in(&skiff, 2);
+    looks_in(&skiff, 12);
     assert_eq!(
         told_lost(&store),
         Vec::<String>::new(),
         "the look that finds it gone tells nothing: the going settles anew"
     );
-    looks_in(&skiff, 13);
+    looks_in(&skiff, 23);
     let again = heard(&mut lines).await;
     assert_eq!(
         again["asked"],
@@ -589,7 +592,7 @@ async fn a_lane_hushed_while_a_word_of_here_shut_it_out_is_asked_anew_once_that_
         "settled, tern is asked of it once more"
     );
     said(&mut writing, &answer(&again, &unknown)).await;
-    looks_until(&skiff, 13, || !told_lost(&store).is_empty()).await;
+    looks_until(&skiff, 23, || !told_lost(&store).is_empty()).await;
     let told = told_lost(&store);
     assert_eq!(told.len(), 1, "its starter is told once: {told:?}");
     let lane = listed(&told[0], "LANE01");
@@ -617,10 +620,11 @@ async fn a_lane_told_while_a_word_of_here_shut_it_out_is_told_once_though_that_w
     names_skiff(&store, ("0p01", "LANE01"));
 
     let (skiff, (mut lines, mut writing)) = skiff_linked(dir.path(), &store, &terns_end()).await;
+    looks_in(&skiff, 11);
     let asked = heard(&mut lines).await;
     let ended = json!({"0p01": {"is": "ended", "since": "2026-12-10T07:00:00Z"}});
     said(&mut writing, &answer(&asked, &ended)).await;
-    looks_until(&skiff, 1, || !told_lost(&store).is_empty()).await;
+    looks_until(&skiff, 11, || !told_lost(&store).is_empty()).await;
     // A look under the file once the lane is told, as a node that
     // runs makes many: the going is to stay out of those it hides.
     looks_in(&skiff, 60);
@@ -642,4 +646,148 @@ async fn a_lane_told_while_a_word_of_here_shut_it_out_is_told_once_though_that_w
     }
     let told = told_lost(&store);
     assert_eq!(told.len(), 1, "and its starter was told once: {told:?}");
+}
+
+/// Has kestrel's link, whose `Carry` connection `writing` is, say
+/// that `sessions` held on skiff live on kestrel, and waits until
+/// skiff's links say just those held twice.
+async fn lives_on_kestrel(skiff: &Shared<Memory>, writing: &mut OwnedWriteHalf, sessions: &[&str]) {
+    said(writing, &json!({"twice": sessions})).await;
+    let said_now = || skiff.asks.twice().into_keys().collect::<Vec<String>>();
+    let until = tokio::time::Instant::now() + PATIENCE;
+    while said_now() != sessions && tokio::time::Instant::now() < until {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(said_now(), sessions, "kestrel's link says them so");
+}
+
+/// What the end of kestrel's link with skiff says as it opens its
+/// `Carry` connection.
+fn kestrels_end() -> Value {
+    json!({"Carry": {"machine": "kestrel", "reopens": true}})
+}
+
+// Our council on the mend that tells such a lane on tern's `ended`
+// (000276, 10 December 2026): a session that ended on tern may
+// stand again on a third machine under the same id by no carry tern
+// knows of, as pi resumed by hand on a copied session file does.
+// Tern still says `ended`, the word of here keeps the third
+// machine's word out of the store, and the lane was told lost,
+// confirmed, while its session ran. One thing here hears that
+// word: the link that keeps it refused says the session is held
+// twice. While a link says so the lane is told to nobody and tern
+// is asked nothing, and the log says once who says it lives where.
+#[tokio::test]
+async fn a_lane_a_word_of_here_shuts_out_is_told_to_nobody_while_a_link_says_it_lives_elsewhere() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    booked(dir.path(), "tern", "q1", &json!({}));
+    let store = Memory::default();
+    runs_here(&store, "OAR001");
+    gone_from_tern(&store, ("0q01", "LANE01"), "q1");
+    names_skiff(&store, ("0q01", "LANE01"));
+
+    let (skiff, (mut lines, _writing)) = skiff_linked(dir.path(), &store, &terns_end()).await;
+    let (_kestrels, mut kestrel) = carried(&skiff, &kestrels_end()).await;
+    lives_on_kestrel(&skiff, &mut kestrel, &["0q01"]).await;
+    for minutes in [11, 12, 90] {
+        looks_in(&skiff, minutes);
+        assert!(
+            handed_nothing(&mut lines).await,
+            "{minutes} minutes on, tern is asked nothing of it"
+        );
+    }
+    assert_eq!(
+        told_lost(&store),
+        Vec::<String>::new(),
+        "and it is told as ended to nobody"
+    );
+    let said: Vec<String> = (crate::lines::said().into_iter())
+        .filter(|line| line.contains("0q01") && line.ends_with("while one says so"))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "a link here says the session 0q01 lives on kestrel, and a presence that names this \
+          machine keeps that word of it out, so its lane on tern, held q1, is told as ended \
+          to nobody while one says so"
+        ],
+        "the log says once who says it lives where"
+    );
+}
+
+// The other way: what a link says is the link's for as long as it
+// stands and says it. Once none says the session lives elsewhere
+// the going is known anew from that look, and past the settle tern
+// is asked and the loss it confirms is told: late by as long as a
+// link said so, never dropped.
+#[tokio::test]
+async fn a_lane_a_link_said_lives_elsewhere_is_asked_of_and_told_once_none_says_so() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    booked(dir.path(), "tern", "r1", &json!({}));
+    let store = Memory::default();
+    runs_here(&store, "OAR001");
+    gone_from_tern(&store, ("0r01", "LANE01"), "r1");
+    names_skiff(&store, ("0r01", "LANE01"));
+
+    let (skiff, (mut lines, mut writing)) = skiff_linked(dir.path(), &store, &terns_end()).await;
+    let (_kestrels, mut kestrel) = carried(&skiff, &kestrels_end()).await;
+    lives_on_kestrel(&skiff, &mut kestrel, &["0r01"]).await;
+    looks_in(&skiff, 60);
+    lives_on_kestrel(&skiff, &mut kestrel, &[]).await;
+    for minutes in [61, 70] {
+        looks_in(&skiff, minutes);
+        assert!(
+            handed_nothing(&mut lines).await,
+            "{minutes} minutes on, the going known anew has yet to settle"
+        );
+    }
+    looks_in(&skiff, 72);
+    let asked = heard(&mut lines).await;
+    assert_eq!(
+        asked["asked"],
+        json!({"Stands": {"sessions": ["0r01"]}}),
+        "settled, tern is asked of it"
+    );
+    let ended = json!({"0r01": {"is": "ended", "since": "2026-12-10T07:00:00Z"}});
+    said(&mut writing, &answer(&asked, &ended)).await;
+    looks_until(&skiff, 72, || !told_lost(&store).is_empty()).await;
+    let told = told_lost(&store);
+    assert_eq!(told.len(), 1, "its starter is told once: {told:?}");
+    let lane = listed(&told[0], "LANE01");
+    assert!(
+        lane.contains("on tern, held r1,") && lane.contains("it ended, as tern's node confirms"),
+        "as a loss tern confirms: {lane}"
+    );
+}
+
+// What a link says of where a session lives is kept by the link
+// alone, so a node started again holds none of it until its links
+// stand and said it again, which takes them as long as a word may
+// take to move between machines. Such a lane's going settles from
+// no earlier than this node began: its first looks ask tern
+// nothing, whenever the lane went.
+#[tokio::test]
+async fn a_lane_a_word_of_here_shuts_out_is_asked_of_only_once_this_node_ran_a_settle() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    booked(dir.path(), "tern", "s1", &json!({}));
+    let store = Memory::default();
+    runs_here(&store, "OAR001");
+    gone_from_tern(&store, ("0s01", "LANE01"), "s1");
+    names_skiff(&store, ("0s01", "LANE01"));
+
+    let (skiff, (mut lines, _writing)) = skiff_linked(dir.path(), &store, &terns_end()).await;
+    for minutes in [0, 5, 9] {
+        looks_in(&skiff, minutes);
+        assert!(
+            handed_nothing(&mut lines).await,
+            "{minutes} minutes from its start, tern is asked nothing of it"
+        );
+    }
+    looks_in(&skiff, 11);
+    let asked = heard(&mut lines).await;
+    assert_eq!(
+        asked["asked"],
+        json!({"Stands": {"sessions": ["0s01"]}}),
+        "a settle on, tern is asked of it"
+    );
 }
