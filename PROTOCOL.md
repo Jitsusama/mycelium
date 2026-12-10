@@ -3609,7 +3609,10 @@ The lines are:
     handed: `HERE takes no ask after an arrival that names a
     session past 128 bytes or a hold past 64`. Its log says `OTHER
     asked whether an arrival began no session here, refused: WHY`
-    once a reason while the link stands, and says so. A room
+    once a reason while the link stands, and says so. A room's
+    link may stand for days, so a reason refused once is said once
+    in all that time, and the log's silence after it says nothing
+    of whether the asks went on. A room
     beside is handed on as any proved end is, since a session is
     carried between rooms beside each other. The end hands its node
     the name of the machine that asks as `from`, and the node judges
@@ -3807,8 +3810,13 @@ Three seams shape a link:
   admits only NAME, since the key proved it, and refuses an end saying
   it is another; anything else asked is refused, said to the asker, and
   kept as a JSON line in `refused-keys.jsonl` in mycelium's folder:
-  what was asked to its first 512 characters, beside its whole
-  length as `asked_chars`, and why to its first 2048.
+  the name its line gives as `from`, to its first 200 characters;
+  what was asked to its first 512, beside its whole length as
+  `asked_chars`; and why, whole where it is no longer than 2048
+  characters and else what opens it and what ends it, 2048 in
+  all with ` [cut] ` between, beside its whole length as
+  `why_chars`. A refusal says what was asked at one end of why
+  and the reason at the other, so both ends are kept.
   A node that such a machine dials may be told its name, alone, in
   `--copies-link-in NAME`, given once: the name that machine says
   in its hello, held to the letters and the length that
@@ -9704,7 +9712,14 @@ quest is the one open quest the quests' record holds it in, never
 what its presence claims; where the record is unread, holds it in
 none or several, names it by more than letters, digits, dashes and
 underscores, or names another than the quest its presence claims,
-it isn't carried, each said apart. The look judges a session's
+it isn't carried, each said apart. A room is started serving no
+quests' record and keeps the name of the machine that made it. Its
+node takes a seat by the quest the seat's presence says, a plain
+name, as a carry a program asks of that seat does: only a seat whose
+hold is the node's own word, where sessions run as another account
+than the node, only to a room with room for it, and with none of
+that quest's own trees. Any other node serving no quests' record
+carries nobody. The look judges a session's
 fence as the carry does, so one claiming none, or looser than its
 process has shown, is never chosen. Carries from here are judged
 and kept one at a time. A session carried by anyone within the day
@@ -9928,7 +9943,13 @@ session orchestrates can't be told, so none is put to sleep or
 carried, and the line says why as `orchestrators_unknown`. A line is
 kept whenever that why comes, changes or clears, though nothing else
 changed, until the day's file is full. A node with no quests' record
-served therefore never eases.
+served therefore never eases, but a room: one that serves none and
+keeps the name of the machine that made it tells who orchestrates by
+its own record of orchestrations and its lanes' words alone, and each
+of its lines says so as `orchestrators_by`. What that costs: a seat
+that only the quests' record at home names as another quest's
+orchestrator is chosen on a room as any seat is. Where which machine
+made it can't be read, who orchestrates can't be told there either.
 
 The day's carries are counted twice, and the larger counts. One count is
 what the node remembers: what it did since it began, and from when it
@@ -11210,24 +11231,37 @@ starts (`mycelium node --here-mark FILE`), and `written` when that
 file was last written, in milliseconds since 1970. Only a node says
 it, in its answer to `"Machine"`, and so to each of its links' ends
 that takes facts, each time the end says the machine, a minute
-apart while the link stands: a change is said at the next. The file
+apart while the link stands. A node watches the file, and a change
+of its word is said at once by the end of each link the node keeps
+in its own process, no oftener than once a second (RETRIES.md,
+section 11); the end of a link another machine dialled says it at
+its next keep. The file
 is read each time, 16 bytes at most, and one that isn't there, is
 no plain file, can't be read or holds anything but the one word,
 space about it aside, is said as nothing, as it is by a node told
-of no file, a machine only measured and a node too old to say. An
+of no file, a machine only measured and a node too old to say. One
+met empty within 100 ms of its writing is read once more that long
+after, before it is said as nothing. An
 end keeps it in the machine's record only of the machine that made
 its own, as that end's hello said and the record of which machine
 made this one weighs it, over a link a key proved, and adds
 `heard`, when it heard it by its own clock in milliseconds since
 1970, whatever the machine said of that. Of any other machine it
 keeps none, whatever was said, and a word that is no such mark
-costs a record only the mark. A room reads none of its maker's
+costs a record only the mark. Nothing said is no mark only where
+the machine's node answered its end, which a machine says by what
+it declares or by `declares_nothing`: an end whose node did not
+answer says its machine with neither and with no mark, and the end
+that hears it keeps the mark it held, with when it heard it. A mark
+said again as it was moves `heard` in the record and nothing else.
+A room reads none of its maker's
 files, so this is how a seat there tells here from away: it asks
 its node `"HereMark"` (The Socket), which answers
 `{"HereMark": {"mark", "written", "heard"}}`, what the machine it
 reads for itself as its maker last said, and `{"HereMark": null}`
 where it reads none so, keeps no record of that machine or was said
-none. The answer stands as last heard after the link has gone, so
+none: it is not known, never a word that the person is away. The
+answer stands as last heard after the link has gone, so
 `heard` says how old it is. It asks no other machine and changes
 nothing. It is the machine's own word, as all it says of itself
 is, and opens nothing.
@@ -18053,14 +18087,33 @@ names no session at all, as a sprout's does, whose pi makes its own
 id, the hold's own session is the seat the node took first in that
 hold (the `end` kind, The Daemon Interface): the one seated there
 before every other still seated there, at a look that seated no
-other there, and no conversation a host runs. That one rests on a
-presence still, and three ends of it stay open, which a sprout's
-command naming its session too would close. A seat so started and
-named again before a look seated it, as within its first minute,
-marks its hold. Where a hold's first seat was moved to another
-hold, whose command names it, the one seated next is first. And a
-host's conversation seated first that later says `hosted` no more
-is taken as a seat. Any other word, order or shape marks as before:
+other there, and no conversation a host runs. A command reads as
+naming a session by its words alone: a word that opens `--session=`
+or `--session-id=`, or that follows either flag said bare, names one
+wherever it stands, a word that is data to its program too, and a
+command that names two has both as its own; one that names its
+session inside a single word, as the line a shell's `-c` is handed,
+names none, and falls to its first seat. First is by the node's
+clock as each look read it: a clock set back between two looks
+makes the later seat the first, and two looks that read one time
+seat together, so neither is first. The first seat rests on a
+presence still, and four ends of it stay open, which a starter
+that mints the session's id into the command it keeps, for a
+sprout too, would close. One costs a seat its asker and gives
+nothing: a seat so started and named again before a look seated
+it, as within its first minute, marks its hold. The three others
+leave a hold unmarked for a session it was not started for, and
+each gives a program already inside that hold its own hold's name
+for that session, no other hold's. Where a hold's first seat was
+moved to another hold, whose command names it, the one seated next
+is first. A host's conversation seated first that later says
+`hosted` no more is taken as a seat. And a presence a program in
+that hold said under an id of its own making, while the session
+the hold was started for is not seated there, is seated alone at
+its look, so it is first and kept as the hold's own: for a hold
+whose own session is never seated that is the hold's whole life,
+and not only the time before its first look.
+Any other word, order or shape marks as before:
 a flag said twice, another hold's session, one seated there after
 the first. The holder starts what was named in its own environment, as
 it started the hold's first program: the person's environment as
@@ -23654,6 +23707,29 @@ words asked of ROOM as a plain command, under a key that isn't
 pinned or through a provider's program, are `attach --on` as ever:
 ROOM dials MACHINE by its name, and nothing here holds of it.
 
+What answers at ROOM's node's socket chooses the record ROOM's
+maker is read from, by the folders it says it keeps, and then the
+words ROOM becomes. So under a key it is judged each time it is
+connected to, before it is asked anything, as a window's join
+judges it ([The Socket](#the-socket)): the system says which
+account the far end runs as, and one that isn't the account the
+key's command runs as, or that the system says no account of, is
+asked nothing.
+The socket's folder is still looked at first and must be that
+account's alone, but a folder judged by its path says nothing of
+what is connected to after. Where the folders are so refused the
+ask ends, told to any key alike: `this machine opens no session on
+another now, as its node didn't say where it keeps the record of
+which machine made it: what answers there runs as account N and
+not this one's (M), so it isn't asked`. Where the words are so
+refused its maker's key alone is told, and nothing is kept: `this
+machine's node didn't say its sessions (what answers there runs as
+account N and not this one's (M), so it isn't asked), so no session
+on MACHINE is opened through it now`. On a room a key's command
+runs as its node's own account, so nothing a room served is
+refused by this. A link, and a hold laid on one, read where their
+node keeps its folders by the folder's rule alone.
+
 Asked as a plain command with `--through-here` after them, ROOM
 runs those same words of its node's, made ready the same way, and
 ends as they do: so a ROOM its maker reaches by a provider's
@@ -23703,8 +23779,8 @@ key's line names (`--state`): an end's first word writes the
 record in the folder its line names, so read there, a line could
 name a folder that names its own key the maker's. Such a key is
 refused and the refusal kept in that folder's `refused-keys.jsonl`
-as any a key is refused, with why whole, the mend of a first
-word's record among it; that needn't be the file a key's other
+as any a key is refused, with why as any is kept, the mend of a
+first word's record among it; that needn't be the file a key's other
 refusals are kept in, which is in the folder its line names or
 its login's own. The key
 itself is told one sentence, that ROOM opens a session for its
@@ -23859,8 +23935,13 @@ file, and keep no starter where that process owns another session
 too, runs in no one hold as far as its forebears can be read, or
 shares that hold with another session's proved process not below
 it; the person's carry, and a room's seat's carry of itself, read
-it as the session's presence names it. Of the start that brings the
-session in where it goes, where
+it as the session's presence names it. Where that presence names
+no hold of its own, as one that says a host holds it, a node that
+launches its machine's sessions reads it of the hold its own word
+sees that presence in, if its record seats the session there and
+keeps no other session's seat of that hold, running there or not;
+where it keeps another's, no starter is kept. Of the start that
+brings the session in where it goes, where
 it is that carry's arrival, the book names that cell, in place of
 the cell that asked the carry; where the line keeps none, as of a
 session the person started, the arrival's own line says so

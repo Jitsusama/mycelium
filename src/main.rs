@@ -5538,10 +5538,16 @@ fn its_accounts_alone(socket: &Path, asked: &str) -> io::Result<()> {
 /// left, it knows the ask and refuses it, or it says a folder that isn't
 /// whole from the root: none gives the link leave to work the folders
 /// out for itself, which is what left a room's steers and shares where
-/// its node never looks.
+/// its node never looks. And, where `account` is given, when what
+/// answers there runs as another account, or as none the system says
+/// ([`runs_as`]): it is asked nothing then, as a key's ask to open a
+/// session on another machine has it ([`maker_kept`]). A link and a
+/// hold laid on one give none, and are judged by the folder alone as
+/// before.
 fn kept_by_node(
     socket: &Path,
     (within, every): (std::time::Duration, std::time::Duration),
+    account: Option<u32>,
 ) -> io::Result<Option<mycelium::wire::Keeps>> {
     let cant = |why: &dyn std::fmt::Display| {
         io::Error::other(format!(
@@ -5562,6 +5568,9 @@ fn kept_by_node(
             node => break node?,
         }
     };
+    if let Some(account) = account {
+        runs_as(&node, account)?;
+    }
     let keeps = match node.ask(&Request::Keeps {}) {
         Ok(Ok(Response::Keeps(keeps))) => *keeps,
         Ok(Ok(_)) => return Err(cant(&"answered something else")),
@@ -5631,7 +5640,7 @@ fn run_link(
     let began = std::time::Instant::now();
     // A folder the link is told itself stands; the rest are its node's,
     // or its own environment's where its node is from before the ask.
-    let kept = kept_by_node(&socket, awaited)?;
+    let kept = kept_by_node(&socket, awaited, None)?;
     let (held, parked, said, copies) = match kept {
         Some(keeps) => {
             here.steer.get_or_insert(keeps.steers);
@@ -5732,9 +5741,8 @@ const REFUSED_TAIL: u64 = 64 * 1024;
 /// refusal is answered, so it reads the end of one file and writes
 /// one line, and waits on nothing else.
 fn refused_names_kept(state: PathBuf, keyed: &Keyed) {
-    let key = keyed
-        .kept_as()
-        .map(|(far, pinned)| (far.to_owned(), pinned));
+    let first = |far: &str| far.chars().take(REFUSED_FROM_MOST).collect::<String>();
+    let key = keyed.kept_as().map(|(far, pinned)| (first(far), pinned));
     link::copies::keep_refusals_by(move |said, why| {
         let now = jiff::Timestamp::now();
         let key = key.as_ref().map(|(far, pinned)| (far.as_str(), *pinned));
@@ -5864,11 +5872,12 @@ const HELD_OFF: &str = "held-off";
 /// there, a line said in error after it says so ([`unread_by`]), the
 /// word ending well all the same, since the hold is kept.
 fn hold_off(here: Here, socket: &Path, machine: &str, minutes: u32) -> io::Result<()> {
-    let kept =
-        kept_by_node(socket, (std::time::Duration::ZERO, HEALTH_WITHIN)).map_err(|error| {
+    let kept = kept_by_node(socket, (std::time::Duration::ZERO, HEALTH_WITHIN), None).map_err(
+        |error| {
             let why = format!("nothing is held off, as this machine's node wasn't asked: {error}");
             io::Error::new(error.kind(), why)
-        })?;
+        },
+    )?;
     let read = kept.as_ref().and_then(|keeps| keeps.holds.clone());
     let state = here
         .state
@@ -6051,7 +6060,8 @@ fn run_asked(
             // says nothing of it; and kept nowhere, since no key was
             // refused for what it is (round
             // council-20261206T224446246-000069, F3, F11, F24).
-            let (maker, state) = maker_kept(&socket).map_err(io::Error::other)?;
+            let this = rustix::process::geteuid().as_raw();
+            let (maker, state) = maker_kept(&socket, this).map_err(io::Error::other)?;
             // A line that says its key came from a way, in any word
             // or in none, is no maker's whatever name it gives.
             let maker = match maker {
@@ -6060,7 +6070,7 @@ fn run_asked(
                 }
                 maker => maker,
             };
-            match through_here(&socket, &realm, (maker, &from), (&machine, &id)) {
+            match through_here(&socket, &realm, this, (maker, &from), (&machine, &id)) {
                 Ok(words) => join_through(&words),
                 // Told to its maker alone, as a hold that isn't there
                 // is to a key that attaches: no key asked what it may
@@ -6119,7 +6129,8 @@ enum Unopened {
         /// nor of what is held where.
         said: String,
         /// What is kept of it among the keys refused, for the person
-        /// of this machine: the whole of why.
+        /// of this machine: all of why, cut as any kept refusal's is
+        /// ([`keep_refused`]).
         kept: String,
     },
     /// The maker's key asked for what isn't there to open now.
@@ -6132,10 +6143,17 @@ enum Unopened {
 /// the machine read as having made this one ([`maker_kept`]); or which
 /// of three things keeps them back: `from` isn't that machine, its
 /// node reads no such hold on `machine`, or no link of its node's
-/// reaches `machine` now ([`opened_through`]).
+/// reaches `machine` now ([`opened_through`]). Those words are run
+/// here as `account`, so they are read only of what the system says
+/// runs as it, on each connection they come by ([`stands_of`]): until
+/// 10 December 2026 a key's ask rested on the socket's folder alone,
+/// looked at by its path before anything was connected to, which is
+/// what a window's join was taken off the day before (our council
+/// 000107 of that day, F2 and F20, and the owner's ruling on it).
 fn through_here(
     socket: &Path,
     realm: &str,
+    account: u32,
     (maker, from): (Result<String, String>, &str),
     (machine, id): (&str, &str),
 ) -> Result<Vec<String>, Unopened> {
@@ -6145,7 +6163,7 @@ fn through_here(
         // the node read them out for it.
         return opened_through(maker, from, None, (realm, machine, id));
     }
-    let stands = stands(socket).map_err(|(what, why)| {
+    let stands = stands_of(socket, account).map_err(|(what, why)| {
         Unopened::Missed(format!(
             "this machine's node didn't say {what} ({why}), so no session on {machine} is \
              opened through it now"
@@ -6163,9 +6181,12 @@ fn through_here(
 /// writes to (round council-20261206T224446246-000069, F19). Where
 /// the node doesn't say its folders, that is all that is answered:
 /// nothing of any record is read, so it is no refusal of a key and
-/// passes with time, as while the node starts.
-fn maker_kept(socket: &Path) -> Result<(Result<String, String>, PathBuf), String> {
-    let keeps = match kept_by_node(socket, MAKER_AWAITED) {
+/// passes with time, as while the node starts. What says those
+/// folders names the record a maker is read from, so it is asked
+/// only where it runs as `account`, this command's own
+/// ([`kept_by_node`]).
+fn maker_kept(socket: &Path, account: u32) -> Result<(Result<String, String>, PathBuf), String> {
+    let keeps = match kept_by_node(socket, MAKER_AWAITED, Some(account)) {
         Ok(Some(keeps)) => keeps,
         Ok(None) => {
             let old = "this machine's node is of a build from before this one, and doesn't \
@@ -6364,7 +6385,7 @@ fn attach_through_here(
     };
     its_accounts_alone(socket, "").map_err(|error| unopened(&error))?;
     let this = rustix::process::geteuid().as_raw();
-    let stands = stands_of(socket, Some(this)).map_err(|(what, why)| {
+    let stands = stands_of(socket, this).map_err(|(what, why)| {
         unopened(&format_args!(
             "this machine's node, asked at {}, didn't say {what} ({why})",
             socket.display()
@@ -6547,26 +6568,53 @@ impl Raw {
 }
 
 /// The most of what a key asked that a kept refusal holds, in
-/// characters, and the most of why, which may say what was asked
-/// again: a key asks whatever it likes, and a line longer than the
-/// end of the file a refused name's pacing reads would leave it
-/// nothing whole to read ([`refused_lately`]).
+/// characters, the most of why, which may say what was asked
+/// again, and the most of the name the key's line gives: a key
+/// asks whatever it likes, a line a way passed on names whatever
+/// that way said, and a line longer than the end of the file a
+/// refused name's pacing reads would leave it nothing whole to
+/// read ([`refused_lately`]).
 const REFUSED_ASK_MOST: usize = 512;
 const REFUSED_WHY_MOST: usize = 2048;
+const REFUSED_FROM_MOST: usize = 200;
+
+/// What stands between the two ends kept of words cut in their
+/// middle ([`both_ends`]).
+const CUT: &str = " [cut] ";
+
+/// `words` whole where they are no longer than `most` characters,
+/// and else what opens them and what ends them, `most` characters
+/// in all with [`CUT`] between. A refusal says what was asked at
+/// one end of why and the reason at the other, in whichever order
+/// its sentence has them, so neither end is the one to lose.
+fn both_ends(words: &str, most: usize) -> String {
+    let all = words.chars().count();
+    if all <= most {
+        return words.to_owned();
+    }
+    let kept = most.saturating_sub(CUT.chars().count());
+    let (opens, ends) = (kept - kept / 2, kept / 2);
+    let head: String = words.chars().take(opens).collect();
+    let tail: String = words.chars().skip(all - ends).collect();
+    format!("{head}{CUT}{tail}")
+}
 
 /// Keeps, in `state`'s `refused-keys.jsonl`, that `from`'s key asked
-/// `original` and was refused for `why`, a JSON line each: what was
-/// asked to its first [`REFUSED_ASK_MOST`] characters beside its
-/// whole length (`asked_chars`), and why to its first
-/// [`REFUSED_WHY_MOST`].
+/// `original` and was refused for `why`, a JSON line each: the name
+/// to its first [`REFUSED_FROM_MOST`] characters, what was asked to
+/// its first [`REFUSED_ASK_MOST`] beside its whole length
+/// (`asked_chars`), and why whole or by its two ends
+/// ([`both_ends`]), [`REFUSED_WHY_MOST`] at most, beside its whole
+/// length (`why_chars`).
 fn keep_refused(state: &Path, from: &str, original: Option<&str>, why: &str) {
     let first = |words: &str, most| words.chars().take(most).collect::<String>();
     let line = serde_json::json!({
         "at": jiff::Timestamp::now().to_string(),
-        "from": from,
+        "from": first(from, REFUSED_FROM_MOST),
         "asked": original.map(|asked| first(asked, REFUSED_ASK_MOST)),
         "asked_chars": original.map(|asked| asked.chars().count()),
-        "why": first(why, REFUSED_WHY_MOST),
+        "why": both_ends(why, REFUSED_WHY_MOST),
+        "why_chars": why.chars().count(),
     });
     refusal_kept(state, &line);
 }
@@ -9225,7 +9273,7 @@ fn attach_next(socket: &Path, realm: &str, held: &Path, account: u32) -> io::Res
     if waiting.is_empty() {
         return Err(not_found("nothing needs you".to_owned()));
     }
-    let stands = stands_of(socket, Some(account)).map_err(|(what, why)| {
+    let stands = stands_of(socket, account).map_err(|(what, why)| {
         not_found(format!(
             "{} of its cells need you, but the node didn't say {what} to join one by: {why}",
             waiting.len()
@@ -9323,25 +9371,20 @@ struct Stands {
 /// The sessions of the node at `socket` and its own machine, each
 /// answer whole within [`SWARM_WITHIN`]; or which of the two it didn't
 /// say and why, a wait that ran out said as one rather than as the
-/// system names it.
-fn stands(socket: &Path) -> Result<Stands, (&'static str, String)> {
-    stands_of(socket, None)
-}
-
-/// As [`stands`], asking only what runs as `account` where one is
-/// given: the far end of each connection is judged by the account
+/// system names it. Only what runs as `account` is asked: the far
+/// end of each connection is judged by the account
 /// the system says it runs as ([`Client::answered_by`]), before it is
-/// asked anything. A folder judged by its path says nothing of what
+/// asked anything, whoever asks; a key's ask was the last that read
+/// them unjudged ([`through_here`]). A folder judged by its path says
+/// nothing of what
 /// is connected to after: one that wasn't there as it was looked at
 /// may be another account's by then (round
 /// council-20261207T064420250-000068, F2, F13, F17, F21). An end the
 /// system says no account of is asked nothing either.
-fn stands_of(socket: &Path, account: Option<u32>) -> Result<Stands, (&'static str, String)> {
+fn stands_of(socket: &Path, account: u32) -> Result<Stands, (&'static str, String)> {
     let asks = |request: &Request| {
         let mut node = Client::connect_whole_within(socket, SWARM_WITHIN, SESSIONS_AT_MOST)?;
-        if let Some(account) = account {
-            runs_as(&node, account)?;
-        }
+        runs_as(&node, account)?;
         node.ask(request)?.map_err(io::Error::other)
     };
     let why = |error: &io::Error| {
@@ -9475,7 +9518,7 @@ fn cell_found<T>(
         )));
     }
     let id = session_of(cell)?;
-    let stands = stands_of(socket, Some(account)).map_err(|(what, why)| {
+    let stands = stands_of(socket, account).map_err(|(what, why)| {
         not_found(format!(
             "{name} is a session, but its node didn't say {what} to join it by: {why}"
         ))
@@ -11651,6 +11694,140 @@ mod tests {
             (chars("asked"), &line["asked_chars"], chars("why")),
             (Some(512), &serde_json::json!(100_000), Some(2048)),
             "its first 512 characters, its whole length, and why's first 2048"
+        );
+    }
+
+    /// The one line `state` keeps of a refusal.
+    fn one_refusal(state: &tempfile::TempDir) -> serde_json::Value {
+        let kept = std::fs::read_to_string(state.path().join("refused-keys.jsonl"))
+            .expect("the refusal is kept");
+        serde_json::from_str(kept.trim_end()).expect("one JSON line")
+    }
+
+    // Our council on the change that cut a kept refusal short
+    // (000066, four findings) and the lead: why was cut from its
+    // front, and a refusal's why opens with what was asked, so for
+    // a long ask the line held the ask twice and lost the reason.
+    #[test]
+    fn a_long_asks_refusal_keeps_the_reason_whichever_end_of_why_says_it() {
+        let asked = "a".repeat(100_000);
+        for (why, opens, ends) in [
+            (
+                format!("{asked:?} isn't plain words, which a node asks in"),
+                "\"aaaa",
+                "isn't plain words, which a node asks in",
+            ),
+            (
+                format!("a node asks in plain words, which this isn't: {asked:?}"),
+                "a node asks in plain words, which this isn't: ",
+                "aaaa\"",
+            ),
+        ] {
+            let state = refusals_of(&[]);
+            super::keep_refused(state.path(), "osprey", Some(&asked), &why);
+            let line = one_refusal(&state);
+            let kept = line["why"].as_str().expect("why is kept");
+            assert!(
+                kept.starts_with(opens) && kept.ends_with(ends),
+                "what opens why and what ends it are both kept: {}…{}",
+                &kept[..60],
+                &kept[kept.len() - 60..]
+            );
+            assert!(
+                kept.contains(" [cut] ") && kept.chars().count() == 2048,
+                "with what was cut marked between, 2048 characters in all"
+            );
+            assert_eq!(
+                line["why_chars"],
+                serde_json::json!(why.chars().count()),
+                "beside its whole length"
+            );
+        }
+        let state = refusals_of(&[]);
+        super::keep_refused(state.path(), "osprey", None, "a short why");
+        let line = one_refusal(&state);
+        assert_eq!(
+            (&line["why"], &line["why_chars"]),
+            (&serde_json::json!("a short why"), &serde_json::json!(11)),
+            "a why no longer than that is kept whole"
+        );
+    }
+
+    // The same council: the name a key's line gives was kept whole,
+    // and for a line a way passed on that name is another machine's
+    // word, as long as it likes.
+    #[test]
+    fn the_name_a_keys_line_gives_is_kept_cut_short_too() {
+        let state = refusals_of(&[]);
+        super::keep_refused(state.path(), &"o".repeat(5000), None, "why");
+        let from = one_refusal(&state)["from"].as_str().map(str::len);
+        assert_eq!(from, Some(200), "its first 200 characters");
+    }
+
+    // The tests' keeper's rows and our council's (000066) on the
+    // change that cut a kept refusal short, each held before the
+    // change beside it: nothing told a way's key from a hand's in
+    // what is kept; the cut was tried with letters of one byte
+    // alone; no line was dated at now itself; nothing held a kept
+    // line under what the pacing reads.
+    #[test]
+    fn a_key_is_kept_as_a_hands_a_ways_or_the_copies_machines_by_its_line() {
+        use super::Keyed;
+        let far = || "osprey".to_owned();
+        assert_eq!(
+            [
+                Keyed::ByNone.kept_as(),
+                Keyed::ByAHand(far()).kept_as(),
+                Keyed::FromAWay(far()).kept_as(),
+                Keyed::KeepsCopies(far()).kept_as(),
+            ],
+            [
+                None,
+                Some(("osprey", "hand")),
+                Some(("osprey", "way")),
+                Some(("osprey", "copies")),
+            ],
+            "each kind of line says its own word"
+        );
+    }
+
+    #[test]
+    fn what_a_key_asked_is_cut_by_its_letters_however_many_bytes_each_is() {
+        let state = refusals_of(&[]);
+        let (asked, why) = ("\u{e9}".repeat(600), "\u{1}".repeat(100_000));
+        super::keep_refused(state.path(), "osprey", Some(&asked), &why);
+        let line = one_refusal(&state);
+        let asked = line["asked"].as_str().map(|kept| kept.chars().count());
+        assert_eq!(
+            (asked, &line["asked_chars"]),
+            (Some(512), &serde_json::json!(600)),
+            "512 letters of two bytes each, beside how many there were"
+        );
+        let kept = std::fs::metadata(state.path().join("refused-keys.jsonl"))
+            .expect("the file of refusals")
+            .len();
+        assert!(
+            kept < super::REFUSED_TAIL / 2,
+            "a line of nothing but letters written six bytes each stays well within what \
+             the pacing reads: {kept}"
+        );
+        let nothing = refusals_of(&[]);
+        super::keep_refused(nothing.path(), "osprey", None, "why");
+        let line = one_refusal(&nothing);
+        assert_eq!(
+            (&line["asked"], &line["asked_chars"]),
+            (&serde_json::Value::Null, &serde_json::Value::Null),
+            "a key that asked nothing has no ask and no length kept"
+        );
+    }
+
+    #[test]
+    fn a_refusal_dated_at_now_itself_hushes_its_name() {
+        let now = jiff::Timestamp::now();
+        let state = refusals_of(&[refused_name(None, "tern", (0, now))]);
+        assert!(
+            lately(&state, None, "tern", now),
+            "a line of this very moment is one of the hour past"
         );
     }
 
@@ -14796,35 +14973,19 @@ mod tests {
     // nothing of another account's. No test can answer as another
     // account, so each has the join hold itself to be another.
     mod its_own_node {
-        use std::io::{BufRead as _, BufReader};
-        use std::os::unix::net::UnixListener;
+        use std::io::{BufRead as _, BufReader, Write as _};
+        use std::os::unix::net::{UnixListener, UnixStream};
         use std::path::{Path, PathBuf};
-        use std::sync::{Arc, Mutex};
 
-        use super::super::{attach_named, attach_next, attach_through};
+        use super::super::{
+            Unopened, attach_named, attach_next, attach_through, maker_kept, through_here,
+        };
 
-        /// Each line asked at a socket.
-        type Asked = Arc<Mutex<Vec<String>>>;
-
-        /// A socket under `dir` where what answers keeps each line it
-        /// is asked, says nothing and hangs up; and a folder of holds
-        /// there that holds none.
-        fn answering_nothing(dir: &Path) -> (PathBuf, PathBuf, Asked) {
-            let (socket, held) = (dir.join("node.sock"), dir.join("held"));
+        /// A folder of holds under `dir` that holds none.
+        fn no_holds(dir: &Path) -> PathBuf {
+            let held = dir.join("held");
             std::fs::create_dir(&held).expect("a folder of holds");
-            let listener = UnixListener::bind(&socket).expect("a socket");
-            let asked = Asked::default();
-            let heard = Arc::clone(&asked);
-            std::thread::spawn(move || {
-                for asking in listener.incoming().map_while(Result::ok) {
-                    let mut line = String::new();
-                    let read = BufReader::new(asking).read_line(&mut line);
-                    if read.is_ok_and(|read| read > 0) {
-                        heard.lock().expect("what it was asked").push(line);
-                    }
-                }
-            });
-            (socket, held, asked)
+            held
         }
 
         /// This account, and another.
@@ -14833,55 +14994,162 @@ mod tests {
             (this, this.wrapping_add(1))
         }
 
-        /// Holds that `refused` says both accounts and that nothing
-        /// was `asked`.
-        fn refused_as_anothers(refused: &std::io::Error, asked: &Asked) {
+        #[test]
+        fn a_join_by_a_cells_name_asks_nothing_of_what_answers_as_another_account() {
+            let dir = tempfile::tempdir().expect("a temporary folder");
+            let (socket, heard) = hearing(dir.path());
+            let held = no_holds(dir.path());
+
+            let refused = attach_named(&socket, "work", &held, "HARBOR", accounts().1)
+                .expect_err("nothing is joined");
+
+            said_as_anothers(&refused.to_string(), &socket, &heard);
+        }
+
+        #[test]
+        fn a_join_of_the_cell_that_needs_its_person_asks_nothing_of_another_account() {
+            let dir = tempfile::tempdir().expect("a temporary folder");
+            let (socket, heard) = hearing(dir.path());
+            let held = no_holds(dir.path());
+
+            let refused =
+                attach_next(&socket, "work", &held, accounts().1).expect_err("nothing is joined");
+
+            said_as_anothers(&refused.to_string(), &socket, &heard);
+        }
+
+        #[test]
+        fn a_join_through_a_room_asks_nothing_of_what_answers_as_another_account() {
+            let dir = tempfile::tempdir().expect("a temporary folder");
+            let (socket, heard) = hearing(dir.path());
+
+            let refused = attach_through("work", &socket, "skiff", "HARBOR", accounts().1)
+                .expect_err("nothing is joined");
+
+            said_as_anothers(&refused.to_string(), &socket, &heard);
+        }
+
+        /// What a socket's stand-in heard on a connection: the line
+        /// it was asked, or none where the connection ended with
+        /// nothing asked.
+        type Heard = std::sync::mpsc::Receiver<Option<String>>;
+
+        /// How long a test waits for the stand-in to say what it heard
+        /// on a connection.
+        const PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
+
+        /// The line a test asks of the stand-in itself, after what it
+        /// tests has answered: connections are taken in the order
+        /// they were made, so all that was heard before it is all the
+        /// tested code made.
+        const MARK: &str = "the test's own mark\n";
+
+        /// A socket under `dir`, which is made this account's alone as
+        /// a node's folder is, so no ask is refused for its folder;
+        /// what answers there says of each connection what it heard,
+        /// once that connection asked a line or ended, and answers
+        /// nothing.
+        fn hearing(dir: &Path) -> (PathBuf, Heard) {
+            use std::os::unix::fs::PermissionsExt as _;
+
+            let alone = std::fs::Permissions::from_mode(0o700);
+            std::fs::set_permissions(dir, alone).expect("a folder of its own");
+            let socket = dir.join("node.sock");
+            let listener = UnixListener::bind(&socket).expect("a socket");
+            let (says, heard) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                for asking in listener.incoming().map_while(Result::ok) {
+                    let mut line = String::new();
+                    let read = BufReader::new(asking).read_line(&mut line);
+                    let asked = read.is_ok_and(|read| read > 0).then_some(line);
+                    if says.send(asked).is_err() {
+                        break;
+                    }
+                }
+            });
+            (socket, heard)
+        }
+
+        /// What the stand-in at `socket` heard on each connection made
+        /// before this is called, in the order they were made: waited
+        /// for, since it hears on a thread of its own, up to a mark
+        /// this asks of it last.
+        fn heard_until_now(socket: &Path, heard: &Heard) -> Vec<Option<String>> {
+            let mut marks = UnixStream::connect(socket).expect("the stand-in is there");
+            marks.write_all(MARK.as_bytes()).expect("a mark is asked");
+            let mut before = Vec::new();
+            loop {
+                let asked = heard
+                    .recv_timeout(PATIENCE)
+                    .expect("the stand-in says what it heard on each connection");
+                if asked.as_deref() == Some(MARK) {
+                    return before;
+                }
+                before.push(asked);
+            }
+        }
+
+        /// Holds that `said` names both accounts, and that what
+        /// answers at `socket` was connected to once and asked
+        /// nothing.
+        fn said_as_anothers(said: &str, socket: &Path, heard: &Heard) {
             let (this, other) = accounts();
-            let said = refused.to_string();
             assert!(
                 said.contains(&format!(
                     "runs as account {this} and not this one's ({other})"
                 )),
                 "it says the account that answers and the one that asks: {said}"
             );
-            let asked = asked.lock().expect("what it was asked");
-            assert!(
-                asked.is_empty(),
-                "and what answers there is asked nothing: {asked:?}"
+            assert_eq!(
+                heard_until_now(socket, heard),
+                [None],
+                "what answers there is connected to once and asked nothing"
             );
         }
 
+        // Our council on the change that judged a join's node by its
+        // account (000107 of 10 December 2026, F2 and F20), and the
+        // owner's ruling of that day: a key's ask to open a session on
+        // another machine through this one became the words this
+        // machine's node says, read on connections nobody judged, the
+        // socket's folder alone having been looked at. That is the
+        // hole the change closed for a window's join. It asks nothing
+        // of what answers as another account, and says no words to
+        // run.
         #[test]
-        fn a_join_by_a_cells_name_asks_nothing_of_what_answers_as_another_account() {
+        fn a_keys_ask_through_this_machine_asks_nothing_of_what_answers_as_another_account() {
             let dir = tempfile::tempdir().expect("a temporary folder");
-            let (socket, held, asked) = answering_nothing(dir.path());
+            let (socket, heard) = hearing(dir.path());
+            let maker = Ok("kestrel".to_owned());
 
-            let refused = attach_named(&socket, "work", &held, "HARBOR", accounts().1)
-                .expect_err("nothing is joined");
+            let unopened = through_here(
+                &socket,
+                "work",
+                accounts().1,
+                (maker, "kestrel"),
+                ("skiff", "5e551011"),
+            )
+            .expect_err("no words are said to run");
 
-            refused_as_anothers(&refused, &asked);
+            let Unopened::Missed(said) = unopened else {
+                panic!("its maker is missed a session, and refused as no other: {unopened:?}");
+            };
+            said_as_anothers(&said, &socket, &heard);
         }
 
+        // The same finding and ruling: before those words are read, a
+        // key's ask reads which machine made this one from the folders
+        // the node says it keeps, so what answers as another account
+        // would name the record a maker is read from. It is asked
+        // nothing either.
         #[test]
-        fn a_join_of_the_cell_that_needs_its_person_asks_nothing_of_another_account() {
+        fn a_keys_ask_reads_no_maker_of_what_answers_as_another_account() {
             let dir = tempfile::tempdir().expect("a temporary folder");
-            let (socket, held, asked) = answering_nothing(dir.path());
+            let (socket, heard) = hearing(dir.path());
 
-            let refused =
-                attach_next(&socket, "work", &held, accounts().1).expect_err("nothing is joined");
+            let unread = maker_kept(&socket, accounts().1).expect_err("no record is read");
 
-            refused_as_anothers(&refused, &asked);
-        }
-
-        #[test]
-        fn a_join_through_a_room_asks_nothing_of_what_answers_as_another_account() {
-            let dir = tempfile::tempdir().expect("a temporary folder");
-            let (socket, _, asked) = answering_nothing(dir.path());
-
-            let refused = attach_through("work", &socket, "skiff", "HARBOR", accounts().1)
-                .expect_err("nothing is joined");
-
-            refused_as_anothers(&refused, &asked);
+            said_as_anothers(&unread, &socket, &heard);
         }
     }
 }

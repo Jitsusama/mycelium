@@ -67,7 +67,9 @@ areas sharing one would hide one from a reader:
 - `here_mark.rs`: what a node answers a read of whether the person is
   at the machine that made its own. It answers what that machine last
   said, as its link's end kept it, and nothing of any other machine or
-  where it reads no maker for itself.
+  where it reads no maker for itself. And what a node told the file
+  says as it changes: each link it keeps says the word at once, a file
+  that flaps seldom, and one written again as it was not at all.
 - `held_off.rs`: a machine that holds this one off for a while. Its
   word, said in its way in's output, is noted as each dial ends, apart
   from any refusal, and it reads stopped on that word to whoever asks
@@ -240,6 +242,12 @@ areas sharing one would hide one from a reader:
   unit and never the person's mark; only between rooms made for
   agents; a reason that holds; one seat at a time for a pair of rooms,
   a refusal letting the turn go.
+- `room_eases.rs`: a room's node easing its machine. Serving no
+  quests' record and keeping the machine that made it, its look tells
+  who orchestrates by its own claims and its lanes' words alone and
+  says so, judges each seat in the fence its node started its hold in,
+  and its carry takes the seat by the quest the seat says it runs; a
+  node no machine made eases nobody, as before.
 - `runs_beside.rs`: a run a room beside asks of a machine that keeps
   which one made it. It is taken on the word of its link's end alone,
   where no person works too, strictly fenced, begun in the scratch of
