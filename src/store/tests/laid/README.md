@@ -51,3 +51,8 @@ of it that shares its helpers:
   presence file laid by hand. Its own note says which file, which
   sweep, in which folders the store reads the file and in which it
   reads it as none, and what no case there runs.
+- `misnamed.rs`: a presence file in a folder of the account's alone
+  that says it is carried from a machine under a session its name
+  is not of. It is read as none, the log saying so once, where the
+  one named for its session is read and marked by a start's sweep;
+  one that names no machine is read whatever its name.
