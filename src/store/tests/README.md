@@ -31,3 +31,8 @@ module of its `tests` that shares its helpers:
   machines, read as stopped since when and on whose word, rather than
   leaving or reading as lost, until a link to it comes up or its way in
   says anything else of it.
+- `stray.rs`: a presence that names a machine no record is kept of
+  and no link claims, as a file laid by hand that names this machine
+  itself is. A node's start marks it out of reach and the first look
+  past a day lets it go, from the folders as from the fake by one
+  body of asserts.

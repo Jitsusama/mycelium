@@ -9,6 +9,7 @@ mod laid;
 mod reached;
 mod removed;
 mod stopped;
+mod stray;
 mod unrecorded;
 
 /// How long a test waits on a change it needs before failing. Each wait
