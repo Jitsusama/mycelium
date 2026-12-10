@@ -47,3 +47,14 @@ of it that shares its helpers:
   machine, goes to the whole of it, withdraws another's or is a node's
   alone to write, and no more or longer targets than a worker's
   session may name; and what a worker's session may say is taken.
+- `stray.rs`: what one sweep, as a node's start runs, and the looks
+  after it do with a presence file laid by hand that names a machine
+  no record is kept of, where the file is named for its session and
+  bears no mark of its own. One the store reads (in a folder of the
+  account's alone, or in a shared one laid as the account's own
+  that no other may write in place) is marked out of reach by the
+  sweep and taken away by the first look past a day from that mark,
+  and the memory store does the same with one put. One a shared
+  folder reads as none (another account's, or the account's own
+  that its group may write in place) is not marked by the sweep nor
+  let go by the look, and is as it was laid after the two.
