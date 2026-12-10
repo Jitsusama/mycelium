@@ -421,6 +421,10 @@ struct Patience {
     /// Whether the log was told that a file there is none this node's
     /// account vouches for: said once, whichever file it is.
     laid: bool,
+    /// Whether the log was told that a file there stands for no
+    /// session ([`stands_for_no_session`]): said once, whichever
+    /// file it is.
+    stands_for_none: bool,
     /// Each presence file the last scan couldn't read and found still
     /// there, by its name. Kept apart from the presences read, so it
     /// outlasts a folder that couldn't be opened.
@@ -1098,6 +1102,20 @@ impl Folders {
         let error = match read {
             Err(error) if !fails_for_the_file(&error) => Some(error),
             read => match kept_from(stamp, read) {
+                // One that stands for no session is kept as read and
+                // none until its stamp moves, so it is opened once.
+                Some(kept)
+                    if (kept.body.as_deref())
+                        .is_some_and(|body| stands_for_no_session(name, body)) =>
+                {
+                    self.says_stands_for_none(name);
+                    let body = Some(Arc::new(Value::Null));
+                    return Tried::Kept(Kept {
+                        stamp,
+                        body,
+                        facts: None,
+                    });
+                }
                 Some(kept) => return Tried::Kept(self.as_said(name, kept)),
                 None => None,
             },
@@ -1378,6 +1396,23 @@ impl Folders {
                 "the presence {named} is no copy of this node's own nor a file of \
                  its account's{alone} that says what a presence does, so it is \
                  read as none, as each such file in the presence folder is from here on"
+            );
+        }
+    }
+
+    /// Says once, of the presence file `name`, that a file in the
+    /// presence folder stands for no session
+    /// ([`stands_for_no_session`]) and holds no place; every later
+    /// one is told so already.
+    fn says_stands_for_none(&self, name: &str) {
+        if !std::mem::replace(&mut self.patience().stands_for_none, true) {
+            // Its name is its writer's to choose, as a laid file's is.
+            let session = name.strip_suffix(".json").and_then(|of| safe(of).ok());
+            let named = session.map_or("under a name no session bears", |_| name);
+            said!(
+                "the presence {named} says a machine carries a session its name is not \
+                 of, so it stands for no session here and holds no place, as each such \
+                 file in the presence folder does from here on"
             );
         }
     }
@@ -1870,8 +1905,8 @@ impl Folders {
     fn carried(&self, session: &str, machine: &str) -> io::Result<Option<(Folder, String)>> {
         let file = format!("{}.json", safe(session)?);
         let presence = self.folder("presence")?;
-        let carried = read_in::<Facts>(&presence, &file)
-            .is_some_and(|facts| facts.machine.as_deref() == Some(machine));
+        let carried = read_facts(&presence, &file)
+            .is_some_and(|(facts, _)| facts.machine.as_deref() == Some(machine));
         Ok(carried.then_some((presence, file)))
     }
 }
@@ -3596,10 +3631,38 @@ pub(super) fn read_in<T: for<'de> Deserialize<'de>>(folder: &Folder, name: &str)
 }
 
 /// The presence `name` in `folder`, as its [`Facts`] and the whole of what
-/// it says, read once, where it reads as a presence.
+/// it says, read once, where it reads as a presence: one that stands
+/// for no session ([`stands_for_no_session`]) reads as none here as
+/// in the scan, so it holds no place against a presence put under
+/// its name, which is written over it.
 fn read_facts(folder: &Folder, name: &str) -> Option<(Facts, Value)> {
-    let body = read_in::<Value>(folder, name)?;
+    let body = read_in::<Value>(folder, name).filter(|body| !stands_for_no_session(name, body))?;
     Some((Facts::deserialize(&body).ok()?, body))
+}
+
+/// Whether `body`, read from the presence file `name`, stands for no
+/// session: it says a machine carries a session, and `name` is not
+/// that session's file. The store finds a carried presence again by
+/// its session's name alone, and writes one under that name alone,
+/// so under another nothing would end it, and it would hold the
+/// name it sits under against that name's own session. Its
+/// `machine` and `session` are each a word; a session that is no
+/// name the mesh gives has no file, so it stands for none under any
+/// name. One that says no machine, or a null one, reads as this
+/// machine's own session's and is not asked this, whatever its
+/// name; one that says no session reads as no presence already.
+///
+/// The one place this is asked, for the scan, for [`read_facts`] and
+/// so for [`Folders::carried`].
+fn stands_for_no_session(name: &str, body: &Value) -> bool {
+    let carried = body.get(MACHINE).is_some_and(Value::is_string);
+    let session = body.get("session").and_then(Value::as_str);
+    carried
+        && session.is_some_and(|session| {
+            safe(session)
+                .ok()
+                .is_none_or(|of| name.strip_suffix(".json") != Some(of))
+        })
 }
 
 /// Writes `body` as `name` in the mesh's `folder`, whole, over whatever had
