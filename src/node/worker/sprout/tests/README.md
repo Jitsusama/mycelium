@@ -48,6 +48,10 @@ to an area, each a module of `tests.rs` that shares its helpers:
   through the worker socket from the hold it sprouted it from, which
   ends no hold here, no other cell's start, none sprouted from
   another hold and nothing the book never kept.
+- `shown.rs`: which sessions such a lane shows as its own, by what
+  each presence says of itself. One busy by its flag is counted as
+  one busy by its state is, and one parked is passed over wherever
+  it is listed.
 - `words.rs`: what a sprout may name beside its words and where it
   begins, below its own hold and beside. A model named ends the
   lane's command, and one that reads as a flag or a path is refused
