@@ -745,6 +745,47 @@ fn an_end_let_in_by_a_key_from_its_own_word_of_its_way_passes_ways_on() {
     );
 }
 
+// The same end, where the way its key was pinned from is held as
+// heard from its maker, by a record laid as kestrel was made, four
+// hours before. Nothing holds it to its name ahead, since the line
+// that let it in names its own machine, and its own word still
+// takes the record: the very way already held as its maker's is
+// one such a word keeps alive. The way is the one its key was
+// pinned from through that, so it passes ways on. The case that
+// held this path came to run held ahead on 10 December 2026, and
+// left it to no case (our council 000057: F1, F7, F11, F15).
+#[test]
+fn an_end_its_own_word_let_in_takes_its_makers_aged_record_and_passes_ways_on() {
+    let home = tempfile::tempdir().expect("the node's home");
+    let home = home.path();
+    a_worker(home);
+    let state = home.join("s").join("mycelium");
+    fs::create_dir_all(&state).expect("its state folder is made");
+    fs::write(state.join("made-by"), "skiff\n").expect("the record laid as it was made");
+    let (_node, ways) = kestrel(home);
+    let line = way("gull", "192.0.2.12");
+    heard(&ways, "gull", &line, "skiff", SignedDuration::from_hours(4));
+    let mut far = linked_by_a_way(home, "gull", "gull");
+    far.declares_as_it_does("gull");
+
+    let minute = SignedDuration::from_mins(1);
+    far.say(&saying(&[
+        (line.clone(), minute),
+        (way("tern", "192.0.2.10"), minute),
+    ]));
+
+    assert_eq!(
+        kept(home, &ways.join("tern")),
+        ("gull".to_owned(), way("tern", "192.0.2.10")),
+        "a way passed on by an end whose own word took its maker's record three hours on"
+    );
+    assert_eq!(
+        kept(home, &ways.join("gull")),
+        ("gull".to_owned(), line),
+        "its own word took no record its maker said four hours before"
+    );
+}
+
 // Three more pins, which hold before the rule below and after it
 // (our council 000039: F1, F8, F10, F16 and F20). The name a way is
 // kept as heard from moves under a link that stands, by rules kept
@@ -982,6 +1023,13 @@ fn an_end_a_first_word_makers_way_let_in_takes_no_record_that_maker_said() {
         kept(home, &ways.join("gull")),
         ("skiff".to_owned(), line),
         "its own word took a record a first-word maker said four hours before: {log}"
+    );
+    // Its word was judged and let go: a word never judged leaves
+    // the record as it is too (our council 000057: F2, F6, F10,
+    // F13).
+    assert!(
+        log.contains("a way gull said is let go: it is gull's own, and a machine's own word"),
+        "and its log says nothing of why: {log}"
     );
 }
 
