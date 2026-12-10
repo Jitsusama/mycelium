@@ -462,6 +462,13 @@ areas sharing one would hide one from a reader:
   log saying how a reader that answered nothing failed; a session
   the record shows on this machine is the reader's, one on another
   machine not; a mebibyte of text is the most answered.
+- `recalled_across.rs`: a recall that reaches past its machine. A
+  session the record shows on another machine is asked of it over
+  its link, once a machine and one at a time, inside the ask's one
+  wait; what it answers is held to shape and merged in the order
+  asked under the one mebibyte; a machine that refuses, answers
+  nothing or carries no recall leaves its sessions unread in a line
+  of this node's own.
 - `recalled_afar.rs`: a recall a link's end asks for another
   machine. The machine that made this one is answered, where a
   person works here and where none does, by this machine's own
@@ -479,8 +486,8 @@ areas sharing one would hide one from a reader:
   error and what holds at that socket, and the clock says how many
   more went unsaid, with the last four of them.
 - `unread_why.rs`: why a recall leaves a session unread, said beside
-  `unread` in one of a few fixed lines for each: on another machine,
-  no reader here, a reader that answered nothing or not in time, a
+  `unread` in one of a few fixed lines for each: on a machine no
+  link reaches, no reader here, a reader that answered nothing or not in time, a
   session its reader left out or answered out of shape, and one past
   the mebibyte.
 - `names_folded.rs`: whose a name is where two sessions say it, as

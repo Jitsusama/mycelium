@@ -16850,6 +16850,7 @@ mod tests {
     mod node_away;
     mod other_words_narrowed;
     mod other_words_paced;
+    mod recall_handed;
 
     use serde_json::json;
     use tokio::io::{DuplexStream, ReadHalf, WriteHalf};

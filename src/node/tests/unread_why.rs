@@ -91,7 +91,7 @@ async fn a_session_unread_says_whether_it_is_elsewhere_left_out_or_out_of_shape(
     assert_eq!(
         whys(&answered),
         told(&[
-            ("s-far", "not on this machine"),
+            ("s-far", "no link reaches its machine"),
             ("s-left", "left out by its reader"),
             ("s-shape", "its answer was out of shape"),
         ]),

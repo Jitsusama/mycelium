@@ -30467,6 +30467,8 @@ mod tests {
     mod recalled;
     // And one a link's end asks for the machine that made this one.
     mod recalled_afar;
+    // And one that asks each machine a session is on, over its link.
+    mod recalled_across;
     // And a recall whose asker's start was never read.
     mod recall_start;
     // And why a recall leaves a session unread.

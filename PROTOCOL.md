@@ -1110,7 +1110,7 @@ The lines are:
    "ends", "ends_starts", "ends_orphans", "lends", "reopens",
    "parks", "plain_runs", "hands", "patches", "takes", "hyphae",
    "senses", "views", "ways", "many", "seats", "stood", "stays",
-   "brakes", "homes", "lists", "unbegun"}}`,
+   "brakes", "homes", "lists", "unbegun", "recalls"}}`,
    first, from each end. Each end's
    membership admits the other or refuses it, and nothing else crosses
    until it has. `facts` says the end hears and says what a machine is; an end
@@ -1211,6 +1211,9 @@ The lines are:
    whether an arrival began no session there (`Unbegun`, below), or
    refuses it saying why; an end older than it would skip the frame,
    and its asker would wait on an answer that never comes, so it is
+   asked none. `recalls` says it hands its node a search of what
+   its machine's sessions wrote (`Recall`, below), or refuses it
+   saying why; an end older than it would skip the frame, so it is
    asked none.
    `machine` is the name the end's machine goes by, one name for every
    command there: the node's `--machine`, else the system's name up to
@@ -3616,6 +3619,45 @@ The lines are:
     steer's is, and an ask whose link dropped before it answered is
     asked once more of a link that took over, since it changes
     nothing however often it is asked.
+28. `{"Recall": {"ask", "asked"}}`: search what the sessions of the
+    other end's machine wrote, `asked` being a `recall`'s
+    `sessions`, `most` and `within` (The Socket, below), answered
+    by `Started` with what the other end's node answered:
+    `{"Recalled": {"recalled", "unread", "unread_why"}}`, or an
+    error saying why not. An end sends it only to one saying
+    `recalls`; where the other end didn't say it, the ask is
+    answered at the asking end that its mycelium is too old to be
+    asked what its sessions wrote, and nothing crosses. The other
+    end hands it to its own node's socket only where it vouches
+    that the asking machine made its own: a key a hand pinned
+    proved the link, and its record of its maker names that
+    machine. Any other is refused in the answering end's own
+    words, `HERE says what its sessions wrote only to the machine
+    that made it, over a link a key a hand pinned proved, which
+    this one isn't`, with its node asked nothing: a room beside it,
+    a machine of the person's that made no room, and a room that
+    asks the machine that made it, so no room is told what its
+    maker's sessions wrote.
+    Nor does it hand on an ask longer than 262144 bytes as written,
+    `HERE takes no recall longer than 262144 bytes`, or a second
+    while the first this link asked is being read, `HERE is reading
+    a recall this link asked already`: one is read for a link at a
+    time, and the next is refused at once, never held to wait. It
+    waits 35 seconds for its node, and takes the node's answer only
+    as a line of 4194304 bytes at the most, refusing a longer one
+    whole and unread as `HERE's node answered more than a recall's
+    answer holds`; of its node's refusal it passes on the first 200
+    letters. Its log says `OTHER asked what this machine's sessions
+    wrote, refused: WHY` once a reason while the link stands, and
+    says so. The end hands its node the name of the machine that
+    asks as `from`, and the node judges for itself who hands it the
+    ask and reads again which machine made it (The Socket, below).
+    Only a machine's node asks it, for the person's own search; a
+    link the other machine dialled carries one where it said
+    `recalls` as it connected. It is asked once, of a link that is
+    up: no link is dialled for it, a link at rest is left at rest,
+    and an ask whose link dropped before it answered is asked of no
+    link that took over, since each runs a reader there.
 
 Two ends of one `version` link whichever of them is newer, for as
 long as each change keeps to three rules. A new field is optional, so
@@ -6597,8 +6639,10 @@ that the mark stands is read: the name in it is the last end's
 that said the word where none was kept, which two that say it at
 once can leave another's than the record's. The mark changes
 nothing a maker tells, and where a person works nothing but how a
-take is weighed: an end whose record bears it has each take judged
-as where it never said the word (A Link, frame 21). Where no
+take is weighed and that a recall its maker asks over its link is
+refused (The Socket, below): an end whose record bears it has each
+take judged as where it never said the word (A Link, frame 21).
+Where no
 person works, a record so marked grants its maker's starts and runs
 nothing (A Link, frame 8) and names no home a carry is told to or
 arrives at as the person's (The Socket, below), since a machine
@@ -10049,7 +10093,7 @@ reads one reply, `{"Ok": ...}` or `{"Err": "why"}`.
 | `"Present"` | `"Present"`, then held open while its process runs |
 | `{"Joined": {"on", "held"?, "host"?, "conversation"?, "window"}}` | `"Joined"`, then held open while the join runs, from the person's own login |
 | `{"Spawned": {"pid", "started", "session"}}` | `"Spawned"`, from a pi host, of its own spawner (A Hosted Session's Spawner) |
-| `{"Carry": {"machine", "reopens", "hyphae", "senses", "runs", "takes", "stood", "stays", "held", "beside", "braked", "copies", "unbegun"}}` | `"Carrying"`, then what it asks of `machine`, or an `Err` for a process not taken as the end of its link with `machine` |
+| `{"Carry": {"machine", "reopens", "hyphae", "senses", "runs", "takes", "stood", "stays", "held", "beside", "braked", "copies", "unbegun", "recalls"}}` | `"Carrying"`, then what it asks of `machine`, or an `Err` for a process not taken as the end of its link with `machine` |
 | `"Health"` | `{"Health": health}`, then another each time it moves |
 | `{"Turn": {"session"}}` | `"Turn"`, once a holder may resume `session` (A Held Session) |
 | `{"TurnTold": {"session"}}` | `"Waits"` each second while the turn waits, then `"Turn"` |
@@ -10313,7 +10357,9 @@ there, `{"Take": {"kind", "path", "passed"?}}` for a build that machine
 is asked to take, `passed` being `true` where the node proved the build
 and passes it on, `{"Stays": {"lift"?}}` for a mark that machine is
 asked to lay or lift, `{"Unbegun": {"session", "held"?}}` for an
-arrival that machine is asked after, or `"Update"`, and the link
+arrival that machine is asked after, `{"Recall": {"asked"}}` for a
+search of what that machine's sessions wrote, or `"Update"`, and the
+link
 writes back `{"ask", "reply"}` with the other end's reply. Beside a
 `Start` whose asker waits only so long the node writes `"within"` too,
 how many milliseconds more that asker waits as the line is written,
@@ -10375,6 +10421,9 @@ A link says `unbegun` as it connects too, since one older can't read
 an `Unbegun`, and to one that doesn't the node answers that ask
 itself as `<machine>'s link here is too old to carry an ask whether
 an arrival began`.
+A link says `recalls` as it connects too, since one older can't read
+a `Recall`, and to one that doesn't the node answers that ask itself
+as `<machine>'s link here is too old to carry a recall`.
 A link says `beside` as it connects too: its end holds a take its
 node says was asked by name (`named`, which the node says of a take
 of `mycelium` it let by only for naming the machine asked among the
@@ -20995,7 +21044,7 @@ with a line that is none is out of that shape whole. Of a line
 those four fields are kept. The answer
 carries `recalled`, those sessions in the order asked, and `unread`,
 the id of each other session asked: one the record shows on
-another machine, which no link carries a recall to yet; one its
+another machine, where that machine didn't answer it; one its
 reader left out or answered out of that shape; and each session
 where the node was given no reader, or its reader can't be
 started, ends badly, prints no answer, or has not both printed one
@@ -21010,7 +21059,41 @@ ended as `within` ran out; `its reader answered nothing`, of one
 that failed any other way; `left out by its reader`;
 `its answer was out of shape`; `past a mebibyte of text`. Each is a
 line of the node's own, 96 characters at most, and never a word a
-reader or an asker wrote. A node from before the field says no
+reader or an asker wrote.
+A session the record shows on another machine is asked of that
+machine. The node asks each such machine once for all its sessions
+the ask names, over the link that reaches it now (A Link, frame
+28), every machine at once and at once with its own reader,
+telling each to be done 250 milliseconds sooner than `within` and
+waiting `within` itself, so the whole answer comes within the one
+wait. It dials no link and wakes none at rest for a search, asks
+no machine again, and asks a machine one recall at a time whoever
+asks here: a second that names the machine while the first is out
+is answered at once, with nothing put on its link. What a machine
+answers is held to the same shape here, a session it was not asked
+is dropped, and the mebibyte bounds the whole answer in the order
+asked, whichever machines answered. Why such a session is unread
+is one of these lines, and never a word that machine wrote:
+`no link reaches its machine`; `its machine's link is at rest`;
+`its machine's build carries no recall`;
+`its machine is being asked already`;
+`its machine answered nothing in time`;
+`its machine answers only the machine that made it`;
+`its machine is reading four recalls already`;
+`refused by its machine`; and, where that machine said why of its
+own reader, `its machine says it is on another`,
+`no reader on its machine`, `not in time on its machine`,
+`its machine's reader answered nothing`,
+`left out by its machine's reader`,
+`its answer was out of shape on its machine` and
+`past a mebibyte of text on its machine`; or
+`unread on its machine`, where it said nothing of the session or a
+line this build doesn't know. Of a machine that refused, the log
+says once for the machine and the line `recall: "MACHINE" refused
+the search of what its sessions wrote that this machine asked over
+its link, so they are answered as unread, "WHY"; said once`, WHY
+being this node's line and nothing that machine wrote.
+A node from before the field says no
 `unread_why`, so its caller tells it from one that says why. The
 node keeps nothing of a recall or of its answer, and
 its log says that a reader answered nothing and how it failed,
@@ -21044,17 +21127,21 @@ of the machine that made it wrote. It is answered
 `{"Recalled": {"recalled", "unread", "unread_why"}}` by this machine's
 reader alone, in the shape and
 within the mebibyte of a `recall`'s answer: a session the record
-shows on another machine is `unread` there, and the node asks no
-machine on. A node reads four such recalls at once and refuses a
+shows on another machine is `unread` there, as
+`not on this machine`, and the node asks no machine on.
+A node reads four such recalls at once and refuses a
 fifth at once, as
 `four recalls asked over links are being read here already`,
 holding none to wait. Its log says once while it runs that the
 machine named was answered and once that an asker was refused, with
 no word asked for, session named or line found; and of a machine it
 doesn't read as its maker it says once what it read, the name its
-record holds among it. No frame of a link
-bears a recall yet, so no end asks this of its node: a session on
-another machine is `unread` still.
+record holds among it: once for each thing read, whoever asks, the
+asker's name said only where it is shaped as a machine's, letters,
+digits and `-`, 63 at the most. The lines said once are kept to
+256 and forgotten whole at that many, so one may be said again
+after. The end of a link asks this for the frame its other end
+sent (A Link, frame 28).
 
 Before the node asks another machine to carry the quest to its own,
 it marks the quest's handover as taken from that machine, and names

@@ -26,6 +26,7 @@ named. Where the code holds a number or a name, it is named beside it.
 | Launcher «Reopen Them All» | Y2YBTS, 0AC8C136 | every session held on another machine joined AT ONCE | no pace (its own machine's are 2 s apart) | none | NONE | N joins in one instant |
 | Receptors' reader, changes | J181AW | GitHub, never a room | fixed 60 s after a round ends | none | one timer a machine | one query a batch |
 | Receptors' reader, Slack | J181AW | Slack, never a room | fixed 30 s | none | one daemon a machine | one round of counts |
+| A person's search asked of each machine a session is on (§11) | VTE40Q | nothing: one ask a machine over a link that is up | no retry: asked once, and the next search asks afresh | n/a | one ask out a machine, whoever asks; the machines of one search together, inside the search's one wait | one frame in, one reader over the logs named and ended at the ask's wait, one frame back; its end reads one a link and its node four at once |
 | A node asking after an arrival (§10) | Q6MSGA | nothing: one ask over a link that stands | 60 s doubling to 15 min, a carry | none | one ask a machine a look, four carries a look, a day a carry | one listing of its holds, a look at its presences and records |
 
 9 Dec 17:49Z, guessed from the code and two times: the tunnel returning
@@ -501,3 +502,48 @@ after by no look right after, nor short of its minute, nor then short of
 its two; a carry failed at another step, one whose session a hold here
 names and an end that doesn't say it carries the ask are each asked
 nothing; three asks answered alike are said in the log once.
+
+## 11. A Search Asked of Each Machine a Session Is On
+
+The person's portal searches what sessions wrote, and asks again as he
+types. The node of the machine he works at asks each machine its record
+shows a session of the search on (`Recall`), over the link that reaches
+it, and that machine's node runs its reader. The numbers are in
+`src/node/recall.rs`, `src/node/recall/afar.rs` and `src/link/recall.rs`.
+
+1. NOTHING IS DIALLED AND NOTHING IS ASKED AGAIN. The ask rides a link
+   that is up. A machine no link reaches, one whose link is at rest and
+   one whose build carries no recall are each answered as unread at
+   once, saying which. A link that drops under the ask leaves it
+   unanswered, and it is asked of no link that took over, since each
+   ask runs a reader. The next search asks afresh. So it takes no turn
+   of the budget (§4) and wakes no room.
+2. ONE ASK A MACHINE, AND ONE OUT AT A TIME. A search asks a machine
+   once for all its sessions, 64 sessions a search at the most. While a
+   machine's answer is out, the next search that names it, whoever
+   asks, is answered at once that it is being asked, and puts no frame
+   on its link. So a portal that asks at every key puts one frame at a
+   time on a room and never a queue of them.
+3. EVERY MACHINE TOGETHER, INSIDE ONE WAIT. The machines of one search
+   are asked at once and with this machine's own reader, each told to
+   be done 250 ms sooner than the search waits, 30 s at the longest. A
+   search over many machines takes one wait, not one a machine.
+4. THE FAR END HOLDS ITS OWN LINE. A room's end hands on one recall at
+   a time a link and refuses the next at once; its node reads four at
+   once and refuses a fifth at once, as §8 has it: refused, never held
+   to wait. A reader is ended at the ask's wait, with its process
+   group. The end waits 35 s for its node and takes 4 MiB of answer at
+   the most, and hands on only what the machine that made it asks.
+5. ONE BOUND ON WHAT COMES BACK. Each machine answers a mebibyte of
+   text at the most, and the asking node cuts what all of them said to
+   one mebibyte together, in the order asked.
+
+What a try costs a room: one frame in, one reader over the logs named,
+one frame back. What a search costs the machine that asks: one answer a
+machine, 64 at once at the most, each dropped to its shaped lines as it
+is read.
+
+Red cases: `src/node/tests/recalled_across.rs` (one ask a machine, the
+wait, one out at a time, the bound over all) and
+`src/link/tests/recall_handed.rs` (one at a time a link, the answer's
+bound, the maker alone).

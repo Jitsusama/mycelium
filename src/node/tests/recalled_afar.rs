@@ -306,6 +306,50 @@ async fn a_recall_over_a_link_is_answered_only_the_machine_the_node_reads_as_its
     }
 }
 
+// The line that says an asker isn't read as this machine's maker
+// named the asker and was said once for each name, and whatever
+// says a link's words chooses its name: ten thousand names were ten
+// thousand lines. It is said once for what the node read, which is
+// this machine's own, and a name shaped as no machine's is not said.
+#[tokio::test]
+async fn a_refusal_over_a_link_is_said_once_for_what_was_read_whatever_its_askers_are_called() {
+    let unread = |said: &[String]| {
+        let named = said.iter().filter(|line| line.contains("names \"gull\""));
+        named.cloned().collect::<Vec<_>>()
+    };
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let (mut link, _) = a_room(dir.path(), Keeps::AsAWorker, false);
+    reads(&mut link, dir.path(), "true", &found());
+    fs::write(dir.path().join("state").join("made-by"), "gull").expect("another's name");
+    let before = crate::lines::said().len();
+    for from in [BESIDE, "heron", "kite"] {
+        let refused = recalled_for(&link, (from, true, true), json!([seeks("s-a")])).await;
+        assert_eq!(refused, Err(ONLY_ITS_MAKER.to_owned()), "{from}: refused");
+    }
+    let said = unread(&crate::lines::said()[before..]);
+    assert_eq!(said.len(), 1, "said once for the three: {said:?}");
+    assert!(
+        said[0].contains(&format!("{BESIDE:?} isn't read as the machine that made this one")),
+        "naming the first that asked: {said:?}"
+    );
+
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let (mut link, _) = a_room(dir.path(), Keeps::AsAWorker, false);
+    reads(&mut link, dir.path(), "true", &found());
+    fs::write(dir.path().join("state").join("made-by"), "gull").expect("another's name");
+    let before = crate::lines::said().len();
+    let from = "a name of no machine's, as long as its asker likes";
+    let refused = recalled_for(&link, (from, true, true), json!([seeks("s-a")])).await;
+    assert_eq!(refused, Err(ONLY_ITS_MAKER.to_owned()), "refused");
+    let said = unread(&crate::lines::said()[before..]);
+    assert_eq!(said.len(), 1, "what was read is said: {said:?}");
+    assert!(
+        said[0].contains("an asker under no machine's name isn't read as the machine")
+            && !said[0].contains("as long as its asker likes"),
+        "and a name shaped as no machine's is not: {said:?}"
+    );
+}
+
 // Joel, 9 December 2026: «protect against thundering herds». A
 // machine's maker asks one recall at a time; whatever else says the
 // maker's words asks as many as it likes, and each runs a reader

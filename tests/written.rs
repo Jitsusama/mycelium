@@ -220,6 +220,41 @@ fn what_is_written_of_a_recalls_bounds_is_what_the_node_holds() {
     );
 }
 
+// A caller reads why a session on another machine is unread as one
+// of a few fixed lines, and is written to the document: a line the
+// node says and the document doesn't is one a portal shows as it
+// would a fault. The node's tests hold the node to these; this
+// holds the document to them, each said once.
+#[test]
+fn what_is_written_of_a_session_another_machine_left_unread_is_each_line_a_node_says() {
+    let protocol = protocol();
+    for line in [
+        "no link reaches its machine",
+        "its machine's link is at rest",
+        "its machine's build carries no recall",
+        "its machine is being asked already",
+        "its machine answered nothing in time",
+        "its machine answers only the machine that made it",
+        "its machine is reading four recalls already",
+        "refused by its machine",
+        "its machine says it is on another",
+        "no reader on its machine",
+        "not in time on its machine",
+        "its machine's reader answered nothing",
+        "left out by its machine's reader",
+        "its answer was out of shape on its machine",
+        "past a mebibyte of text on its machine",
+        "unread on its machine",
+    ] {
+        assert!(line.chars().count() <= 96, "a line is 96 characters at most");
+        assert_eq!(
+            protocol.matches(&format!("`{line}`")).count(),
+            1,
+            "PROTOCOL.md says once: {line}"
+        );
+    }
+}
+
 // The document said a room's node is started as one no person works
 // on, twice: of who asks, and of a lend kept through a start. No
 // room's is, and a node is one only where its start says so, so a

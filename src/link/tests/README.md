@@ -20,6 +20,10 @@ grow no further:
 - `node_away.rs`: a start asked while this machine's node is away, as
   it is while a take restarts it. It is held until the node is back,
   no longer than its asker waits, eight at once, and handed on once.
+- `recall_handed.rs`: a search of what this machine's sessions wrote,
+  asked by the other end. It is handed to this machine's node only for
+  the machine that made it, one at a time for a link, and the node's
+  answer is taken within a bound.
 - `other_words_paced.rs`: a worker that says other words under many ids
   kept here as another's. The first few in a while are said whole,
   each with its id, and those past them are counted.
