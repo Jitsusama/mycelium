@@ -4507,14 +4507,16 @@ Three seams shape a link:
   whose far end says another has why it is refused kept
   under no name. Nor is a machine this node made under
   that name, or finds made in its book under it, linked,
-  started again or named a room: a start whose make a
-  provider names so is refused and the provider asked to
-  release the machine, and one it doesn't release, which
-  the log alone says, or the book holds from before, ends
-  at its time; each is let go in the book alone, which the
-  log says, whatever the realm lists under the name, with
-  no leaving said, no way's name moved under the name and
-  no ledger letting go of the name as the node was told it.
+  started again or named a room, and one that was a room
+  before is one no longer as the node finds it: a start
+  whose make a provider names so is refused and the
+  provider asked to release the machine, and one it doesn't
+  release, which the log alone says, or the book holds from
+  before, ends at its time; each is let go in the book
+  alone, which the log says once the book does, whatever
+  the realm lists under the name, with no leaving said, no
+  way's name moved under the name and no ledger letting go
+  of the name as the node was told it.
   The node's own dials
   go by its start line. A link that comes in is a process of
   its own, told the name by its node as it asks where the node
