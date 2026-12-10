@@ -68,3 +68,25 @@ fn a_carried_presence_under_a_name_its_session_is_not_of_is_read_as_none() {
         "the log says once that such a file is read as none"
     );
 }
+
+// The control: a file that names no machine is this machine's own
+// session's, judged as it was whatever its name, so the one read
+// here is read as it was before.
+#[test]
+fn a_presence_that_names_no_machine_is_read_whatever_its_name() {
+    let (_dir, store, presence) = alone();
+    let mut own = carried("stray");
+    own.as_object_mut().expect("an object").remove("machine");
+    lay_as(&presence, "copy.json", &own, 0o644);
+
+    assert_eq!(
+        sessions_of(&store),
+        ["stray"],
+        "read as its session, as before"
+    );
+    assert_eq!(
+        lines_saying("of a session its name is not of"),
+        0,
+        "and nothing is said of it"
+    );
+}
