@@ -8166,6 +8166,21 @@ A change found while hearing the other end is said at the next look:
   there; one that can't be read is written over, readable by its owner.
   A file with no mode, as from an end older than `mode` or a merged journey,
   keeps its own. A change of mode alone waits for the file's next write.
+  Where the folder a file lands in lets its group write and is not
+  sticky, a file whose mode, sent or kept, lets its group read and its
+  owner write lands with the group's write as well: a machine whose
+  node and sessions are two accounts of one group, as a room is, would
+  else let a session put such a file aside for another and not write
+  in it. Whoever may write such a folder may do that much already, so
+  it gives the group no more. A file sent with no group read, as a
+  secret at 0600, lands as sent. The mode a worker says is not taken
+  by the end that takes its file, as before, so what a room's copy
+  became widens no copy on the machine that made the room, whose own
+  folders decide for its copies by this same rule; between two nodes
+  that are no workers a mode is taken as said, as before. A file laid
+  before a node did so keeps the mode it landed at until the share
+  writes it again; until then a session puts another in its place, as
+  it could.
 
 A node started with `--pace-shares FILE` sends the bytes of the files
 it shares, a `Piece` or a `File` with a body, only as one allowance
