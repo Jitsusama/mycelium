@@ -2,495 +2,62 @@
 # asker @ASKER@
 # cores 32
 # kept-tree @HEAD@
-# A writer's own run before it lands, at one head of mycelium's, in the
-# shape KP0L6A ruled on 9 December 2026 (0e7c03bf) from three measures:
-# the quick lints one after another; then, BESIDE one another and each
-# on a target folder of its own, clippy, red-first, a type-check for a
-# Mac, the library's own tests, and the bin's tests with every file
-# under tests/ and the doc tests after them; beside those, the checks a
-# merge waits for (twelve since main's 1036th, eleven before it) at the
-# made tip, as main's gate names them, or, where no tip is named, those
-# the head's OWN gate names, but clippy and the Mac's type-check, which
-# cargo runs here, at the head (a head cut before a check joined main's
-# list holds no such check in its flake: FCF1K1's fault of the cut
-# before this one, whose step asked main's twelve of a tree of eleven
-# and ended 1 in seconds); and the tests in nix's sandbox at the head where the merge rule
-# owes them (KP0L6A, 58bc4503): where the head changes src/share,
-# src/node/hub.rs, tests/hubs.rs or tests/realm, and where a line the
-# head adds to a test names a file nix's sandbox does not hold or runs
-# git. The run reads both by itself and says what it read either way.
-# Its last step counts the test programs that said a result against the
-# ones cargo lists, so a program dropped is a red. What comes back is
-# under ./out/: the log, with each step's rc, seconds and end, in the
-# order the steps ended; each step's words; the keeper's record of what
-# passed at the tip and at the head, unchanged, with its sum; and rc.
+# A writer's own run before it lands, at one head of mycelium's, on the
+# hand road. From main's 1052nd (bcd344a9, #2194) the run itself is a
+# program in the tree, scripts/writers-gate.sh, with its cases beside
+# it; scripts/README.md says what it does. This file is only the road's
+# wrap around it: the road lays the checkout at the head and names it,
+# the kept target folder and a short folder for what the tests make;
+# this file takes MAIN'S copy of the program, never the head's, and
+# runs it there, as the merge gate is run. So a change to the program
+# reaches every run the minute it is main, and no cut of this file
+# follows it.
 #
-# WHAT IT CANNOT SEE, known and no rule: nix runs the tests with git,
-# openssh and util-linux alone on its path, a home it cannot write, no
-# node's socket and no network, where this run has the dev shell's
-# programs and the room's home, so a test leaning on either passes here
-# and may fail at main, and is then its writer's first work. A head
-# that changes Cargo.lock always names a tip, since only the eleven's
-# own build reads the hash of what is fetched. The tests under tests/
-# run here while the library's test program still builds beside them:
-# a red at a bar of time by this run alone gets one second run of that
-# one program by itself before it is called the head's, said in the
-# landing line.
+# What comes back is under ./out/, as before but for three names: the
+# log gate-<head8>.log, with each step's rc, seconds and end; each
+# step's words; the keeper's record of what passed, with its sum; and
+# rc. The tip's checks are logged as at-tip-<tip8>.log, their line is
+# `at-tip-rc=`, and their count reads «at the tip: Cannot build said N
+# times» (they were eleven-<tip8>.log, `eleven-rc=` and «the eleven:»).
+# The program ends 0 where every step passed, 1 where one was red, and
+# 2 where it refused to start: a sha not whole, a tool missing, or a
+# checkout standing on a branch at another commit than the head, which
+# it will not move (the road's kept tree is detached, so it never is).
+# Where this file could not reach the program at all, rc says why:
+# no-clone, no-tree, no-copy (main not fetched), no-program.
 #
-# THE MAC'S TYPE-CHECK (KP0L6A, d88dea3e, after a line only a Mac
-# compiles lay broken in main from the 952nd to the 1017th): `cargo
-# check` of the library, the command, every test program and the
-# benches for aarch64-apple-darwin, on this Linux room: of the made
-# tip's tree where a tip is named, since that tree is what lands (a
-# head cut before a mend main holds is no red of its own, and a head
-# green alone can land a red main; 3FF1KI's fault of the first cut of
-# this step), and of the head where none is. A red there is
-# a red of the gate. Nothing is linked, no test is run and no C is
-# compiled, so a landing line says «type-checked for a Mac on Linux»
-# and never «built». The Mac's standard library is read out of the
-# Mac's own rustc of the nixpkgs the head locks, fetched from the
-# cache and never run; where the cache lacks it, where the tip's tree
-# cannot be laid, or where the dev shell's own rustc does not say where
-# its library is (VTE40Q's fault of the first cut), the step is NOT
-# RUN, says so, and the gate goes on without it, since a fault of the
-# road is no red of the head: say that line to Z3U3FS. One build script, blake3's, asks a C
-# compiler for the Mac's NEON code, and two programs that only write
-# an empty file stand where it asks a compiler and an archiver: a
-# type-check reads the work of neither.
-# SINCE MAIN'S 1036th (10 December 2026, KP0L6A ba585bca) main's own
-# check, `mycelium-type-checks-for-a-mac`, is one of the twelve a merge
-# waits for, so WHERE A TIP IS NAMED and main's gate names that check
-# among those built at the tip, THIS STEP FALLS AWAY, said in the log
-# in one line: the tip is type-checked for a Mac by the twelve, once.
-# It STAYS for a head with no tip, and for a tip wherever main's gate
-# does not name the check among those a merge waits for.
-#
-# MEASURED as its second version, twice, on 9 December 2026, on rooms of 88
-# cores with other runs beside it. With a tip named and no tests owed
-# in nix (head 573d21f8, room ...687748, 22:00Z): 8 min 16 s whole
-# (496 s), rc 0, 71 test programs of 71, 8862 passed: quick lints 16 s;
-# then beside one another clippy 206 s, red-first 202 s, the eleven at
-# the tip 216 s, the library's own tests 470 s (built 424, run 46), the
-# rest 443 s (built 164, run 273, doc 6). With no tip named and the
-# tests owed in nix (head fb4309e4, room ...687170, 21:44Z): 14 min
-# 34 s whole (874 s), rc 0: the tests here ended 8 min 11 s in, and
-# the one build in nix at the head, the eleven but clippy and the tests
-# in its sandbox, took 856 s and alone bounded the run. A run on a room
-# with fewer free cores takes longer: say your own time, from the
-# log's last lines.
-# THE MAC'S TYPE-CHECK MEASURED as the third version, three times that
-# day, no tip named and no tests owed in nix: at a head that mends the
-# Mac's compile (d88286d0, room ...687170, 22:47Z) rc 0, the step 178 s
-# beside clippy's 178 s, 7 min 15 s whole (435 s); at a head cut before
-# that mend (60e2eb4c, the same room) red by the step alone in 168 s,
-# four errors named, every other step rc 0; with a path no cache holds
-# (12c161a1, room ...687748) NOT RUN said and rc 0. The same check on
-# a kept folder already warm took 32 s at main's 1018th.
-# AS MENDED, the tip read where one is named, four times that day: a
-# head cut on the 1015th with the 1022nd as its tip (9b6e6e81, room
-# ...687230, 23:09Z) rc 0, the step 180 s at the tip, 8 min 24 s whole
-# (504 s) with the eleven at the tip; a tip that holds the break (the
-# 1017th) red by the step alone in 214 s, every other step rc 0; no
-# tip named (d88286d0) the head read, rc 0; the shell's read of its
-# own library made empty, NOT RUN said and rc 0.
-# AS MENDED on 10 December 2026, the fourth version (a head asked its
-# OWN gate's list where no tip is named; the Mac's step falling away
-# to the tip's twelfth check where one is), three arms, each rc 0: a
-# head cut before the 1036th with no tip (46ba2d45, room ...687230,
-# 00:17Z) asked 11 checks where main's gate names 12, at-head 212 s,
-# the Mac's step 181 s, 7 min 29 s whole (449 s), 73 programs of 73,
-# 9090 passed; a head with its tip (55a60be1 and de807a2c, room
-# ...686075, 00:27Z) the twelve at the tip 203 s, the Mac's step not
-# run and said so in one line, 8 min 25 s whole (505 s), 9092 passed;
-# a head cut after the 1036th with no tip (55a60be1, the same room,
-# 00:37Z, its folders warm) asked 12 of 12, at-head 197 s, the Mac's
-# step 174 s, 4 min 54 s whole (294 s). That last arm's first run
-# (room ...687230, load 35 to 40) was red by one library test that
-# raced, every step of this run as cut: it was laid once more, whole,
-# by KP0L6A's word (664f44bd), which makes no rule of it.
-#
-# Fill in three: @ASKER@, your address; @HEAD@, the head's whole sha,
-# in the opening line that lays the checkout and in H; @TIP@, the made
-# tip's whole sha, or none where no tip is made yet. Lay the folder
-# whole in the road's inbox as TAG, then start, as a background command
-# of the harness, the waiter:
+# Fill in three, as before: @ASKER@, your address; @HEAD@, the head's
+# whole sha, in the opening line that lays the checkout and in H;
+# @TIP@, the made tip's whole sha, or none where no tip is made yet.
+# Lay the folder whole in the road's inbox as TAG, then start, as a
+# background command of the harness, the waiter:
 #   bash /world/kept-runs/ask-sh/wait.sh TAG
 set -uo pipefail
 H=@HEAD@
 TIP=@TIP@
 here=$(pwd)
 mkdir -p "${here}/out"
-L=${here}/out/gate-${H:0:8}.log
-{
-  date -u +%FT%TZ
-  hostname
-  nproc
-  uptime
-  command -v nix git nix-offload || true
-} > "$L" 2>&1
-end() {
-  date -u +%FT%TZ >> "$L"
-  uptime >> "$L"
-  echo "seconds=${SECONDS}" >> "$L"
-  echo "rc=$1" >> "$L"
+no() {
   echo "rc=$1" > "${here}/out/rc"
   echo "rc=$1" > "${here}/out/rc.txt"
+  exit 1
 }
-# The road's wrap lays the checkout at the head and names it, the kept
-# target folder and a short folder for what the tests make. Where it
-# couldn't, the run clones and builds cold, and says so.
-work=${ASKSH_TREE:-}
-if [[ -z ${work} ]]; then
-  # Why not is in the wrap's own note under ./out/, named in two parts
-  # here: the mover reads a run.sh that says the road's tree file by its
-  # whole name as one asking for the road's clone.
-  why=${here}/out/kept-tree
-  echo "no kept checkout, so a clone and a cold build: $(cat "${why}.txt" 2>&1)" >> "$L"
-  work=${here}/mycelium
-  if [[ ! -d ${work}/.git ]]; then
-    git clone -q https://github.com/Jitsusama/mycelium.git "${work}" >> "$L" 2>&1 ||
-      git clone -q git@github.com:Jitsusama/mycelium.git "${work}" >> "$L" 2>&1
-  fi
+if [[ ${TIP} == none || -z ${TIP} ]]; then
+  set -- "${H}"
+else
+  set -- "${H}" "${TIP}"
 fi
 [[ -z ${ASKSH_TMP:-} ]] || export TMPDIR=${ASKSH_TMP}
-# Four target folders under the kept one, since two cargos on one
-# folder wait on each other's lock. Three are kept from run to run;
-# red-first's is emptied at the end, as it builds in a clone at a path
-# cargo has not seen and so leaves a whole build behind each time.
-K=${CARGO_TARGET_DIR:-${here}/target}/gate
-mkdir -p "${K}"
-# The dev shell's cargo is cargo itself here: the run is on a lent room
-# already.
-export WORK_RUNS_ELSEWHERE=1
-cd "${work}" || {
-  end no-tree
-  exit 1
-}
-# The kept checkout names no remote, so what is fetched is fetched by
-# the repository's own address, whichever of the two this room reaches.
-fetched() {
-  git fetch -q https://github.com/Jitsusama/mycelium.git "$@" >> "$L" 2>&1 ||
-    git fetch -q git@github.com:Jitsusama/mycelium.git "$@" >> "$L" 2>&1
-}
-fetched +refs/heads/main:refs/remotes/origin/main
-lay() {
-  local sha=$1
-  git cat-file -e "${sha}^{commit}" 2>> "$L" || fetched "${sha}"
-  [[ $(git rev-parse HEAD) == "${sha}" ]] || git checkout -q --detach "${sha}" >> "$L" 2>&1
-  [[ $(git rev-parse HEAD) == "${sha}" ]]
-}
-gate=$(git show refs/remotes/origin/main:scripts/merge-gate.sh) || {
-  end no-gate
-  exit 1
-}
-# One step on the target folder named: its words in a file of its own;
-# its rc, seconds and end in the log.
-step() {
-  local name=$1 target=$2 code=0 from=${SECONDS}
-  shift 2
-  CARGO_TARGET_DIR=${target} "$@" > "${here}/out/${name}.out" 2>&1 || code=$?
-  echo "${name}-rc=${code} seconds=$((SECONDS - from)) ended $(date -u +%T)" >> "$L"
-  return "${code}"
-}
-# Checks by name at one commit, built in nix's sandbox on this room, so
-# the keeper keeps them as passed there.
-built() {
-  local sha=$1 log=$2 code=0 drv said
-  shift 2
-  nix-offload there --here --keep-going "github:Jitsusama/mycelium/${sha}" "$@" >> "${log}" 2>&1 || code=$?
-  if ((code != 0)) && ! grep -q 'Cannot build\|test result' "${log}"; then
-    code=0
-    nix-offload there --here --keep-going "git+file://${work}?rev=${sha}" "$@" >> "${log}" 2>&1 || code=$?
-  fi
-  if ((code != 0)); then
-    while read -r drv; do
-      echo "failed-log ${drv}" >> "${log}"
-      said=$(nix log "${drv}" 2>&1) || echo "failed-log: nix log ended $?" >> "${log}"
-      grep -E ' \.\.\. FAILED$|panicked at|error: test failed|targets? failed|^test result: FAILED|^FAIL ' <<< "${said}" |
-        cut -c1-300 >> "${log}"
-    done < <(sed -n "s/^error: Cannot build '\(.*\.drv\)'.*/\1/p" "${log}" | sort -u)
-  fi
-  return "${code}"
-}
-beside() {
-  local name=$1 code=0 from=${SECONDS}
-  shift
-  "$@" || code=$?
-  echo "${name}-rc=${code} seconds=$((SECONDS - from)) ended $(date -u +%FT%TZ)" >> "$L"
-  return "${code}"
-}
-# The keeper's record at one commit, brought out unchanged, its time kept.
-record() {
-  local sha=$1 sum=$2 kept
-  for kept in /var/lib/nix-offload-passed "${XDG_STATE_HOME:-${HOME}/.local/state}/nix-offload/passed"; do
-    if [[ -e ${kept}/${sha} ]]; then
-      cp -p "${kept}/${sha}" "${here}/out/passed-${sha}"
-      sha256sum "${here}/out/passed-${sha}" | cut -d' ' -f1 > "${here}/out/${sum}"
-      echo "passed-from ${kept}/${sha}, last changed $(date -u -r "${kept}/${sha}" +%FT%TZ)" >> "$L"
-    fi
-  done
-}
-# The Rust files of the head's diff that hold tests: each under tests/,
-# each in a tests folder or named tests.rs under src/, and any other
-# under src/ that holds a test module of its own.
-test_files() {
-  local base=$1 sha=$2 f
-  git diff --name-only --diff-filter=d "${base}" "${sha}" -- tests src | while read -r f; do
-    case ${f} in
-      *.rs) ;;
-      *) continue ;;
-    esac
-    case ${f} in
-      tests/* | src/tests/* | src/*/tests/* | src/tests.rs | src/*/tests.rs) echo "${f}" ;;
-      src/*) ! git grep -q '#\[cfg(test)\]' "${sha}" -- "${f}" || echo "${f}" ;;
-    esac
-  done
-}
-# The lines the head adds to those files that name a file nix's sandbox
-# does not hold, or run git: the first three. A comment's line reads no
-# file and is not counted, nor is a name that only ends in .git, as an
-# address of a repository does.
-outside() {
-  local base=$1 sha=$2 f
-  test_files "${base}" "${sha}" | while read -r f; do
-    git diff -U0 "${base}" "${sha}" -- "${f}" | grep '^+[^+]' | grep -v '^+[[:space:]]*//' |
-      grep -E 'README\.md|AGENTS\.md|RETRIES\.md|scripts/|(^|[^a-z])nix/|flake\.nix|flake\.lock|(^|[^A-Za-z0-9_])\.git|Command::new\("git"\)|CARGO_MANIFEST_DIR' |
-      sed "s|^|${f}: |"
-  done | cut -c1-200 | sed -n '1,3p'
-}
-ep=
-hp=
-# Started once the lints have passed, beside red-first and the tests:
-# the eleven at the tip; and at the head, as one build so the keeper's
-# record of the head is written by one hand, the eleven but clippy
-# where no tip is named and the tests in nix's sandbox where the merge
-# rule owes them.
-after_lints() {
-  local sha=$1 base=$2 asks left owed named its own
-  local -a eleven heads=()
-  asks=$(bash -c "${gate}" merge-gate.sh --asks) || return 1
-  mapfile -t eleven <<< "${asks}"
-  if [[ ${TIP} =~ ^[0-9a-f]{40}$ ]]; then
-    git cat-file -e "${TIP}^{commit}" 2>> "$L" || fetched "${TIP}"
-    echo "the ${#eleven[@]} checks a merge waits for, as main's gate names them, at the tip ${TIP}: ${eleven[*]}" >> "$L"
-    beside eleven built "${TIP}" "${here}/out/eleven-${TIP:0:8}.log" "${eleven[@]}" &
-    ep=$!
-  else
-    # At a head the head's own gate names what its flake holds: main's
-    # list may name a check that joined it after the head was cut.
-    its=$(git show "${sha}:scripts/merge-gate.sh" 2>> "$L") || its=
-    own=
-    [[ -z ${its} ]] || own=$(bash -s -- --asks <<< "${its}" 2>> "$L") || own=
-    if [[ -n ${own} ]] && ! grep -qv '^checks\.x86_64-linux\.[a-z0-9-][a-z0-9-]*$' <<< "${own}"; then
-      mapfile -t eleven <<< "${own}"
-      echo "no tip is named, so the head's own gate is asked what a merge waits for: ${#eleven[@]} checks (main's gate names $(wc -l <<< "${asks}"))" >> "$L"
-    else
-      echo "no tip is named and the head's own gate did not say its list, so main's is asked of the head" >> "$L"
-    fi
-    mapfile -t heads < <(printf '%s\n' "${eleven[@]}" | grep -v 'mycelium-passes-clippy$\|mycelium-type-checks-for-a-mac$')
-    echo "those but clippy and the Mac's type-check, which cargo runs here, are built at the head: ${heads[*]}" >> "$L"
-  fi
-  owed=$(git diff --name-only "${base}" "${sha}" -- src/share src/node/hub.rs tests/hubs.rs tests/realm | sed -n '1,3p')
-  named=$(outside "${base}" "${sha}")
-  if [[ -n ${owed} ]]; then
-    echo "the head changes ${owed//$'\n'/ }, which main's gate holds to the tests in a debug build" >> "$L"
-  else
-    echo "the head changes nothing under src/share, src/node/hub.rs, tests/hubs.rs or tests/realm" >> "$L"
-  fi
-  if [[ -n ${named} ]]; then
-    echo "the head adds test lines that name a file nix's sandbox does not hold, or run git:" >> "$L"
-    echo "${named}" >> "$L"
-  else
-    echo "the head adds no test line that names a file nix's sandbox does not hold or runs git (a comment's line not counted)" >> "$L"
-  fi
-  if [[ -n ${owed} || -n ${named} ]]; then
-    left=$(bash -c "${gate}" merge-gate.sh --asks --after | grep 'mycelium-tests-pass-in-dev$') || return 1
-    echo "so ${left} is built at the head" >> "$L"
-    heads+=("${left}")
-  else
-    echo "so the tests in nix's sandbox are not owed at the head and are not run" >> "$L"
-  fi
-  if ((${#heads[@]})); then
-    beside at-head built "${sha}" "${here}/out/at-head-${sha:0:8}.log" "${heads[@]}" &
-    hp=$!
-  fi
-}
-# What lands type-checked for a Mac, on a kept folder of its own: the
-# made tip's tree where a tip is named, laid whole beside the checkout,
-# and the head where none is. Run beside the others alone, so what it
-# exports and where it stands stay its own.
-mac() {
-  local code=0 path host each name sys=${here}/mac src=${work} flake=. what="the head"
-  if [[ ${TIP} =~ ^[0-9a-f]{40}$ ]] &&
-    bash -c "${gate}" merge-gate.sh --asks 2>> "$L" | grep -q 'mycelium-type-checks-for-a-mac$'; then
-    echo "mac: a tip is named and main's gate names checks.x86_64-linux.mycelium-type-checks-for-a-mac among those built at it, so the tip ${TIP:0:12} is type-checked for a Mac on Linux by that check and this step is not run; its rc is the tip's checks' rc" >> "$L"
-    return 0
-  fi
-  if [[ ${TIP} =~ ^[0-9a-f]{40}$ ]]; then
-    src=${K}/mac-src
-    flake=path:${src}
-    what="the tip ${TIP:0:12} (the head as it lands on main)"
-    git cat-file -e "${TIP}^{commit}" 2>> "$L" || fetched "${TIP}"
-    rm -rf "${src}"
-    mkdir -p "${src}"
-    # Each file is dated as it is laid, so cargo reads every one of the
-    # tip's own as changed and none as built by an earlier run.
-    git archive "${TIP}" 2>> "$L" | tar -xm -C "${src}" 2>> "$L" || rm -f "${src}/Cargo.toml"
-    if [[ ! -f ${src}/Cargo.toml ]]; then
-      echo "MAC NOT RUN: the tip's tree could not be laid beside the checkout, so ${what} is NOT type-checked for a Mac on Linux and the gate goes on without it; no red by it. Say this line to Z3U3FS." >> "$L"
-      return 0
-    fi
-  fi
-  cd "${src}" || return 1
-  path=$(nix eval --raw --inputs-from "${flake}" nixpkgs#legacyPackages.aarch64-darwin.rustc.unwrapped.outPath 2>> "$L") || path=
-  if [[ -n ${path} && ! -d ${path}/lib/rustlib/aarch64-apple-darwin/lib ]]; then
-    nix-store --realise "${path}" > "${here}/out/mac-fetch.out" 2>&1 ||
-      nix copy --from https://cache.nixos.org "${path}" >> "${here}/out/mac-fetch.out" 2>&1
-  fi
-  if [[ -z ${path} || ! -d ${path}/lib/rustlib/aarch64-apple-darwin/lib ]]; then
-    echo "MAC NOT RUN: the cache lacks the Mac's rustc path (${path:-none named by the nixpkgs it locks}), so ${what} is NOT type-checked for a Mac on Linux and the gate goes on without it; no red by it. Say this line to Z3U3FS." >> "$L"
-    return 0
-  fi
-  host=$(nix develop "${flake}" -c rustc --print sysroot 2>> "$L") || host=
-  if [[ -z ${host} || ! -d ${host}/lib/rustlib ]]; then
-    echo "MAC NOT RUN: the dev shell's own rustc did not say where its library is (${host:-nothing said}), so ${what} is NOT type-checked for a Mac on Linux and the gate goes on without it; no red by it. Say this line to Z3U3FS." >> "$L"
-    return 0
-  fi
-  rm -rf "${sys}"
-  mkdir -p "${sys}/root/lib/rustlib" "${sys}/no-sdk"
-  ln -s "${path}/lib/rustlib/aarch64-apple-darwin" "${sys}/root/lib/rustlib/aarch64-apple-darwin"
-  for each in "${host}"/lib/rustlib/*; do
-    name=${each##*/}
-    [[ -e ${sys}/root/lib/rustlib/${name} ]] || ln -s "${each}" "${sys}/root/lib/rustlib/${name}"
-  done
-  cat > "${sys}/check.sh" << 'EOS'
-#!/usr/bin/env bash
-export RUSTFLAGS="${RUSTFLAGS:-} --sysroot ${MAC_SYSROOT}"
-exec cargo check --locked --keep-going --target aarch64-apple-darwin --all-targets
-EOS
-  cat > "${sys}/no-cc" << 'EOS'
-#!/usr/bin/env bash
-out=
-while (($#)); do
-  case $1 in
-    -o)
-      out=$2
-      shift
-      ;;
-    -o*) out=${1#-o} ;;
-    *) ;;
-  esac
-  shift
-done
-[[ -z ${out} ]] || : > "${out}"
-exit 0
-EOS
-  cat > "${sys}/no-ar" << 'EOS'
-#!/usr/bin/env bash
-[[ $# -lt 2 ]] || : > "$2"
-exit 0
-EOS
-  chmod +x "${sys}/no-cc" "${sys}/no-ar"
-  export MAC_SYSROOT=${sys}/root SDKROOT=${sys}/no-sdk
-  export CC_aarch64_apple_darwin=${sys}/no-cc AR_aarch64_apple_darwin=${sys}/no-ar
-  step mac "${K}/mac" nix develop "${flake}" -c bash "${sys}/check.sh" || code=$?
-  if ((code == 0)); then
-    echo "mac: ${what} is type-checked for a Mac on Linux: the library, the command, the tests and the benches for aarch64-apple-darwin; nothing linked, no test run" >> "$L"
-  else
-    echo "MAC IS RED: ${what} does not type-check for a Mac (aarch64-apple-darwin); what it says first:" >> "$L"
-    grep -E '^error|^ +--> ' "${here}/out/mac.out" | cut -c1-200 | sed -n '1,12p' >> "$L"
-  fi
-  return "${code}"
-}
-# One half of the tests, built and then run.
-half() {
-  local name=$1 target=$2 code=0
-  shift 2
-  step "${name}-build" "${target}" nix develop -c cargo test --locked --no-run "$@" || code=1
-  step "${name}" "${target}" nix develop -c cargo test --locked --no-fail-fast "$@" || code=1
-  return "${code}"
-}
-rest() {
-  local code=0
-  half rest "${K}/rest" --bins --test '*' || code=1
-  step doc "${K}/rest" nix develop -c cargo test --locked --no-fail-fast --doc || code=1
-  return "${code}"
-}
-lay "${H}" || {
-  end no-commit
-  exit 1
-}
-base=$(git merge-base refs/remotes/origin/main HEAD) || {
-  end no-base
-  exit 1
-}
-echo "head ${H} base ${base} tip ${TIP} targets under ${K}" >> "$L"
-# What an earlier run left in the kept checkout is there for this one.
-echo "the checkout holds $(git status --short | wc -l) files changed or untracked as the run begins" >> "$L"
-git status --short | cut -c1-120 | sed -n '1,5p' >> "$L"
-git log -1 --format='signed %G? %ae' HEAD >> "$L" 2>&1
-# The quick lints come first and one after another: where one is red
-# nothing else is run, so a lint's fault is never said after the tests.
-lint=0
-step fmt "${K}/lint" nix develop -c cargo fmt --check || lint=1
-step counts "${K}/lint" bash nix/counts.sh || lint=1
-step tree "${K}/lint" bash nix/tree.sh || lint=1
-step rumdl "${K}/lint" nix develop -c rumdl check . || lint=1
-if ((lint)); then
-  echo "a quick lint is red, so clippy, red-first, the Mac's type-check, the tests and the checks in nix were not run" >> "$L"
-  end 1
-  exit 1
+from=https://github.com/Jitsusama/mycelium.git
+git ls-remote -q "${from}" HEAD > /dev/null 2>&1 || from=git@github.com:Jitsusama/mycelium.git
+work=${ASKSH_TREE:-}
+if [[ -z ${work} ]]; then
+  work=${here}/mycelium
+  [[ -d ${work}/.git ]] || git clone -q "${from}" "${work}" > "${here}/out/clone.out" 2>&1 || no no-clone
+  git -C "${work}" checkout -q --detach >> "${here}/out/clone.out" 2>&1
 fi
-bad=0
-after_lints "${H}" "${base}" || bad=1
-step clippy "${K}/lint" nix develop -c cargo clippy --all-targets -- -D warnings &
-cp=$!
-step red-first "${K}/rf" nix develop -c bash scripts/red-first.sh "${base}" "${H}" &
-rp=$!
-mac &
-mp=$!
-half lib "${K}/lib" --lib &
-lp=$!
-rest &
-op=$!
-# Clippy ends first of these and its line stands in the log before the
-# tests' lines; the rest run on, so one run says the lint and the tests.
-wait "${cp}" || {
-  bad=1
-  echo "CLIPPY IS RED: mend the lint first; the tests' lines follow" >> "$L"
-}
-wait "${rp}" || bad=1
-wait "${mp}" || bad=1
-wait "${lp}" || bad=1
-wait "${op}" || bad=1
-grep -v '^warning\|Compiling\|Finished\|Running\|^$' "${here}/out/red-first.out" |
-  tail -n 1 | cut -c1-300 >> "$L"
-rm -rf "${K}/rf"
-grep -hE ' \.\.\. FAILED$|panicked at' "${here}/out/lib.out" "${here}/out/rest.out" "${here}/out/doc.out" |
-  cut -c1-300 | sed -n '1,40p' >> "$L"
-# The last step: every test program cargo lists said a result. Cargo
-# lists the library, the bin and each file under tests/; the doc tests
-# are one more.
-listed=$(nix develop -c cargo metadata --no-deps --format-version 1 2>> "$L" |
-  grep -o '"kind":\["\(lib\|bin\|test\)"\]' | grep -c .)
-listed=$((listed + 1))
-said=$(cat "${here}/out/lib.out" "${here}/out/rest.out" "${here}/out/doc.out" | grep -c '^test result:')
-awk -v said="${said}" -v listed="${listed}" '/^test result:/ { p += $4; f += $6 }
-  END { printf "tests: programs %d of %d listed, passed %d, failed %d\n", said, listed, p, f }' \
-  "${here}/out/lib.out" "${here}/out/rest.out" "${here}/out/doc.out" >> "$L"
-if [[ ${said} != "${listed}" ]]; then
-  echo "COUNT IS RED: ${said} test programs said a result and cargo lists ${listed}" >> "$L"
-  bad=1
-fi
-[[ -z ${ep} ]] || wait "${ep}" || bad=1
-[[ -z ${hp} ]] || wait "${hp}" || bad=1
-if [[ -n ${ep} ]]; then
-  echo "eleven: Cannot build said $(grep -c 'Cannot build' "${here}/out/eleven-${TIP:0:8}.log") times" >> "$L"
-  record "${TIP}" passed-sum
-fi
-if [[ -n ${hp} ]]; then
-  echo "at the head: Cannot build said $(grep -c 'Cannot build' "${here}/out/at-head-${H:0:8}.log") times" >> "$L"
-  record "${H}" passed-head-sum
-fi
-end "${bad}"
-[[ ${bad} == 0 ]]
+cd "${work}" || no no-tree
+git fetch -q --no-tags "${from}" refs/heads/main > "${here}/out/copy.out" 2>&1 || no no-copy
+git rev-parse FETCH_HEAD >> "${here}/out/copy.out" 2>&1
+run=$(git show FETCH_HEAD:scripts/writers-gate.sh 2>> "${here}/out/copy.out") || no no-program
+WRITERS_GATE_FROM=${from} WRITERS_GATE_OUT=${here}/out bash -c "${run}" writers-gate.sh "$@"
