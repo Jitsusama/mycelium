@@ -52,6 +52,10 @@ pub fn says_its_name(store: &impl Store, name: &str) -> bool {
     (store.copies_named()).is_some_and(|told| told.eq_ignore_ascii_case(name))
 }
 
+/// The most characters said of why a key lets a name in no further
+/// ([`its_own_way_alone`]).
+const KEY_WHY_MOST: usize = 300;
+
 /// Whether a far end that said hello as `said`, over any way but
 /// the dial held to the machine that keeps copies, may be let in:
 /// it is refused that machine's name, with why. That machine is
@@ -74,13 +78,20 @@ pub fn says_its_name(store: &impl Store, name: &str) -> bool {
 /// ([`super::Membership::keeps_copies`]), and is refused over every
 /// other way; and a far end let in by such a key that says any
 /// other name is refused too, so a line of the file of keys that
-/// gives the word to another name makes no plain link of it. A
-/// node told of no such machine asks nothing here, and a link's
-/// started-with word alone changes nothing.
+/// gives the word to another name makes no plain link of it. The
+/// name by such a key is let in only where that key lets it in,
+/// which `lets_in` answers ([`super::Membership::admit`]): a key
+/// whose line gives the word to another name is refused the name
+/// here, ahead of the refusal that would keep why under the name,
+/// and why that key lets it in no further is said cut to
+/// [`KEY_WHY_MOST`] characters, the far end having chosen some of
+/// it. A node told of no such machine asks nothing here, and a
+/// link's started-with word alone changes nothing.
 pub(super) fn its_own_way_alone(
     store: &impl Store,
     said: &str,
     by_its_key: bool,
+    lets_in: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
     // Said no longer than a name a node may be told: a far end
     // chooses its own, and what is kept of a refusal is paced by
@@ -95,7 +106,19 @@ pub(super) fn its_own_way_alone(
              quests this machine shares, which is reached by that dial alone: the link \
              is refused, and nothing is kept or moved under that name"
         ),
-        (_, Some(told)) if by_its_key && told == said => return Ok(()),
+        (_, Some(told)) if by_its_key && told == said => match lets_in() {
+            Ok(()) => return Ok(()),
+            Err(unlet) => {
+                let unlet: String = unlet.chars().take(KEY_WHY_MOST).collect();
+                format!(
+                    "{shown} said hello over a link let in by a key whose line says its \
+                     machine keeps copies of the quests shared with it, and that key does \
+                     not let that name in ({unlet}): this node is told that {told} is the \
+                     machine that keeps copies of the quests shared with this machine, so \
+                     the link is refused, and nothing is kept or moved under that name"
+                )
+            }
+        },
         (_, Some(told)) if by_its_key => format!(
             "{shown} said hello over a link let in by a key whose line says its machine \
              keeps copies of the quests shared with it, and this node is told that the \
@@ -155,7 +178,8 @@ pub(super) fn dials_in_as(store: &impl Store, by_its_key: bool, said: &str) -> R
 /// from before the node was told, or by an older build. Removed by
 /// the name the node was told, which the far end has just said
 /// letter for letter. One that can't be taken away is said and
-/// left: the link is worth more than the record.
+/// left as it read, written back as ready by nothing: the link is
+/// worth more than the record.
 pub(super) fn record_left_taken_away(store: &impl Store, name: &str) {
     match store.remove_machine(name) {
         Ok(false) => {}
