@@ -1173,12 +1173,17 @@ run began, whichever is later; a node killed before its stop loses that
 run's sight of a dialled drop. Such a mark, or one the start couldn't
 see afresh, is timed meanwhile from its drop, so its lanes may go, then
 count again from the next start for what is left of the hour.
-Whoever marks reads what stands against its own clock: an
+Whoever marks reads what stands against its own clock. An
 `unreachableSeen` with no `unreachableSince`, which no node
-writes, and an `unreachableSince` over a minute ahead of that
-clock are no mark, and are made anew; an `unreachableSeen` that
-far ahead, beside an `unreachableSince` that stands, gives way
-to the one handed, where one is.
+writes, is no mark: one is made anew, and its
+`unreachableSeenFor` is taken away. An `unreachableSince` or an
+`unreachableSeen` over a day ahead of that clock is held to a
+day ahead; one no further ahead stands, as a true mark does
+under a clock set back by up to a day. So a mark laid by hand
+far ahead comes to be a day old within two days of the marking
+that meets it; and a clock more than a day back, put right
+again, still lets a true mark go early. A sweep hands no
+`unreachableSince` later than its own clock.
 A start
 that can't claim a machine says so and runs on. The next link to that
 machine settles
