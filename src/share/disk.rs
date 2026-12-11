@@ -753,6 +753,65 @@ mod tests {
         }
     }
 
+    // A record's bytes are written beside the file and flushed before
+    // the quest's lock is waited for, so a session waits out a rename
+    // and never a disk; and a write that never has the lock leaves
+    // nothing of its own behind.
+    #[test]
+    fn a_records_bytes_are_laid_aside_before_the_quests_lock_is_waited_for() {
+        const BYTES: &[u8] = b"the bytes to lay\n";
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let quest = Quest::new(dir.path().join("record"), PathBuf::from("/home/jitsusama"));
+        let note = record("attachments/note.md");
+        let folder = quest.record.join("attachments");
+        fs::create_dir_all(&folder).expect("the folder made");
+        fs::write(folder.join("note.md"), "as it stood\n").expect("written");
+        let aside = || {
+            let mut names = fs::read_dir(&folder)
+                .expect("listed")
+                .filter_map(Result::ok)
+                .map(|entry| entry.path());
+            names.find(|path| path.to_string_lossy().ends_with(".mycelium.tmp"))
+        };
+        fs::write(quest.record.join(LOCK), "{}").expect("a session holds the lock");
+        let refused = std::thread::scope(|scope| {
+            let writing = scope.spawn(|| quest.write(&note, Some(BYTES), None));
+            // Until the write gives the lock up, which it does unasked.
+            let mut laid = None;
+            while laid.as_deref() != Some(BYTES) && !writing.is_finished() {
+                laid = aside().and_then(|path| fs::read(path).ok());
+                std::thread::yield_now();
+            }
+            assert_eq!(
+                laid.as_deref(),
+                Some(BYTES),
+                "the bytes lie whole beside the file while the lock is a session's"
+            );
+            writing.join().expect("the write ended")
+        })
+        .expect_err("the session never lets the lock go");
+        assert_eq!(refused.kind(), io::ErrorKind::TimedOut, "{refused}");
+        assert_eq!(
+            aside(),
+            None,
+            "a write that never had the lock leaves no file of its own"
+        );
+        assert_eq!(
+            fs::read_to_string(folder.join("note.md")).expect("read"),
+            "as it stood\n",
+            "and the file as it stood"
+        );
+
+        fs::remove_file(quest.record.join(LOCK)).expect("the session lets go");
+        quest.write(&note, Some(BYTES), None).expect("written");
+        assert_eq!(
+            fs::read(folder.join("note.md")).expect("read"),
+            BYTES,
+            "written once it has the lock"
+        );
+        assert_eq!(aside(), None, "with nothing left beside it");
+    }
+
     #[test]
     fn a_file_is_written_at_its_mode_or_keeps_its_own() {
         let dir = tempfile::tempdir().expect("a temporary folder");
