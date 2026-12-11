@@ -24,10 +24,13 @@ that reads its own machine alone is told nothing of either.
 
 `taken.rs` holds a read of the realm by a process the node can't
 tell from one that took its asker's number since, a module of
-`../reads.rs` that shares its helpers. On a node that reads no
-process's start, as a Mac's, what is read of the asking number's
-hold is said first, and a hold that would else read the realm is
-refused as such a process.
+`../reads.rs` that shares its helpers. Where the node reads when a
+process began, it is refused in fixed words that say nothing read
+of the hold that number names now, for each kind of hold refused
+for what is read of it and for a process below no hold. On a node
+that reads no process's start, as a Mac's, what is read of the
+asking number's hold is said first, and a hold that would else
+read the realm is refused as such a process.
 
 `given_up.rs` holds the pin of a place given up, a module of
 `../reads.rs` that shares `stood.rs`'s helpers: a seat that hangs up
