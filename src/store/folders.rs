@@ -11770,4 +11770,105 @@ mod tests {
             "the write fails on a folder there: {heard:?}"
         );
     }
+
+    // A link says the leases a session holds with each word it says of
+    // the session's presence, and until 11 December 2026 each hearing
+    // wrote the holding whole, a new file of the same words: each
+    // moved the count by which a store with a watch standing keeps
+    // what it last read of the folder, so the next to ask what crosses
+    // read every holding in it again. A holding heard again as it
+    // stands is written by nothing.
+    #[test]
+    fn a_carried_holding_heard_again_as_it_stands_is_written_by_nothing() {
+        let (_dir, store, leases) = own_leases();
+        let flake = json!({"kind": "change", "subject": "core.nix:flake.nix"});
+        let lock = json!({"kind": "change", "subject": "core.nix:flake.lock"});
+        let list = [flake, lock];
+        (store.put_leases("s-far", "osprey", &list)).expect("kept");
+        let (file, moved) = (holding_file(&leases, "s-far"), leases_moved(&store));
+        for _ in 0..3 {
+            (store.put_leases("s-far", "osprey", &list)).expect("heard again");
+        }
+        assert_eq!(
+            holding_file(&leases, "s-far"),
+            file,
+            "the file that stood, as it was last written"
+        );
+        assert_eq!(leases_moved(&store), moved, "the count stays");
+        assert_eq!(held(&store), [far_holding(&list)], "and it reads as it did");
+    }
+
+    // The same where another account may write in the leases folder:
+    // neither the file there nor the node's own copy of it is written.
+    #[test]
+    fn in_a_shared_folder_a_carried_holding_heard_again_as_it_stands_is_written_by_nothing() {
+        let (_dir, store, leases, own) = room();
+        let list = [json!({"kind": "change", "subject": "core.nix:flake.nix"})];
+        (store.put_leases("s-far", "osprey", &list)).expect("kept");
+        let files = || (holding_file(&leases, "s-far"), holding_file(&own, "s-far"));
+        let (stood, moved) = (files(), leases_moved(&store));
+        for _ in 0..3 {
+            (store.put_leases("s-far", "osprey", &list)).expect("heard again");
+        }
+        assert_eq!(
+            files(),
+            stood,
+            "the file and its copy, each as last written"
+        );
+        assert_eq!(leases_moved(&store), moved, "the count stays");
+        assert_eq!(held(&store), [far_holding(&list)], "and it reads as it did");
+    }
+
+    // What the count is for, with a watch standing as on a node whose
+    // links ask what crosses: the reading two of them took before the
+    // hearings is the one each is handed after, so no holding in the
+    // folder was read again.
+    #[tokio::test]
+    async fn a_carried_holding_heard_again_as_it_stands_has_the_kept_reading_served_on() {
+        let (_dir, store, leases) = own_leases();
+        let clones = [store.clone(), store.clone()];
+        let _watches = [
+            clones[0].changes().expect("the store tells its changes"),
+            clones[1].changes().expect("the store tells its changes"),
+        ];
+        let flake = json!({"kind": "change", "subject": "core.nix:flake.nix"});
+        let own = json!({"session": "here", "leases": [flake.clone()]});
+        write_over(&leases, "here", &own);
+        read_once_by_both(&clones, 1, "the session's own holding is read").await;
+        let list = [flake];
+        (store.put_leases("s-far", "osprey", &list)).expect("kept");
+        let kept = read_once_by_both(&clones, 1, "one reading with the far holding kept").await;
+        for _ in 0..3 {
+            (store.put_leases("s-far", "osprey", &list)).expect("heard again");
+        }
+        for clone in &clones {
+            assert!(
+                Arc::ptr_eq(&kept, &clone.carried_leases()),
+                "the reading kept before the hearings is served on"
+            );
+        }
+    }
+
+    // The store's fake keeps the rule, so a link run over it is told
+    // of a carried holding only where one moved: a list heard again as
+    // it stands tells no one, and another list does.
+    #[test]
+    fn the_fake_tells_no_one_of_a_carried_holding_heard_again_as_it_stands() {
+        let store = crate::store::memory::Memory::default();
+        let flake = json!({"kind": "change", "subject": "core.nix:flake.nix"});
+        let lock = json!({"kind": "change", "subject": "core.nix:flake.lock"});
+        (store.put_leases("s-far", "osprey", std::slice::from_ref(&flake))).expect("kept");
+        let told = store.presence_moved();
+        for _ in 0..3 {
+            (store.put_leases("s-far", "osprey", std::slice::from_ref(&flake)))
+                .expect("heard again");
+        }
+        assert_eq!(
+            store.presence_moved(),
+            told,
+            "the list that stands tells no one"
+        );
+        (store.put_leases("s-far", "osprey", &[flake, lock])).expect("another list");
+        assert_ne!(store.presence_moved(), told, "another list is told");
+    }
 }
