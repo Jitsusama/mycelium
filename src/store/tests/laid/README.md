@@ -62,3 +62,7 @@ of it that shares its helpers:
   alone. Its opening note lists each case, what stands as it
   did, which cases a folding volume changes or ends early, and
   what no case there runs.
+- `looks.rs`: the rule that says, of three looks at a folder,
+  whether a file under a name is the one the folder gives for its
+  session's own name, asked with stamps of files the cases lay.
+  Its opening note lists each case.
