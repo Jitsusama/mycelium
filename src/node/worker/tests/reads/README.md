@@ -22,6 +22,12 @@ of it. A hold that reads the realm asks how its own room's take went
 and a room beside's over the link, one seat at a time, and a hold
 that reads its own machine alone is told nothing of either.
 
+`taken.rs` holds what a read of the realm is refused with where the
+node can't tell its asker from a process that took its number since,
+a module of `../reads.rs` that shares its helpers: fixed words that
+name no hold and say no fence, for each kind of hold a read is
+refused by name.
+
 `given_up.rs` holds the pin of a place given up, a module of
 `../reads.rs` that shares `stood.rs`'s helpers: a seat that hangs up
 while its ask of a room waits leaves its place to the next.
