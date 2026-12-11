@@ -31,6 +31,9 @@ use crate::offer::Costs;
 mod cordon;
 mod taints;
 
+#[cfg(test)]
+mod name_tests;
+
 pub use cordon::{MOST_NAME_BYTES, names_a_machine};
 use taints::Taints;
 pub use taints::{Tainted, taint, taints_said};
