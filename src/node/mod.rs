@@ -28297,6 +28297,8 @@ mod tests {
     mod sprout_present_as;
     // And what a node says it has on each machine it links itself.
     mod business;
+    // And which networks it says it was started to guard.
+    mod guards;
     // And which of those links it says it would let rest.
     mod rests;
     mod rests_asked;
