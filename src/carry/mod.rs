@@ -36,6 +36,7 @@ pub mod easing;
 pub mod ground;
 pub mod kept;
 pub mod ordered;
+pub mod paced;
 pub(crate) mod refusal;
 pub mod secrets;
 pub mod settle;

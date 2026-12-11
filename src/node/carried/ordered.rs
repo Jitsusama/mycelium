@@ -7,9 +7,9 @@ use std::sync::Arc;
 use super::super::weighed::Owing;
 use super::super::{
     ForWhom, Shared, TOLD_KEPT_FOR, ToldCarry, Vouched, asks_in, carried_with, carries_whole,
-    ordered_kept, plain_quest, told_with,
+    ordered_kept, plain_quest, starts, told_with,
 };
-use crate::carry::{easing, ordered};
+use crate::carry::{easing, ordered, paced};
 use crate::record::Session;
 use crate::share::exchange::Places;
 use crate::steer::Steer;
@@ -40,7 +40,7 @@ impl<S: Store> Shared<S> {
     }
 
     /// Whom this node carries on as the carry an orchestrator orders
-    /// of the session by `address`, and into which quests it shares
+    /// of `session`, going by `address`, and into which quests it shares
     /// ([`Self::vouched_on`]), where it carries the quest `whole`;
     /// none where it leaves the rest to the command that ordered it.
     /// An agent's order is refused first, either way, while the
@@ -55,11 +55,13 @@ impl<S: Store> Shared<S> {
     /// at that start before it orders, which sees no stop made
     /// since, and a client that never looked is held by nothing
     /// else. Who asks is judged as the node would carry it on where
-    /// it does, and now where it doesn't.
+    /// it does, and now where it doesn't. Past the stop, an agent's
+    /// order is refused where the session's carries from here failed
+    /// their most this hour ([`Self::carries_failed_their_most`]).
     async fn ordered_carried_on(
         &self,
         whole: bool,
-        address: &str,
+        (session, address): (&str, &str),
     ) -> Result<Option<(Arc<Places>, Vouched)>, String> {
         let on = if whole {
             self.vouched_on().await?
@@ -72,8 +74,47 @@ impl<S: Store> Shared<S> {
         };
         if matches!(by, By::Agent(_)) {
             self.own_starts_as_an_agent(address)?;
+            self.carries_failed_their_most(session, address)?;
         }
         Ok(on)
+    }
+
+    /// Refuses the carry an agent asks of `session`, going by
+    /// `address`, its own or one an orchestrator orders, where its
+    /// carries from here failed their most this hour
+    /// ([`paced::again`]), saying when it may be asked again
+    /// in the words the limits pacing agents' starts say it in
+    /// ([`starts::paced`]). Each carry that fails with nothing started
+    /// closes its session and has this node start it again, which no
+    /// limit on new work counts, and until this was asked nothing
+    /// bounded how often an agent could order that of one session.
+    /// The person's carry comes by neither and is asked nothing
+    /// here, and neither is the node's own look to ease its machine,
+    /// which holds a machine a carry failed at by its own count. Where
+    /// the record of carries
+    /// can't be read none is counted, so the carry goes ahead: this
+    /// paces, and guards nothing.
+    pub(in crate::node) fn carries_failed_their_most(
+        &self,
+        session: &str,
+        address: &str,
+    ) -> Result<(), String> {
+        let now = jiff::Timestamp::now();
+        let carries = self.carries_looked_at();
+        let Some(again) = paced::again(&carries, (session, &self.machine), now) else {
+            return Ok(());
+        };
+        let why = format!(
+            "{address}'s carry from {} failed {} times within the hour, the most before an \
+             agent's next order of it waits, so it isn't carried and still runs here",
+            self.machine,
+            paced::MOST
+        );
+        Err(starts::paced(
+            &why,
+            again.as_millisecond(),
+            now.as_millisecond(),
+        ))
     }
 
     /// The fence the agent whose command asks a carry now asks in
@@ -119,7 +160,8 @@ impl<S: Store> Shared<S> {
     /// owed the room it goes to: `first` says what is, and what that
     /// room said yes to ([`Self::let_first`]). An agent's order is
     /// refused first while the person's stop of agents' starts
-    /// stands ([`Self::ordered_carried_on`]).
+    /// stands, or where the session's carries from here failed their
+    /// most this hour ([`Self::ordered_carried_on`]).
     async fn ordered_carry_judged(
         &self,
         address: &str,
@@ -180,7 +222,7 @@ impl<S: Store> Shared<S> {
         // nowhere. One of several told goes on as before, the command
         // carrying the rest, unless the last names the others `with`,
         // since only the command knows which of them it told.
-        let carrying_on = self.ordered_carried_on(whole, &address).await?;
+        let carrying_on = self.ordered_carried_on(whole, (session, &address)).await?;
         let extra = ordered_kept(&asker, &order);
         // Before it is told, so a refusal it writes at once is read as
         // this carry's, not passed over as an earlier one's.

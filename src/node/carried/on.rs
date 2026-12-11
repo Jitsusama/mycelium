@@ -30,7 +30,9 @@ impl<S: Store> Shared<S> {
     /// ([`Self::let_first`]). Vouched as an agent it is refused
     /// first while the person's stop of agents' starts stands
     /// ([`Self::own_starts_as_an_agent`]), at each judging, so a
-    /// stop made while its room was asked is seen before it is told.
+    /// stop made while its room was asked is seen before it is told,
+    /// and then where its carries from here failed their most this
+    /// hour ([`Self::carries_failed_their_most`]).
     pub(in crate::node) async fn carry_its_own(
         &self,
         (sessions, target, seated): (&[Session], &Session, Option<crate::declared::Kind>),
@@ -39,10 +41,11 @@ impl<S: Store> Shared<S> {
         (vouched, going): (Vouched, Option<Box<dyn Send>>),
         first: &mut Owing,
     ) -> Result<(), String> {
+        let asker = easing::id(target);
         if matches!(vouched.by, By::Agent(_)) {
             self.own_starts_as_an_agent(address)?;
+            self.carries_failed_their_most(asker, address)?;
         }
-        let asker = easing::id(target);
         let extra = serde_json::json!({ "asker": asker, "quest": quest, "itself": true });
         // Before it is told, so a refusal it writes at once is read as
         // this carry's, not passed over as an earlier one's.
