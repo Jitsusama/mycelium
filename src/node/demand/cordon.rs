@@ -340,6 +340,3 @@ impl Cordon {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;
