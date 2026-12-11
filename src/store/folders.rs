@@ -2931,6 +2931,23 @@ impl Store for Folders {
         }
         let holding = (!leases.is_empty())
             .then(|| serde_json::json!({"session": session, "leases": leases, MACHINE: machine}));
+        // A holding heard again as it stands is written by nothing. A
+        // link says a session's leases with each word it says of the
+        // session's presence, and each hearing wrote them whole, a
+        // new file of the same words: each moved the count by which
+        // a store with a watch standing keeps what it last read of
+        // this folder, so the next to ask what crosses read every
+        // holding again ([`Self::carried_leases`]).
+        // Only one that stands to the byte wherever a write would put
+        // it is left ([`Folder::holds_whole`]): one gone or cut short,
+        // one that says its leases in another order, and in a closed
+        // folder one whose file there another account wrote or whose
+        // copy says otherwise, are written as before.
+        if let Some(said) = &holding
+            && serde_json::to_vec(said).is_ok_and(|bytes| holdings.holds_whole(&file, &bytes))
+        {
+            return Ok(());
+        }
         self.put_holding(&holdings, &file, holding.as_ref())
     }
 

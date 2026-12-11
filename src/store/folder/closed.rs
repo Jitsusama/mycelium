@@ -558,4 +558,31 @@ impl Folder {
         rustix::fs::statat(&self.0, name, AtFlags::SYMLINK_NOFOLLOW)
             .is_ok_and(|found| this_accounts(found.st_uid, wide(found.st_mode)))
     }
+
+    /// Whether `name` holds `bytes`, to the byte, wherever a write of
+    /// them would put them ([`Self::write_whole`]): in the plain file
+    /// here and, where the folder is closed, in the copy kept of it
+    /// too, the file here being this account's and one no other
+    /// account may write in place, as a write leaves it. A write of
+    /// them would then change no word any end reads there, only the
+    /// file's number and its time. A file that can't be opened or
+    /// read is not held so, and is a write's to judge.
+    pub fn holds_whole(&self, name: &str, bytes: &[u8]) -> bool {
+        let Ok(Some(here)) = self.opened(name) else {
+            return false;
+        };
+        if let Some(own) = self.copied() {
+            let tight = here.metadata().is_ok_and(|found| {
+                this_accounts(found.uid(), found.mode().into()) && found.mode() & 0o022 == 0
+            });
+            if !tight
+                || !own
+                    .read(name)
+                    .is_ok_and(|copy| copy.as_deref() == Some(bytes))
+            {
+                return false;
+            }
+        }
+        whole(here, name).is_ok_and(|held| held == bytes)
+    }
 }
