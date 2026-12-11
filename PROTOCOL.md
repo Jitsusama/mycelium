@@ -11284,6 +11284,21 @@ whether this node would carry it on itself or leave the rest to the
 command that ordered it: the start is an agent's either way, and the
 first of several a command orders may be carried on by this node
 with the last.
+An agent's carry of a session, its own or one an orchestrator orders,
+is refused too once three carries of that session from this machine
+failed within the hour, counted by when each was ordered among those
+this node kept as failed, whoever asked them. Each carry that fails
+with nothing started closes its session and has this node begin it
+again, a start no limit on new work counts, so nothing else bounds
+how often an agent has one session closed and begun. The refusal says
+when the oldest of the three is an hour old, in the words the limits
+pacing agents' starts say it in, and the session is told nothing and
+runs on where it is. A carry its session refused is kept as failed
+and counts; one that didn't fail, or is dated ahead of this machine's
+clock, counts for nothing; and where the record of carries can't be
+read none is counted, so the carry goes ahead. The person's carry
+comes by another way and is asked nothing of it, and neither is a
+node's own look to ease its machine.
 A room's session has no node socket to steer through, so its seat
 asks the same of its node's worker socket (`"CarryOwn"`, [The Worker
 Socket](#the-worker-socket)).
