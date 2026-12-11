@@ -23,6 +23,7 @@
 //! folder it may only read, or a start counted toward another cell.
 
 mod asked;
+mod below;
 mod beside;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -57,7 +58,10 @@ const WORDS_MOST: usize = 8192;
 /// looser than strict ([`fenced_as`]), through the
 /// node's own start, so its limits, the person's stop and the machine's
 /// most sessions hold it as they hold any agent's start; or why not, in
-/// one line. It waits for no room: one refused now is refused. One that
+/// one line. It waits for no room: one refused now is refused. A lane
+/// begun here is answered once a session of it is present, with that
+/// session's address, or with none where none is present in time
+/// ([`below::present`]). One that
 /// names a room beside this one ([`begins`]) is placed there by the
 /// same start, which asks it of that room through the link reaching
 /// it, saying which cell asked and declaring the agent fence, under
@@ -144,7 +148,7 @@ pub(super) async fn sprout<S: Store>(
             );
             if started.machine == shared.machine {
                 keep_off_thread(&shared.runs.journal, &started.held, &hold).await;
-                return Ok(started);
+                return Ok(below::present(shared, &session.address, started).await);
             }
             beside::present(shared, &session.address, started).await
         }
