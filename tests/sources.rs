@@ -1115,3 +1115,67 @@ fn a_file_that_reads_a_sessions_at_is_named_here_with_what_it_reads_it_for() {
         );
     }
 }
+
+/// Each source, the command among them, whose code before its tests,
+/// its comment lines struck, holds `word`: its path under src.
+fn sources_that_write(word: &str) -> Vec<String> {
+    let src = src();
+    let mut found = Vec::new();
+    walk(&src, &["tests", "tests.rs"], &mut found);
+    let mut write: Vec<String> = found
+        .into_iter()
+        .filter(|path| {
+            let text = std::fs::read_to_string(path).expect("a source");
+            uncommented(&before_its_tests(&text)).contains(word)
+        })
+        .map(|path| {
+            let under = path.strip_prefix(&src).expect("a source under src");
+            under.display().to_string()
+        })
+        .collect();
+    write.sort();
+    write
+}
+
+// A lead's ruling of 11 December 2026: which networks are guarded is
+// the word of the node of whoever judges a machine. It is made where
+// a node starts and by a node's answer to the one ask of its own
+// socket, and by nothing else, so no judge makes one up; and no
+// source of a link names the ask, so none carries it to another
+// machine's node.
+#[test]
+fn the_networks_a_node_guards_are_made_at_its_start_and_by_its_answer_alone() {
+    assert_eq!(
+        sources_that_write("Guarded::started_with("),
+        ["main.rs"],
+        "the command alone starts a node with them"
+    );
+    assert_eq!(
+        sources_that_write("Guarded::asked("),
+        ["carry/through.rs", "main.rs", "share/reached.rs"],
+        "these ask a node for them, each named here with a new one"
+    );
+    assert_eq!(
+        sources_that_write("Guarded::of_no_node"),
+        ["link/mod.rs"],
+        "a link run with nothing of a node's alone holds that none answered"
+    );
+    assert_eq!(
+        sources_that_write("Request::Guarded"),
+        ["guarded.rs", "node/mod.rs"],
+        "the ask is put where the answer is read and answered by the node: no link names it"
+    );
+    let guarded = std::fs::read_to_string(src().join("guarded.rs")).expect("a source");
+    assert!(
+        guarded.contains("#[derive(Debug, Clone, PartialEq, Eq)]\npub struct Guarded(Said);\n")
+            && guarded.contains("\nenum Said {\n"),
+        "and what it holds is its own and read from no bytes, so no other source makes one"
+    );
+    assert_eq!(
+        guarded.matches("fn of(").count(),
+        guarded
+            .matches("    #[cfg(test)]\n    pub(crate) fn of(")
+            .count(),
+        "but for the one a test that judges makes, which no build that runs holds"
+    );
+}
