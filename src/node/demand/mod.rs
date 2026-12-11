@@ -11,8 +11,7 @@
 //! it.
 //!
 //! Long because a room's keeping, a make's budget and its marks are held
-//! by the one [`Demand`], and the cordon file's field and its one call,
-//! whose every bound is in `cordon.rs`, took it past eight hundred lines.
+//! by the one [`Demand`].
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -28,13 +27,13 @@ use crate::link::dial::Program;
 use crate::made::{Book, Doubt, Made, Marks, Via};
 use crate::offer::Costs;
 
-mod cordon;
+mod name;
 mod taints;
 
 #[cfg(test)]
 mod name_tests;
 
-pub use cordon::{MOST_NAME_BYTES, names_a_machine};
+pub use name::{MOST_NAME_BYTES, names_a_machine};
 use taints::Taints;
 pub use taints::{Tainted, taint, taints_said};
 
@@ -79,8 +78,6 @@ pub struct Demand {
     pub makes: Arc<Makes>,
     /// The file `--vias-taints` names, if any, and what is held of it.
     taints: Taints,
-    /// The file `--cordon` names, if any (`cordon.rs`).
-    cordon: cordon::Cordon,
 }
 
 /// The marks of each machine made, by name, with the place it was made
@@ -130,8 +127,6 @@ pub struct Given {
     pub makes_within: Option<PathBuf>,
     /// The file `--vias-taints` names.
     pub taints: Option<PathBuf>,
-    /// The file `--cordon` names.
-    pub cordon: Option<PathBuf>,
 }
 
 /// Each `--via-marks` given, by the name its `--via` machine's dial learns
@@ -167,7 +162,6 @@ impl Demand {
             kept: Mutex::default(),
             makes: Arc::new(Makes::at(given.makes_within, realm).counting(costing)),
             taints: Taints::at(given.taints),
-            cordon: cordon::Cordon::at(given.cordon),
         }
     }
 
@@ -176,14 +170,6 @@ impl Demand {
     #[must_use]
     pub fn tainted(&self) -> Tainted {
         self.taints.read()
-    }
-
-    /// Gives the machine the cordon file names as of `now` its taint
-    /// among `machines`, where `own` is the node's own machine's name:
-    /// read at each ask, with every bound and judgement kept in
-    /// `cordon.rs` ([`cordon::Cordon::over`]).
-    pub fn cordon_over(&self, now: jiff::Timestamp, own: &str, machines: &mut [facts::Machine]) {
-        self.cordon.over(now, own, machines);
     }
 
     /// Why no machine may be made now, where the taints file has never
