@@ -151,3 +151,24 @@ fn a_make_under_that_name_that_was_a_room_and_past_its_time_is_neither_as_the_no
         "and that the make was let go in the book: {said:?}"
     );
 }
+
+// The book's own line of such a make, which the cases above read
+// only by what stands in it after.
+#[test]
+fn the_book_keeps_as_why_of_such_a_make_what_the_start_read() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let book = book_of_wren_past_its_time(dir.path());
+
+    started_over(&book);
+
+    let kept = fs::read_to_string(dir.path().join("made.jsonl")).expect("the book reads");
+    let last: Value = serde_json::from_str(kept.lines().last().expect("a line")).expect("a record");
+    assert_eq!(
+        last["released"]["machine"], "wren",
+        "the book's last line is of that make: {last}"
+    );
+    assert_eq!(
+        last["released"]["why"], "its time was up as this node found it in its book",
+        "and gives as why what the start read: {last}"
+    );
+}
