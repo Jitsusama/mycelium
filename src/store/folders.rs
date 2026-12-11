@@ -11721,4 +11721,53 @@ mod tests {
             "the list heard"
         );
     }
+
+    // A link says the leases a session holds with each word it says of
+    // the session's presence, and until 11 December 2026 each hearing
+    // wrote the holding whole, a new file of the same words: each
+    // moved the count by which a store with a watch standing keeps
+    // what it last read of the folder, so the next to ask what crosses
+    // read every holding in it again. A holding heard again as it
+    // stands is written by nothing.
+    #[test]
+    fn a_carried_holding_heard_again_as_it_stands_is_written_by_nothing() {
+        let (dir, store) = store();
+        let leases = dir.path().join("mesh/leases");
+        let flake = json!({"kind": "change", "subject": "core.nix:flake.nix"});
+        let lock = json!({"kind": "change", "subject": "core.nix:flake.lock"});
+        let list = [flake, lock];
+        (store.put_leases("s-far", "osprey", &list)).expect("kept");
+        let (file, moved) = (holding_file(&leases, "s-far"), leases_moved(&store));
+        for _ in 0..3 {
+            (store.put_leases("s-far", "osprey", &list)).expect("heard again");
+        }
+        assert_eq!(
+            holding_file(&leases, "s-far"),
+            file,
+            "the file that stood, as it was last written"
+        );
+        assert_eq!(leases_moved(&store), moved, "no reader is told of a move");
+        assert_eq!(held(&store), [far_holding(&list)], "and it reads as it did");
+    }
+
+    // The same where another account may write in the leases folder:
+    // neither the file there nor the node's own copy of it is written.
+    #[test]
+    fn in_a_shared_folder_a_carried_holding_heard_again_as_it_stands_is_written_by_nothing() {
+        let (_dir, store, leases, own) = room();
+        let list = [json!({"kind": "change", "subject": "core.nix:flake.nix"})];
+        (store.put_leases("s-far", "osprey", &list)).expect("kept");
+        let files = || (holding_file(&leases, "s-far"), holding_file(&own, "s-far"));
+        let (stood, moved) = (files(), leases_moved(&store));
+        for _ in 0..3 {
+            (store.put_leases("s-far", "osprey", &list)).expect("heard again");
+        }
+        assert_eq!(
+            files(),
+            stood,
+            "the file and its copy, each as last written"
+        );
+        assert_eq!(leases_moved(&store), moved, "no reader is told of a move");
+        assert_eq!(held(&store), [far_holding(&list)], "and it reads as it did");
+    }
 }
