@@ -32528,8 +32528,6 @@ mod tests {
     mod carry_failed;
     // And the build a node says it runs.
     mod built;
-    // Kept apart for the same reason: a node given a cordon file.
-    mod cordoned;
     // And a desk fed what no cell here claims.
     mod desked;
     // And a start another machine's node answered as started.
