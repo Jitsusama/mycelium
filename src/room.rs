@@ -2856,6 +2856,48 @@ mod tests {
         }
     }
 
+    // What a node says of its room every node must hear: each word of
+    // why its lacks go unsaid, as the record's reader words it, and a
+    // fault past the bound cut there.
+    #[test]
+    fn every_why_a_node_says_of_its_room_is_one_a_node_hears() {
+        let home = tempfile::tempdir().expect("a temporary folder");
+        let queue = home.path().join("told.json");
+        let at = queue.display();
+        let missing = told(&queue, KEPT_AT).expect_err("no record is there");
+        assert!(
+            missing.contains("isn't there"),
+            "as its reader says it: {missing}"
+        );
+        for read in [
+            Ok(None),
+            Err(missing),
+            Err(format!("{at} can't be read: it is no plain file")),
+            Err(format!(
+                "{at} is no queue's record: it stops reading as one at line 1, column 1"
+            )),
+            Err(format!("{at} is of shape 9, and this node reads shape 1")),
+            Err(format!("{at} can't be read: {}", "x".repeat(400))),
+            Err("y".repeat(400)),
+        ] {
+            let word = lacks_unsaid(&queue, &read).expect("a record that says nothing has a why");
+            assert!(
+                word.chars().count() <= 160 && !word.contains("told.json"),
+                "{word:?} is cut at the bound and leaves the record's path out"
+            );
+            assert_eq!(
+                passed_on(&word),
+                serde_json::json!(word),
+                "what a node says of its room is heard as said"
+            );
+        }
+        assert_eq!(
+            lacks_unsaid(&queue, &Err("y".repeat(400))),
+            Some(format!("its queue's record {}", "y".repeat(141))),
+            "a fault past the bound is cut at a hundred and sixty characters"
+        );
+    }
+
     // A node older than the word hears it from one that says it, and
     // a later build may say it otherwise: what this build doesn't
     // read of it must cost the room nothing else.
