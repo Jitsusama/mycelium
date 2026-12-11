@@ -139,6 +139,7 @@ use crate::facts::{self, Machine, Readiness};
 use crate::forage;
 use crate::gate::Gates;
 use crate::group::Group;
+use crate::guarded::Guarded;
 use crate::hold;
 use crate::lend::lender::Lender;
 use crate::lend::{Hands, Lend, Lent};
@@ -1154,10 +1155,10 @@ impl Homed {
     /// node's silence, what it was before, and a worker through a
     /// declaration that reads as nothing too, since one that can't be
     /// read does.
-    fn said(&mut self, machine: &Machine) {
+    fn said(&mut self, machine: &Machine, guarded: &Guarded) {
         self.here = match (self.here, &machine.declared) {
             (Here::Unjudged, _) => Here::Unjudged,
-            (_, Some(declared)) if declared.is_worker() => Here::Worker,
+            (_, Some(declared)) if declared.is_worker(guarded) => Here::Worker,
             (_, Some(_)) => Here::Lasting,
             (Here::Asking | Here::Unsaid, None) if machine.declares_nothing => Here::Lasting,
             (here, None) => here,
@@ -1192,9 +1193,14 @@ impl Homed {
     /// stays one through either, as this end's own machine does
     /// ([`Self::said`]): a room whose declaration reads as nothing for
     /// one keep would otherwise be shared with as the person's own.
-    fn heard(&mut self, declared: Option<&crate::declared::Declared>, nothing: bool) {
+    fn heard(
+        &mut self,
+        declared: Option<&crate::declared::Declared>,
+        nothing: bool,
+        guarded: &Guarded,
+    ) {
         self.there = match (declared, self.there) {
-            (Some(declared), _) if declared.is_worker() => There::Worker,
+            (Some(declared), _) if declared.is_worker(guarded) => There::Worker,
             (Some(_), _) => There::Lasting,
             (None, There::Worker) => There::Worker,
             (None, _) if nothing => There::Nothing,
@@ -2036,6 +2042,7 @@ async fn run_paced(
         moved: starts::moves_of(starting.as_ref()),
         here_said: HereSaid::Unsaid,
         declared: declared_of(starting.as_ref()),
+        guarded: (starting.as_ref()).map_or_else(Guarded::of_no_node, |one| one.guarded.clone()),
         heard_declared: declared_heard::DeclaredHeard::default(),
         build_said: build_said::BuildSaid::default(),
         unsaid,
@@ -5263,6 +5270,9 @@ struct End<S: Store> {
     /// Where this machine, and what its configuration declares, are
     /// measured from.
     declared: Declaring,
+    /// The networks this machine's node guards, by which this end
+    /// judges its own machine and the other, as it began with them.
+    guarded: Guarded,
     /// What the other machine last declared, kept through a short silence
     /// about it.
     heard_declared: declared_heard::DeclaredHeard,
@@ -7941,12 +7951,13 @@ impl<S: Store> End<S> {
             exchange.withhold_above(declared_heard::withheld_above(
                 said.declared.as_ref(),
                 self.heard_declared.standing_in(),
+                &self.guarded,
             ));
         }
         // An end that takes no facts says none either; one that said some
         // all the same is taken for no more than it said it was.
         if self.said.facts {
-            self.homed.heard(said.declared.as_ref(), said_nothing);
+            (self.homed).heard(said.declared.as_ref(), said_nothing, &self.guarded);
             self.rehome();
         }
         self.handover.other_leaves = said
@@ -8127,7 +8138,7 @@ impl<S: Store> End<S> {
     ) -> io::Result<()> {
         let (few, waited) = (self.homed.tells_few(), self.waits_on_a_word());
         let few = (few, self.most_between_workers());
-        self.homed.said(&machine);
+        self.homed.said(&machine, &self.guarded);
         self.keep_few()?;
         self.rehome();
         self.retell(few, waited, writing).await?;
@@ -18548,6 +18559,7 @@ mod tests {
     /// living through its others.
     fn relaying(dir: &std::path::Path) -> Starting {
         Starting {
+            guarded: Guarded::of(&[]),
             node: dir.join("node.sock"),
             held: dir.join("held"),
             asking: None,
@@ -23395,6 +23407,7 @@ mod tests {
         let (near, far) = tokio::io::duplex(1 << 16);
         let _near = end(&skiff, "skiff", near);
         let starting = Starting {
+            guarded: Guarded::of(&[]),
             node: dir.path().join("node.sock"),
             held: dir.path().join("held"),
             asking: None,
@@ -23912,6 +23925,7 @@ mod tests {
     /// kestrel's node on `node`, as SSH starts it.
     fn dialled_starting(dir: &std::path::Path, node: PathBuf) -> Starting {
         Starting {
+            guarded: Guarded::of(&[]),
             node,
             held: dir.join("held"),
             asking: Some(Asking::Dialled),
@@ -24476,6 +24490,7 @@ mod tests {
         let (near, far) = tokio::io::duplex(1 << 16);
         let near = end(&skiff, "skiff", near);
         let starting = Starting {
+            guarded: Guarded::of(&[]),
             node,
             held,
             asking: None,
@@ -26524,6 +26539,7 @@ mod tests {
         let (near, far) = tokio::io::duplex(1 << 16);
         let (reading, writing) = tokio::io::split(near);
         let starting = Starting {
+            guarded: Guarded::of(&[]),
             node: socket,
             held: dir.path().join("held"),
             asking: None,
@@ -26626,6 +26642,7 @@ mod tests {
         let (near, far) = tokio::io::duplex(1 << 16);
         let (reading, writing) = tokio::io::split(near);
         let starting = Starting {
+            guarded: Guarded::of(&[]),
             node: socket,
             held: dir.path().join("held"),
             asking: None,
@@ -26818,6 +26835,7 @@ mod tests {
         let (near, far) = tokio::io::duplex(1 << 16);
         let (reading, writing) = tokio::io::split(near);
         let starting = Starting {
+            guarded: Guarded::of(&[]),
             node: socket,
             held: dir.path().join("held"),
             asking: None,
@@ -27748,6 +27766,7 @@ mod tests {
         )
         .expect("what skiff declares is written");
         let starting = Starting {
+            guarded: Guarded::of(&[]),
             node: dir.path().join("node.sock"),
             held: held.clone(),
             asking: None,
@@ -35388,6 +35407,7 @@ mod tests {
     /// `dir`, and no node to start them.
     fn steering(dir: &std::path::Path) -> Starting {
         Starting {
+            guarded: Guarded::of(&[]),
             node: dir.join("node.sock"),
             held: dir.join("held"),
             asking: None,
@@ -40015,6 +40035,7 @@ mod tests {
         std::fs::create_dir_all(dir).expect("its folder");
         let said = dir.join("declared.json");
         Starting {
+            guarded: Guarded::of(&[]),
             node: dir.join("node.sock"),
             held: dir.join("held"),
             asking: None,

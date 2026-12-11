@@ -112,6 +112,7 @@ pub mod forage;
 pub mod fork;
 pub mod gate;
 pub mod group;
+pub mod guarded;
 pub mod handover;
 pub mod health;
 pub mod hidden;

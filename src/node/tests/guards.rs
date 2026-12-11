@@ -9,7 +9,8 @@ use super::*;
 
 /// Has `given` started to guard `networks`, in that order.
 fn guards(given: &mut Given, networks: &[&str]) {
-    let _ = (given, networks);
+    let networks = networks.iter().map(|&one| one.to_owned()).collect();
+    given.guards = Guarded::started_with(networks);
 }
 
 /// What skiff's node, started to guard `networks`, answers at its
@@ -50,7 +51,13 @@ async fn a_node_started_to_guard_no_network_says_an_empty_list() {
 /// `moorage` says, what a node started to guard nothing says, that
 /// no node stands behind it, and that its node gave no answer.
 fn held(network: &str) -> [bool; 4] {
-    [network == "aquifer"; 4]
+    [
+        Guarded::started_with(vec!["moorage".to_owned()]),
+        Guarded::started_with(Vec::new()),
+        Guarded::of_no_node(),
+        Guarded::asked(|_| None),
+    ]
+    .map(|guarded| guarded.holds(network))
 }
 
 // The first step of that ruling changes no judgement: the one name a
