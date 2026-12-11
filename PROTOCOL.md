@@ -7075,12 +7075,13 @@ A worker's copy of a record's file that holds nothing is never taken
 over one here that holds something, whatever it was built on, as its
 deletion never is: a file cut to nothing loses what a deleted one
 does. It is put beside as a copy written apart is, so it is neither
-written nor told where a copy of that worker's already beside holds
-it; this machine's stands and is said newer, and the worker takes it
-back. On 10 December 2026 a room held 62 copies cut to nothing there
-after it had said it held this machine's: once it was given the quest
-to write 58 of them were taken, the four this machine had changed
-since going beside, and each machine sharing the quest cut its own.
+written nor told where any copy of that worker's already stands beside
+the file, whatever that copy holds; this machine's stands and is said
+newer, and the worker takes it back. On 10 December 2026 a room held
+copies cut to nothing there after it had said it held this machine's:
+once it was given the quest to write 58 of them were taken, four more
+of its copies went beside, as one does where this machine's is not the
+copy it was built on, and each machine sharing the quest cut its own.
 What a worker hands over for a carry is taken as it differs, as
 before, and an empty file where this machine holds none or an empty
 one settles as it did.
