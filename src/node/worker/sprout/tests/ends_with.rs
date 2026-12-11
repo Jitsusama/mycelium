@@ -316,8 +316,8 @@ async fn a_lane_here_sprouted_from_another_hold_is_refused_its_end() {
         "this node's book names no lane held as c1c1c1c1, here or on a room beside skiff, \
          that 4UHC5Q sprouted from 5e551011, so nothing is ended: a cell ends a lane it \
          sprouted from the hold it still runs in with `mycelium holds <id> end`, the id \
-         its sprout was answered, and its own hold with `mycelium holds self end`; any \
-         other hold isn't this cell's to end: tell your orchestrator, as a finding",
+         its sprout was answered; any other hold isn't this cell's to end: tell your \
+         orchestrator, as a finding",
         "a lane sprouted from another hold than its asker's: {refused}"
     );
     assert!(
