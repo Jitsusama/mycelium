@@ -283,6 +283,28 @@ pub fn omni(said: Option<&Value>) -> Result<Option<&Value>, String> {
     }
 }
 
+/// How a refusal of a worker's message for its `omni` ends as its
+/// session is told it: a message that says none isn't refused for
+/// one, and where its harness writes it, mending it is neither the
+/// session's nor the person's, so it is a finding for whoever
+/// orchestrates the session. It names no command: which send of a
+/// harness's leaves an `omni` out is that harness's to say.
+pub const OMNI_FOR_A_SESSION: &str = "A message that says no omni isn't refused so; where its harness \
+     writes the omni and not the session, mending that is neither the session's nor the \
+     person's: tell your orchestrator, as a finding";
+
+/// As [`omni`], refusing in the words a worker's own session is told:
+/// why, then [`OMNI_FOR_A_SESSION`], so the refusal ends by saying
+/// what is taken and whom to tell. The home end of a link says
+/// [`omni`]'s own words in its log, where no session reads them.
+///
+/// # Errors
+///
+/// What [`omni`] refuses, ended so.
+pub fn omni_said(said: Option<&Value>) -> Result<Option<&Value>, String> {
+    omni(said).map_err(|why| format!("{why}. {OMNI_FOR_A_SESSION}"))
+}
+
 /// How many bytes a node writes `value` in, counted without writing it
 /// anywhere: the home end of a worker's link counts what another
 /// machine sent, of any size a line may be, and one too large is the
