@@ -585,3 +585,69 @@ fn each_store_holds_a_since_ahead_to_the_day_and_makes_a_seen_alone_anew_with_no
         );
     }
 }
+
+// A mark that stands is the store's own, and keeps what earlier runs
+// saw of it, as it did.
+#[test]
+fn a_mark_that_stands_keeps_what_earlier_runs_saw() {
+    let whole = json!({"unreachableSince": 5, "unreachableSeen": 9, "unreachableSeenFor": 77});
+    assert_eq!(judged(&whole, Some(SEEN)), (false, whole.clone()));
+    assert_eq!(judged(&whole, None), (false, whole));
+    assert_eq!(
+        judged(
+            &json!({"unreachableSince": 5, "unreachableSeenFor": 77}),
+            Some(SEEN)
+        ),
+        (
+            true,
+            json!({"unreachableSince": 5, "unreachableSeen": SEEN, "unreachableSeenFor": 77})
+        ),
+        "gaining the seen handed"
+    );
+}
+
+// A seen is never written earlier than the since it sits beside,
+// as it was not.
+#[test]
+fn a_seen_handed_earlier_than_the_since_beside_it_is_written_as_that_since() {
+    assert_eq!(
+        judged(&json!({}), Some(SINCE - 5)),
+        (
+            true,
+            json!({"unreachableSince": SINCE, "unreachableSeen": SINCE})
+        ),
+        "beside the since handed"
+    );
+    let later = json!({"unreachableSince": AT + 7});
+    assert_eq!(
+        judged(&later, Some(SEEN)),
+        (
+            true,
+            json!({"unreachableSince": AT + 7, "unreachableSeen": AT + 7})
+        ),
+        "beside a since that stands"
+    );
+}
+
+// KNOWN WRONG, pinned as it stands. A true mark is laid while the
+// clock reads right; the clock is then set three days back, so the
+// mark reads three days ahead, as one laid by hand far ahead does; a
+// start's sweep falls under that clock and holds the mark to a day
+// ahead of it. Put right again, the clock is two days past that: the
+// machine's sessions are let go at once, where the mark as laid kept
+// them a day. The node does not read the clock's step itself.
+#[test]
+fn known_wrong_a_true_mark_swept_under_a_clock_three_days_back_is_let_go_as_the_clock_is_put_right()
+{
+    let truly = now() + 3 * DAY;
+    let (_dir, store, _file) =
+        laid_with(&json!({"unreachableSince": truly, "unreachableSeen": truly}));
+
+    out_of_reach_of_unclaimed(&store, now()).expect("swept as a node's start sweeps");
+
+    assert_eq!(
+        let_go_unrecorded(&store, truly + HOUR),
+        ["skiff"],
+        "let go an hour after it was truly marked, not a day"
+    );
+}
