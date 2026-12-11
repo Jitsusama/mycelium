@@ -23689,6 +23689,29 @@ holds it. The node's log says each quest so shared, once. A share on a
 connection holding a presence is refused. Of a node from before it
 took one, the command says so, and what shares the quest meanwhile.
 
+Three of this socket's refusals end by what works from where their
+asker stands, as a lead ruled every refusal is to on 11 December
+2026; where a paragraph above gives the words of one, it gives
+them up to that ending. A process that runs in no hold here,
+refused what needs its hold, is told so and then `: what it asked
+is answered only to a program a hold of this node runs, so no call
+for it works from where this process stands; nothing here is the
+person's to do by hand: tell your orchestrator, as a finding,
+naming what was asked`. A hold in the strict fence that is refused
+the realm, as its connection opens or once a session there has
+said strict, is told after why ``; `mycelium --realm <realm> cells
+--all` reads those cells, every one, and the fence is why no ask
+reads more: none lifts it``, `<realm>` the node's own: the command
+is spelt whole, since bare it folds a long list and cells asked
+for under another realm are refused. A quest this node's index
+doesn't hold is refused as ``this node's index holds no such
+quest: `mycelium --realm <realm> hyphae list` lists those it
+holds, a page at a time``, and a room that hangs from no machine
+ends its refusal of one, after how many machines beside it were
+asked, by those words from the command on. Each call named is one
+the refused asker may make itself, on the socket that refused it;
+no other refusal of this socket is changed by these.
+
 ### A Worker's Gate
 
 A worker may ask one start of the machine that made it: a merge
