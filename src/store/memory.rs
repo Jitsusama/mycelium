@@ -1526,10 +1526,14 @@ impl Store for Memory {
         if leases.is_empty() {
             held.holdings.remove(session);
         } else {
-            held.holdings.insert(
-                session.to_owned(),
-                serde_json::json!({"session": session, "leases": leases, "machine": machine}),
-            );
+            let holding =
+                serde_json::json!({"session": session, "leases": leases, "machine": machine});
+            // One heard again as it stands is told to no one, as the
+            // folders' store writes nothing for it.
+            if held.holdings.get(session) == Some(&holding) {
+                return Ok(());
+            }
+            held.holdings.insert(session.to_owned(), holding);
         }
         held.tell(&Change::Presence);
         Ok(())
