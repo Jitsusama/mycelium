@@ -1,7 +1,8 @@
 //! The rule that reads three looks at a folder, `another_file`,
-//! asked by itself with stamps of files these cases lay: a stamp
-//! for the look at the name before, one for the look at the
-//! session's own name, and one for the look at the name after.
+//! asked by itself with looks these cases make up, each a stamp
+//! of a file they lay, no file, or a failed look: one for the
+//! look at the name before, one for the look at the session's
+//! own name, and one for the look at the name after.
 //!
 //! Not run here: the three looks a store itself takes, which
 //! `misnamed.rs` runs on a folder that stands still; a look taken
@@ -35,7 +36,7 @@ fn two_files() -> (tempfile::TempDir, Stamp, Stamp) {
         let stamp = look(dir.path(), name);
         assert!(
             stamp.same_file(&stamp),
-            "a plain file is one entry with itself, or every case here is off"
+            "a plain file is one entry with itself, or every case here is off: {stamp:?}"
         );
         stamp
     };
@@ -56,7 +57,10 @@ fn at_a_symlink(dir: &Path) -> io::Result<Option<Stamp>> {
         std::os::unix::fs::symlink("own.json", &link).expect("a symbolic link laid");
     }
     let refused = stamp_at(&link);
-    assert!(refused.is_err(), "refused: {refused:?}");
+    assert!(
+        refused.is_err(),
+        "a symbolic link's look was not refused: {refused:?}"
+    );
     refused
 }
 
@@ -79,7 +83,11 @@ fn a_file_is_its_sessions_own_by_the_look_before_or_the_look_after() {
 
 #[test]
 fn no_file_at_a_look_at_the_name_leaves_the_other_look_to_answer() {
-    let (_dir, own, other) = two_files();
+    let (dir, own, other) = two_files();
+    assert!(
+        matches!(stamp_at(&dir.path().join("absent.json")), Ok(None)),
+        "a look by path at a name with no file is none"
+    );
 
     assert!(
         !another_file(Ok(None), Ok(Some(own)), Ok(Some(own))),
@@ -129,6 +137,14 @@ fn a_failed_look_at_the_name_leaves_the_other_look_to_answer() {
         assert!(
             another_file(Ok(Some(other)), Ok(Some(own)), fails()),
             "{kind}, after: another file before"
+        );
+        assert!(
+            another_file(fails(), Ok(Some(own)), Ok(None)),
+            "{kind}, before: no file after"
+        );
+        assert!(
+            another_file(Ok(None), Ok(Some(own)), fails()),
+            "{kind}, after: no file before"
         );
     }
 }
@@ -200,9 +216,14 @@ fn before_and_with_a_second_link() -> (tempfile::TempDir, Stamp, Stamp) {
     let (dir, before, _other) = two_files();
     fs::hard_link(dir.path().join("own.json"), dir.path().join("linked.json")).expect("linked");
     let with = look(dir.path(), "own.json");
-    assert!(
-        with == look(dir.path(), "linked.json"),
+    assert_eq!(
+        with,
+        look(dir.path(), "linked.json"),
         "one file gives one stamp under either of its links"
+    );
+    assert!(
+        !with.same_file(&with),
+        "the second link shows in the count, or the cases of it are off: {with:?}"
     );
     (dir, before, with)
 }
@@ -256,5 +277,9 @@ fn a_look_at_the_name_while_the_file_has_a_second_link_leaves_the_other_look_to_
     assert!(
         !another_file(Ok(Some(with)), Ok(Some(after)), Ok(Some(after))),
         "at the look before, the other from after the second link went"
+    );
+    assert!(
+        another_file(Ok(Some(with)), Ok(Some(after)), Ok(None)),
+        "at the look before, with no file after and the link gone since"
     );
 }

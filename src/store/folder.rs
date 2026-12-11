@@ -692,9 +692,10 @@ mod tests {
 
     // Exactly the one link is asked of each side. A count of none
     // can't say a file has no second name, so it is no entry, as a
-    // count of two is none, on either side alone or on both. No
-    // look at a file standing still counts none here, so the count
-    // is set by hand on the stamp of a file laid.
+    // count of two is no entry, on either side alone or on both.
+    // Where the volume counts links, no look at a file standing
+    // still counts none, so the count is set by hand on the stamp
+    // of a file laid.
     #[test]
     fn a_stamp_that_counts_no_link_or_two_is_no_entry_on_either_side() {
         let dir = tempfile::tempdir().expect("a temporary folder");
@@ -740,6 +741,7 @@ mod tests {
             another_file(look(none), look(none), look(none)),
             "none counted at every look"
         );
+        // As the rule stands, the other look at the name answers.
         assert!(
             !another_file(look(none), look(one), look(one)),
             "the look after still answers"
@@ -747,6 +749,36 @@ mod tests {
         assert!(
             !another_file(look(one), look(one), look(none)),
             "the look before still answers"
+        );
+    }
+
+    // Only the inode and the count of links are asked: a stamp
+    // whose length, mode and times were set by hand to others is
+    // the same entry, each way about and through the rule.
+    #[test]
+    fn a_stamp_whose_length_mode_and_times_differ_is_the_same_entry() {
+        use crate::store::folders::another_file;
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        fs::write(dir.path().join("one.json"), "{}").expect("laid");
+        let one = (stamp_at(&dir.path().join("one.json")).expect("looked at")).expect("there");
+        let later = Stamp {
+            len: one.len + 1,
+            mode: one.mode ^ 0o100,
+            modified: one.modified + 1,
+            changed: one.changed + 1,
+            ..one
+        };
+
+        assert!(later != one, "the stamps differ");
+        assert!(later.same_file(&one), "the later, asked of the earlier");
+        assert!(one.same_file(&later), "the earlier, asked of the later");
+        assert!(
+            !another_file(Ok(Some(one)), Ok(Some(later)), Ok(None)),
+            "the earlier at the look before"
+        );
+        assert!(
+            !another_file(Ok(None), Ok(Some(one)), Ok(Some(later))),
+            "the later at the look after"
         );
     }
 }
