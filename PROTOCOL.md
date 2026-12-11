@@ -90,6 +90,11 @@ was once written over the other at every judgement, and a parked
 leaving record never stands over the living one. A far machine's word
 of an id held here is refused as it comes and held by its link, so it
 never stands beside the one held.
+A file that says a machine carries a session its name is not of,
+or a session of no name the mesh gives, claims nothing, since no
+end of a link writes one so: it stands for no session and holds
+no place. Where the folder is read the log says so once, and a
+presence put for the session its name is of is written over it.
 
 That holds of two files judged here alone: a session parked here this
 boot stands over a far machine's living word of it too, and the word
