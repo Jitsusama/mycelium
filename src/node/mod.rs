@@ -4743,10 +4743,10 @@ struct Keeping {
 /// Tells `to_dial` of each machine `book` says this node made before it
 /// started and hasn't let go, so it links each, as it would one it made
 /// now. Nothing ever finds one of these unwanted, so it is let go at its
-/// time or once its work hands over. One whose time passed while the node
-/// was down was ended by its provider, so it is booked as let go and
-/// leaves the realm's machines, its name its way's no more
-/// ([`forget_kept`]). Its provider is the one of `providers`
+/// time or once its work hands over. One whose time is up as the book
+/// is read was ended by its provider, so it is booked as let go
+/// ([`TIME_UP_AS_FOUND`]) and leaves the realm's machines, its name its
+/// way's no more ([`forget_kept`]). Its provider is the one of `providers`
 /// named the same, or else the same program built again into the Nix
 /// store, as an upgrade moves its path; one whose provider the node no
 /// longer asks is left to end at its time, since the node runs only the
@@ -4783,7 +4783,7 @@ fn redial_standing(
             continue;
         }
         if made.until <= now {
-            let why = "its time was up while its node was down";
+            let why = TIME_UP_AS_FOUND;
             said!("{} was let go: {why}", made.machine);
             store::left(store, &made.machine, now);
             forget_kept(store, &made);
@@ -5511,6 +5511,14 @@ fn let_go_ended(
     gone
 }
 
+/// Why a start says, and the book keeps, that a make the book held
+/// from before the start was let go where its time is up as the
+/// start reads it ([`redial_standing`]): what the start read, and no
+/// more. The time may have run out with the node down, or with it up
+/// and started over before its look let the make go
+/// ([`let_go_ended`]).
+const TIME_UP_AS_FOUND: &str = "its time was up as this node found it in its book";
+
 /// Why the book says a make under the name of the machine that keeps
 /// copies was let go at its time ([`let_go_ended`]): this node never
 /// linked it, so it isn't one no link reached.
@@ -5533,10 +5541,8 @@ const COPIES_MAKE_ENDED: &str = "its time was up, and it was made under the name
 /// would else be sent to a machine this node links no more.
 fn stands_as_copies(book: &Book, made: &Made, now: jiff::Timestamp) {
     let ended = made.until <= now;
-    // What this read, and no more: the node may have been up as the
-    // time ran out, and started over before the minute's look.
     let ends = if ended {
-        "its time was up as this node found it in its book"
+        TIME_UP_AS_FOUND
     } else {
         "it ends at its time"
     };
