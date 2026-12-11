@@ -17759,6 +17759,8 @@ Nothing a node is started with names a network yet, so every
 node answers an empty list, and every judge holds a machine to a
 worker's rules for the one network it did before the ask,
 whatever a node answers.
+Only while that is so is a refusal, or no answer, read as a node
+that named no network.
 
 `"Fork"` starts a new session from one of this machine's, as
 `mycelium fork <session> [-- words]` asks: `session` names it by its id
