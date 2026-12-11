@@ -62761,6 +62761,31 @@ mod tests {
         (said, went)
     }
 
+    // Our council 000020 (F6), 11 December 2026: no case held what
+    // the wait under these cases refuses, so with its count's
+    // assert gone, or a line counted as often as it went, each
+    // passed. Of the five lines three go and two are left: a wait
+    // for four of them runs out, and its red says how many went
+    // beside how many were waited for.
+    #[tokio::test(start_paused = true)]
+    #[should_panic(expected = "3 of the 5 watched went, 4 waited for, with each of the 2 left")]
+    async fn a_catch_ups_wait_for_more_lines_than_go_says_how_many_went() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let kept = dir.path().join(SIBLING.machine);
+        let _never = caught_up(&kept, SIBLING, (4, &[1, 3])).await;
+    }
+
+    // And the other refusal: a line that goes is noted as no end's
+    // by another way, so a wait told it was left runs out and its
+    // red names it, with as many gone as were waited for.
+    #[tokio::test(start_paused = true)]
+    #[should_panic(expected = "as wren's by another way; 3 of the 5 watched went, 3 waited for")]
+    async fn a_catch_ups_wait_for_a_line_it_left_that_went_names_it_never_noted() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let kept = dir.path().join(SIBLING.machine);
+        let _never = caught_up(&kept, SIBLING, (3, &[0])).await;
+    }
+
     // What a catch-up says of the lines a room keeps as its own, by
     // who answers to each one's sender, to the ends that take its
     // words as a peer's: a machine it reached as a worker, which may
