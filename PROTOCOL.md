@@ -11402,7 +11402,11 @@ link dropped within the hour. That hour is of time this node has seen
 it gone, its `unreachableSeenFor` and the time since its
 `unreachableSeen`, each marked on this node's own clock, or the time
 since `unreachableSince` where this run hasn't seen it, so a doubt lets
-the lane go; a clock set behind adds nothing seen. Never from when the
+the lane go; a clock set behind adds nothing seen. An
+`unreachableSeenFor` below nothing, which no node comes to by
+itself, reads as none wherever a node counts by it, and as its
+stop adds to it.
+Never from when the
 lane's machine says it wrote it, since that clock may be another's and
 an idle lane leaves it old. What earlier runs saw is kept, so a node
 restarted more often than hourly still lets a gone machine's lanes go.
