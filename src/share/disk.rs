@@ -10,15 +10,17 @@
 //!
 //! The harness changes a record's file only under the quest's lock, by
 //! writing a hidden file and renaming it over the old, so a record's file
-//! is written here the same way, under the same lock: a session's change
-//! and this machine's are never interleaved, and a reader never sees half
-//! of either.
+//! is renamed into place here the same way, under the same lock: a
+//! session's change and this machine's are never interleaved, and a
+//! reader never sees half of either. Its bytes are written beside it and
+//! flushed before the lock is waited for (`staged.rs`), so a session
+//! waits out a rename and never a disk.
 
 use std::fs;
 use std::io;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -26,6 +28,7 @@ use super::aside::{Keeping, Went};
 use super::ledger::{Seen, seen};
 use super::pieces::{PIECE, piece_of};
 use super::settle::theirs_beside;
+use super::staged::{PERMISSIONS, Staged};
 use super::tree::{Content, Place, Quest, Shared, content};
 
 /// What stands for the account's home folder in a record's text as it
@@ -211,7 +214,9 @@ impl Quest {
     /// single byte is a change, as any other content is. What went is
     /// read as the file goes, under the quest's lock where it is the
     /// record's (a scratch folder has none), so it is what the write
-    /// itself did and not what a look before it found.
+    /// itself did and not what a look before it found. The bytes are
+    /// staged and flushed before that lock is waited for
+    /// ([`Staged::write`]), and taken away where the write then fails.
     ///
     /// With `keeping`, a file that would go so is kept first, at its
     /// place and path under the folder named ([`Keeping::keep`]): one
@@ -231,6 +236,13 @@ impl Quest {
                 "{} is reached through a link here, so nothing is written there",
                 shared.path
             )));
+        };
+        let staged = match body {
+            Some(body) if translates(shared) => {
+                Some(Staged::write(&path, &local(body, &self.home), mode)?)
+            }
+            Some(body) => Some(Staged::write(&path, body, mode)?),
+            None => None,
         };
         let _lock = match shared.place {
             Place::Record => {
@@ -268,18 +280,14 @@ impl Quest {
                 Err(error) => return Err(error),
             }
         }
-        match body {
-            Some(body) => {
+        match staged {
+            Some(staged) => {
                 let went = if goes {
                     Went::Cut { kept }
                 } else {
                     Went::Nothing
                 };
-                let written = if translates(shared) {
-                    staged_write(&path, &local(body, &self.home), mode)
-                } else {
-                    staged_write(&path, body, mode)
-                };
+                let written = staged.place();
                 if let (Err(_), Some(copy)) = (&written, &copy) {
                     let _ = fs::remove_file(copy);
                 }
@@ -458,63 +466,6 @@ pub(super) fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 pub(super) fn is_name_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')
 }
-
-/// Writes `bytes` to `path` by a hidden file, flushed to its disk and
-/// then renamed over it, so nobody reads half of it and a machine
-/// reset just after holds no file of that name with nothing in it.
-///
-/// Answers what the file holds as the ledger sees it, taken from the staged
-/// file, whose size and time its rename keeps: seen after the rename, a
-/// session's write landing in between would be taken for this one, and
-/// never cross.
-///
-/// The file is made at `mode`, or at the mode `path` has already, and only
-/// then written, so a secret is never readable by more than it should be.
-fn staged_write(path: &Path, bytes: &[u8], mode: Option<u32>) -> io::Result<Option<Seen>> {
-    let folder = path
-        .parent()
-        .ok_or_else(|| io::Error::other(format!("{} is in no folder", path.display())))?;
-    fs::create_dir_all(folder)?;
-    let name = path
-        .file_name()
-        .ok_or_else(|| io::Error::other(format!("{} names no file", path.display())))?;
-    let staged = folder.join(format!(
-        ".{}.{}.mycelium.tmp",
-        name.to_string_lossy(),
-        std::process::id()
-    ));
-    let mode = match mode {
-        Some(mode) => Some(mode & PERMISSIONS),
-        None => fs::metadata(path)
-            .ok()
-            .map(|held| held.permissions().mode() & PERMISSIONS),
-    };
-    // One left by an earlier process of the same id would keep its mode.
-    let _ = fs::remove_file(&staged);
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    if let Some(mode) = mode {
-        options.mode(mode);
-    }
-    let mut file = options.open(&staged)?;
-    if let Some(mode) = mode {
-        // The mask may have taken bits the mode gives; it never adds any.
-        file.set_permissions(fs::Permissions::from_mode(mode))?;
-    }
-    file.write_all(bytes)?;
-    // A name can outlast a reset that its bytes, never flushed, do not.
-    file.sync_all()?;
-    drop(file);
-    let written = seen(&staged);
-    fs::rename(&staged, path).inspect_err(|_| {
-        // Nothing reads a staged file, so one left behind is only clutter.
-        let _ = fs::remove_file(&staged);
-    })?;
-    written
-}
-
-/// The bits of a mode that say who may read, write and run a file.
-const PERMISSIONS: u32 = 0o777;
 
 /// The harness's lock on a quest, held until dropped.
 struct QuestLock(PathBuf);

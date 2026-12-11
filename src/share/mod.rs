@@ -27,6 +27,7 @@ pub mod pieces;
 pub mod reached;
 pub mod readme;
 pub mod settle;
+mod staged;
 pub mod tree;
 pub mod version;
 pub mod watch;
