@@ -1,0 +1,85 @@
+mycelium/src/carry/through.rs holds 3 skips passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/src/carry/through.rs:4858: eprintln!("skipped: a folder locked 0o555 is writable here, as it is to root");
+  mycelium/src/carry/through.rs:5560: eprintln!("skipped: a folder locked 0o000 is looked into here, as it is by root");
+  mycelium/src/carry/through.rs:5840: eprintln!("skipped: a file locked 0o000 is opened here, as it is by root");
+mycelium/src/hold/holder.rs holds 1 skip passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/src/hold/holder.rs:3229: eprintln!("skipped: this machine names no boot");
+mycelium/src/node/asker.rs holds 1 skip passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/src/node/asker.rs:8851: eprintln!("skipped: this kernel tells no process's children");
+mycelium/src/node/tests/copies_ended.rs holds 1 skip passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/src/node/tests/copies_ended.rs:95: println!("skipped: this user writes a file whatever its mode");
+mycelium/src/node/tests/made_as_copies.rs holds 1 skip passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/src/node/tests/made_as_copies.rs:629: println!("skipped: this user writes a file whatever its mode");
+mycelium/src/node/tests/past_time.rs holds 1 skip passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/src/node/tests/past_time.rs:131: println!("skipped: this user writes a file whatever its mode");
+mycelium/src/node/worker/tests/stands/kept.rs holds 1 skip passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/src/node/worker/tests/stands/kept.rs:365: eprintln!("skipped: this machine names no boot, so no park reads as an earlier one's");
+mycelium/src/node/worker/tests/stands/rouse.rs holds 1 skip passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/src/node/worker/tests/stands/rouse.rs:362: eprintln!("skipped: this machine names no boot, so no park reads as an earlier one's");
+mycelium/src/node/worker/tests/stands/rouse_leads.rs holds 1 skip passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/src/node/worker/tests/stands/rouse_leads.rs:307: eprintln!("skipped: this machine names no boot, so no park reads as an earlier one's");
+mycelium/src/share/aside.rs holds 1 skip passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/src/share/aside.rs:624: eprintln!("skipped: a file leaves a folder held 0o555 here, as it does for root");
+mycelium/src/share/ended.rs holds 3 skips passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/src/share/ended.rs:376: println!("skipped: this user reads a folder whatever its mode");
+  mycelium/src/share/ended.rs:522: eprintln!("skipped: a folder locked 0o500 is writable here, as it is to root");
+  mycelium/src/share/ended.rs:567: eprintln!("skipped: a folder locked 0o500 is writable here, as it is to root");
+mycelium/src/share/exchange.rs holds 8 skips passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/src/share/exchange.rs:17666: eprintln!("skipped: a folder locked 0o555 is writable here, as it is to root");
+  mycelium/src/share/exchange.rs:21792: eprintln!("skipped: a folder locked 0o555 is writable here, as it is to root");
+  mycelium/src/share/exchange.rs:22522: eprintln!("skipped: a folder locked 0o555 is writable here, as it is to root");
+  mycelium/src/share/exchange.rs:23985: eprintln!("skipped: a folder locked 0o555 is writable here, as it is to root");
+  mycelium/src/share/exchange.rs:24322: eprintln!("skipped: a file locked 0o000 is read here, as it is by root");
+  mycelium/src/share/exchange.rs:32286: eprintln!("skipped: a folder locked 0o555 is writable here, as it is to root");
+  mycelium/src/share/exchange.rs:44083: eprintln!("skipped: a folder locked 0o000 is read here, as it is by root");
+  mycelium/src/share/exchange.rs:44228: eprintln!("skipped: a folder locked 0o000 is read here, as it is by root");
+mycelium/src/store/folders.rs holds 1 skip passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/src/store/folders.rs:4842: eprintln!("skipped: this machine names no boot");
+mycelium/tests/carried_back.rs holds 2 skips passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/tests/carried_back.rs:43: let Ok(mut stream) = stream else { return };
+  mycelium/tests/carried_back.rs:49: let Ok(line) = line else { return };
+mycelium/tests/claims.rs holds 1 skip passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/tests/claims.rs:34: let Ok(stream) = stream else { return };
+mycelium/tests/hyphae.rs holds 2 skips passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/tests/hyphae.rs:81: let Ok(stream) = stream else { return };
+  mycelium/tests/hyphae.rs:118: let Ok(mut stream) = stream else { return };
+mycelium/tests/joined.rs holds 2 skips passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/tests/joined.rs:273: let Ok(stream) = stream else { return };
+  mycelium/tests/joined.rs:293: let Ok(stream) = stream else { return };
+mycelium/tests/led.rs holds 1 skip passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/tests/led.rs:87: let Ok(mut stream) = stream else { return };
+mycelium/tests/own_hold.rs holds 2 skips passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/tests/own_hold.rs:26: let Ok(mut stream) = stream else { return };
+  mycelium/tests/own_hold.rs:207: let Ok(mut stream) = stream else { return };
+mycelium/tests/pack.rs holds 1 skip passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/tests/pack.rs:199: let Ok(mut stream) = stream else { return };
+mycelium/tests/rejoined.rs holds 5 skips passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/tests/rejoined.rs:215: let Ok(client) = client else { return };
+  mycelium/tests/rejoined.rs:597: let Ok(client) = client else { return };
+  mycelium/tests/rejoined.rs:1922: let Ok(client) = client else { return };
+  mycelium/tests/rejoined.rs:2511: let Ok(client) = client else { return };
+  mycelium/tests/rejoined.rs:2523: let Ok(client) = client else { return };
+mycelium/tests/roomed.rs holds 1 skip passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/tests/roomed.rs:172: let Ok(stream) = stream else { return };
+mycelium/tests/roomed_health.rs holds 1 skip passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/tests/roomed_health.rs:41: let Ok(stream) = stream else { return };
+mycelium/tests/roomed_networks.rs holds 1 skip passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/tests/roomed_networks.rs:67: let Ok(stream) = stream else { return };
+mycelium/tests/roomed_words.rs holds 1 skip passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/tests/roomed_words.rs:73: let Ok(stream) = stream else { return };
+mycelium/tests/seat_hold.rs holds 1 skip passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/tests/seat_hold.rs:35: let Ok(mut stream) = stream else { return };
+mycelium/tests/stands.rs holds 1 skip passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/tests/stands.rs:25: let Ok(stream) = stream else { return };
+mycelium/tests/starts_of.rs holds 1 skip passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/tests/starts_of.rs:44: let Ok(mut stream) = stream else { return };
+mycelium/tests/stays.rs holds 2 skips passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/tests/stays.rs:40: let Ok(mut stream) = stream else { return };
+  mycelium/tests/stays.rs:99: let Ok(mut stream) = stream else { return };
+mycelium/tests/stood.rs holds 2 skips passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/tests/stood.rs:63: let Ok(mut stream) = stream else { return };
+  mycelium/tests/stood.rs:154: let Ok(mut stream) = stream else { return };
+mycelium/tests/stops.rs holds 1 skip passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/tests/stops.rs:44: let Ok(mut stream) = stream else { return };
+mycelium/tests/through.rs holds 1 skip passing a test that didn't run, 0 of them waiting: fail where the test can't run, run it where it can, such as in a VM, or give an #[ignore = "..."] naming what runs it instead.
+  mycelium/tests/through.rs:199: let Ok(stream) = stream else { return };

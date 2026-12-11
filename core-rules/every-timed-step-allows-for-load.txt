@@ -1,0 +1,104 @@
+mycelium/src/follow/laid/tests/ending.rs holds 1 bound at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/src/follow/laid/tests/ending.rs:51: began.elapsed() < Duration::from_secs(60),
+mycelium/src/link/hyphae/tests/once.rs holds 1 bound at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/src/link/hyphae/tests/once.rs:97: if began.elapsed() < round_lasts() {
+mycelium/src/node/tests/at_rest.rs holds 1 bound at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/src/node/tests/at_rest.rs:555: began.elapsed() < REDIAL_LOOKED_EVERY,
+mycelium/src/node/tests/borrows_beside.rs holds 1 bound at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/src/node/tests/borrows_beside.rs:359: began.elapsed() < back + LENDER_AWAITED_MOST,
+mycelium/src/node/tests/carry_failed.rs holds 2 bounds at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/src/node/tests/carry_failed.rs:3510: None if began.elapsed() > PATIENCE => {
+  mycelium/src/node/tests/carry_failed.rs:3516: Some(at) if at.elapsed() > PATIENCE => panic!("the carry never ended, though stopped"),
+mycelium/src/node/tests/entries_afar.rs holds 2 bounds at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/src/node/tests/entries_afar.rs:303: assert!(waited.elapsed() < PATIENCE, "four readers begin in time");
+  mycelium/src/node/tests/entries_afar.rs:334: waited.elapsed() < PATIENCE,
+mycelium/src/node/tests/one_budget.rs holds 1 bound at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/src/node/tests/one_budget.rs:676: asked.elapsed() < Duration::from_secs(45),
+mycelium/src/node/tests/recalled_afar.rs holds 1 bound at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/src/node/tests/recalled_afar.rs:336: assert!(waited.elapsed() < PATIENCE, "four readers begin in time");
+mycelium/src/node/tests/runs_beside.rs holds 1 bound at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/src/node/tests/runs_beside.rs:1790: began.elapsed() >= most && began.elapsed() < most + Duration::from_secs(60),
+mycelium/src/node/tests/said_held.rs holds 1 bound at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/src/node/tests/said_held.rs:326: since.elapsed() < PATIENCE,
+mycelium/src/node/tests/seated.rs holds 1 bound at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/src/node/tests/seated.rs:216: began.elapsed() < PATIENCE,
+mycelium/src/node/tests/shared_once.rs holds 1 bound at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/src/node/tests/shared_once.rs:556: if now != first || began.elapsed() > Duration::from_secs(5) {
+mycelium/src/node/tests/takes_aside.rs holds 3 bounds at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/src/node/tests/takes_aside.rs:69: asked.elapsed() < link::starts::DIALLED_WITHIN,
+  mycelium/src/node/tests/takes_aside.rs:234: began.elapsed() < link::starts::DIALLED_WITHIN,
+  mycelium/src/node/tests/takes_aside.rs:263: began.elapsed() < link::starts::DIALLED_WITHIN,
+mycelium/src/node/worker/sprout/tests/kept.rs holds 2 bounds at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/src/node/worker/sprout/tests/kept.rs:74: began.elapsed() < Duration::from_secs(30),
+  mycelium/src/node/worker/sprout/tests/kept.rs:176: began.elapsed() < Duration::from_secs(30),
+mycelium/src/node/worker/tests/beside.rs holds 4 bounds at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/src/node/worker/tests/beside.rs:224: began.elapsed() >= AFTER && began.elapsed() < AFTER + Duration::from_secs(1),
+  mycelium/src/node/worker/tests/beside.rs:299: began.elapsed() >= waited && began.elapsed() < waited + Duration::from_secs(1),
+  mycelium/src/node/worker/tests/beside.rs:341: began.elapsed() >= waited && began.elapsed() < waited + Duration::from_secs(1),
+  mycelium/src/node/worker/tests/beside.rs:385: began.elapsed() >= waited && began.elapsed() < waited + Duration::from_secs(1),
+mycelium/src/node/worker/tests/groups.rs holds 2 bounds at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/src/node/worker/tests/groups.rs:407: began.elapsed() < Duration::from_secs(10),
+  mycelium/src/node/worker/tests/groups.rs:574: began.elapsed() < Duration::from_secs(10),
+mycelium/src/node/worker/tests/leases.rs holds 1 bound at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/src/node/worker/tests/leases.rs:37: assert!(began.elapsed() < Duration::from_secs(10), "{what}");
+mycelium/src/node/worker/tests/own.rs holds 2 bounds at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/src/node/worker/tests/own.rs:49: began.elapsed() < Duration::from_secs(10),
+  mycelium/src/node/worker/tests/own.rs:120: began.elapsed() < Duration::from_secs(10),
+mycelium/src/node/worker/tests/reads/shares.rs holds 1 bound at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/src/node/worker/tests/reads/shares.rs:317: if started.elapsed() >= std::time::Duration::from_secs(45) {
+mycelium/src/node/worker/tests/sensed.rs holds 2 bounds at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/src/node/worker/tests/sensed.rs:111: began.elapsed() < Duration::from_secs(20),
+  mycelium/src/node/worker/tests/sensed.rs:420: began.elapsed() < Duration::from_secs(20),
+mycelium/src/node/worker/tests/waits.rs holds 1 bound at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/src/node/worker/tests/waits.rs:63: began.elapsed() < Duration::from_secs(20),
+mycelium/src/node/worker/tests/wanted.rs holds 1 bound at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/src/node/worker/tests/wanted.rs:74: began.elapsed() < Duration::from_secs(20),
+mycelium/src/node/worker/tests/watch.rs holds 8 bounds at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/src/node/worker/tests/watch.rs:72: began.elapsed() < Duration::from_secs(10),
+  mycelium/src/node/worker/tests/watch.rs:158: began.elapsed() < Duration::from_secs(10),
+  mycelium/src/node/worker/tests/watch.rs:190: began.elapsed() < Duration::from_secs(10),
+  mycelium/src/node/worker/tests/watch.rs:254: began.elapsed() < Duration::from_secs(10),
+  mycelium/src/node/worker/tests/watch.rs:340: began.elapsed() < Duration::from_secs(10),
+  mycelium/src/node/worker/tests/watch.rs:362: began.elapsed() < Duration::from_secs(5),
+  mycelium/src/node/worker/tests/watch.rs:424: began.elapsed() < Duration::from_secs(10),
+  mycelium/src/node/worker/tests/watch.rs:595: began.elapsed() < Duration::from_secs(10),
+mycelium/src/store/tests/laid/marks.rs holds 1 bound at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/src/store/tests/laid/marks.rs:266: while looked.elapsed() < Duration::from_millis(200) {
+mycelium/src/take/tests/passing/turns.rs holds 2 bounds at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/src/take/tests/passing/turns.rs:171: assert!(proved.elapsed() < WINDOW, "it ends as tern answers");
+  mycelium/src/take/tests/passing/turns.rs:296: assert!(proved.elapsed() < WINDOW, "it ends at the look");
+mycelium/tests/followed.rs holds 3 bounds at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/tests/followed.rs:51: waited.elapsed() < Duration::from_secs(30),
+  mycelium/tests/followed.rs:416: if ended.is_some() || waited.elapsed() > Duration::from_secs(20) {
+  mycelium/tests/followed.rs:431: if began.elapsed() > Duration::from_secs(20) {
+mycelium/tests/held.rs holds 5 bounds at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/tests/held.rs:114: asked.elapsed() < PATIENCE,
+  mycelium/tests/held.rs:410: begun.elapsed() < PATIENCE,
+  mycelium/tests/held.rs:590: asked.elapsed() < PATIENCE,
+  mycelium/tests/held.rs:772: assert!(asked.elapsed() < PATIENCE, "the join never dialled");
+  mycelium/tests/held.rs:794: asked.elapsed() < PATIENCE,
+mycelium/tests/joined.rs holds 1 bound at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/tests/joined.rs:358: if since.elapsed() > WITHIN {
+mycelium/tests/kept.rs holds 1 bound at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/tests/kept.rs:646: assert!(asked.elapsed() < PATIENCE, "heron never read as linked");
+mycelium/tests/led.rs holds 1 bound at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/tests/led.rs:169: asked.elapsed() < PATIENCE,
+mycelium/tests/pinned.rs holds 2 bounds at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/tests/pinned.rs:1300: assert!(asked.elapsed() < PATIENCE, "the node never served");
+  mycelium/tests/pinned.rs:1632: assert!(asked.elapsed() < PATIENCE, "tern never read as linked");
+mycelium/tests/rejoined.rs holds 1 bound at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/tests/rejoined.rs:1088: assert!(began.elapsed() < PATIENCE, "the first try never ran");
+mycelium/tests/starts_of.rs holds 1 bound at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/tests/starts_of.rs:239: began.elapsed() < PATIENCE,
+mycelium/tests/stops.rs holds 1 bound at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/tests/stops.rs:260: began.elapsed() < PATIENCE,
+mycelium/tests/tray_roomed_ends.rs holds 6 bounds at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/tests/tray_roomed_ends.rs:73: while began.elapsed() < KEPT {
+  mycelium/tests/tray_roomed_ends.rs:201: assert!(began.elapsed() < KEPT, "it waited until hung up on");
+  mycelium/tests/tray_roomed_ends.rs:224: assert!(began.elapsed() < KEPT, "it waited until hung up on");
+  mycelium/tests/tray_roomed_ends.rs:246: assert!(began.elapsed() < KEPT, "{words:?} waited until hung up on");
+  mycelium/tests/tray_roomed_ends.rs:285: assert!(began.elapsed() < KEPT, "{words:?} waited until hung up on");
+  mycelium/tests/tray_roomed_ends.rs:355: assert!(began.elapsed() < KEPT, "it waited until hung up on");
+mycelium/tests/windowed.rs holds 2 bounds at idle, 0 of them waiting: start the step with test_pace::Timed::start() and judge it with its within, or in Python multiply the bound by vm_helpers.pace(vm_helpers.busyness()). Where the wrong behaviour takes a fixed time, hold the bound short of it (Timed::start().short_of(wrong)), or it passes the wrong one when busy.
+  mycelium/tests/windowed.rs:51: while asked.elapsed() < ENDS_WITHIN && matches!(self.0.try_wait(), Ok(None)) {
+  mycelium/tests/windowed.rs:187: assert!(asked.elapsed() < PATIENCE, "never: {what}");

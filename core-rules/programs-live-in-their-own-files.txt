@@ -1,0 +1,10 @@
+mycelium/flake.nix holds 1 program in strings, 0 of them waiting: move the new one into a file of its own language, or say in a comment above it, in a sentence beginning "Kept in Nix because", why it stays.
+  mycelium/flake.nix:69: 14 lines of shell
+mycelium/nix/checks.nix holds 7 programs in strings, 0 of them waiting: move the new one into a file of its own language, or say in a comment above it, in a sentence beginning "Kept in Nix because", why it stays.
+  mycelium/nix/checks.nix:105: 14 lines of shell
+  mycelium/nix/checks.nix:204: 6 lines of shell
+  mycelium/nix/checks.nix:252: 14 lines of shell
+  mycelium/nix/checks.nix:339: 40 lines of shell
+  mycelium/nix/checks.nix:488: 13 lines of shell
+  mycelium/nix/checks.nix:527: 7 lines of shell
+  mycelium/nix/checks.nix:536: 13 lines of shell

@@ -1,0 +1,5 @@
+mycelium (mycelium) breaks exits; its source ends the process itself: end it by returning from terminal_kit::main, with a Failure's Exit.
+mycelium (mycelium) breaks inks: draw it with the kit's Pen, which reads the theme's roles and marks.
+mycelium (mycelium) breaks helps; the check isn't given it to run: declare its help with terminal_kit::Help and give the check its package.
+mycelium (mycelium) breaks tables; its source pads by hand, as {column:>wide$}, {figure:>wide$}, {label:<LABEL_WIDTH$}: set its columns with the kit's layout::table_in, which aligns and fits them.
+Each waiting on all it breaks, these would be listed as: {"mycelium": ["exits", "inks", "helps", "tables"]}

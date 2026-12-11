@@ -1,0 +1,316 @@
+mycelium/scripts/merge-gate-back-test.sh holds 2 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/scripts/merge-gate-back-test.sh:42: laid, as at mycelium/scripts/merge-gate-suites-test.sh:69
+  mycelium/scripts/merge-gate-back-test.sh:70: tests_kept, as at mycelium/scripts/merge-gate-suites-test.sh:90
+mycelium/scripts/merge-gate-suites-test.sh holds 2 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/scripts/merge-gate-suites-test.sh:69: laid, as at mycelium/scripts/merge-gate-back-test.sh:42
+  mycelium/scripts/merge-gate-suites-test.sh:90: tested, as at mycelium/scripts/merge-gate-back-test.sh:70
+mycelium/scripts/red-first-names-test.sh holds 3 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/scripts/red-first-names-test.sh:121: commit, as at mycelium/scripts/red-first-test.sh:288
+  mycelium/scripts/red-first-names-test.sh:144: expect, as at mycelium/scripts/red-first-test.sh:311
+  mycelium/scripts/red-first-names-test.sh:168: unsaid, as at mycelium/scripts/red-first-test.sh:301
+mycelium/scripts/red-first-test.sh holds 3 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/scripts/red-first-test.sh:288: commit, as at mycelium/scripts/red-first-names-test.sh:121
+  mycelium/scripts/red-first-test.sh:311: expect, as at mycelium/scripts/red-first-names-test.sh:144
+  mycelium/scripts/red-first-test.sh:301: silent, as at mycelium/scripts/red-first-names-test.sh:168
+mycelium/src/balance/mod.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/balance/mod.rs:750: session, as at mycelium/src/balance/paid.rs:180
+mycelium/src/balance/paid.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/balance/paid.rs:180: session, as at mycelium/src/balance/mod.rs:750
+mycelium/src/carry/chain.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/carry/chain.rs:794: link, as at mycelium/src/carry/ordered.rs:453
+mycelium/src/carry/ordered.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/carry/ordered.rs:453: link, as at mycelium/src/carry/chain.rs:794
+mycelium/src/declared.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/declared.rs:3050: lines_with, as at mycelium/src/facts.rs:2616
+mycelium/src/facts.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/facts.rs:2616: lines_with, as at mycelium/src/declared.rs:3050
+mycelium/src/hold/holder.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/hold/holder.rs:5799: steer_lands, as at mycelium/src/hold/steering.rs:226
+mycelium/src/hold/steering.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/hold/steering.rs:226: lands, as at mycelium/src/hold/holder.rs:5799
+mycelium/src/lend/lender/tests.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/lend/lender/tests.rs:2683: said_of, as at mycelium/src/lend/lender/tests/kept.rs:89, mycelium/src/node/tests/apart.rs:131
+mycelium/src/lend/lender/tests/asked_again.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/lend/lender/tests/asked_again.rs:16: used_whole, as at mycelium/src/lend/lender/tests/spending.rs:42
+mycelium/src/lend/lender/tests/kept.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/lend/lender/tests/kept.rs:89: said, as at mycelium/src/lend/lender/tests.rs:2683, mycelium/src/node/tests/apart.rs:131
+mycelium/src/lend/lender/tests/spending.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/lend/lender/tests/spending.rs:42: used_whole, as at mycelium/src/lend/lender/tests/asked_again.rs:16
+mycelium/src/link/dial.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/link/dial.rs:2155: provider, as at mycelium/src/offer.rs:211
+mycelium/src/link/hyphae/tests.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/link/hyphae/tests.rs:49: places, as at mycelium/src/link/mod.rs:51756, mycelium/src/share/reached.rs:803
+mycelium/src/link/mod.rs holds 4 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/link/mod.rs:51756: places_in, as at mycelium/src/link/hyphae/tests.rs:49, mycelium/src/share/reached.rs:803
+  mycelium/src/link/mod.rs:20014: want_of, as at mycelium/src/link/tally.rs:658
+  mycelium/src/link/mod.rs:35961: pathless, as at mycelium/src/link/tests/other_words_narrowed.rs:13
+  mycelium/src/link/mod.rs:39626: said_times, as at mycelium/src/link/takeover.rs:662
+mycelium/src/link/other_words.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/link/other_words.rs:137: ended, as at mycelium/src/link/said_again.rs:118
+mycelium/src/link/reached.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/link/reached.rs:424: lies, as at mycelium/src/link/ways_passed.rs:2235
+mycelium/src/link/said_again.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/link/said_again.rs:118: ended, as at mycelium/src/link/other_words.rs:137
+mycelium/src/link/stubs.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/link/stubs.rs:1405: presence, as at mycelium/src/link/usable/tests.rs:25
+mycelium/src/link/takeover.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/link/takeover.rs:662: said_times, as at mycelium/src/link/mod.rs:39626
+mycelium/src/link/tally.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/link/tally.rs:658: want, as at mycelium/src/link/mod.rs:20014
+mycelium/src/link/tests/copies_alone.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/link/tests/copies_alone.rs:113: machine_again, as at mycelium/src/link/tests/copies_in_alone.rs:307
+mycelium/src/link/tests/copies_in_alone.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/link/tests/copies_in_alone.rs:307: machine_again, as at mycelium/src/link/tests/copies_alone.rs:113
+mycelium/src/link/tests/other_words_narrowed.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/link/tests/other_words_narrowed.rs:13: message, as at mycelium/src/link/mod.rs:35961
+mycelium/src/link/usable/tests.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/link/usable/tests.rs:25: presence, as at mycelium/src/link/stubs.rs:1405
+mycelium/src/link/ways_passed.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/link/ways_passed.rs:2235: lies, as at mycelium/src/link/reached.rs:424
+mycelium/src/networks/tests.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/networks/tests.rs:2630: whole, as at mycelium/src/swarm/tests.rs:481
+mycelium/src/node/demand/cordon/tests.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/demand/cordon/tests.rs:31: declaring, as at mycelium/src/node/demand/taints.rs:262
+mycelium/src/node/demand/taints.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/demand/taints.rs:262: declaring, as at mycelium/src/node/demand/cordon/tests.rs:31
+mycelium/src/node/document/tests.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/document/tests.rs:31: write, as at mycelium/src/node/hyphae/tests/store.rs:21, mycelium/src/node/worker/tests/hyphae.rs:37
+mycelium/src/node/ended/tests.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/ended/tests.rs:10: said_at, as at mycelium/src/node/tie/tests.rs:12, mycelium/src/served/done/tests.rs:9
+mycelium/src/node/hyphae/tests/store.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/hyphae/tests/store.rs:21: write, as at mycelium/src/node/document/tests.rs:31, mycelium/src/node/worker/tests/hyphae.rs:37
+mycelium/src/node/mod.rs holds 4 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/mod.rs:33105: work, as at mycelium/src/placement.rs:3386
+  mycelium/src/node/mod.rs:34069: there, as at mycelium/src/node/tests/addresses_moved.rs:246, mycelium/src/node/tests/addresses_moved.rs:47, mycelium/src/node/tests/from_demand.rs:1064
+  mycelium/src/node/mod.rs:35193: wren, as at mycelium/src/node/tests/rest_marks.rs:70
+  mycelium/src/node/mod.rs:35201: drop, as at mycelium/src/node/tests/rest_marks.rs:24
+mycelium/src/node/starts.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/starts.rs:2741: book, as at mycelium/src/node/starts/lives/tests.rs:25
+mycelium/src/node/starts/lives/tests.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/starts/lives/tests.rs:25: book, as at mycelium/src/node/starts.rs:2741
+mycelium/src/node/tests/addresses_moved.rs holds 3 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/addresses_moved.rs:47: there, as at mycelium/src/node/mod.rs:34069, mycelium/src/node/tests/from_demand.rs:1064
+  mycelium/src/node/tests/addresses_moved.rs:246: there, as at mycelium/src/node/mod.rs:34069, mycelium/src/node/tests/from_demand.rs:1064
+  mycelium/src/node/tests/addresses_moved.rs:90: at, as at mycelium/src/node/tests/one_budget.rs:85
+mycelium/src/node/tests/apart.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/apart.rs:131: said, as at mycelium/src/lend/lender/tests.rs:2683, mycelium/src/lend/lender/tests/kept.rs:89
+mycelium/src/node/tests/asked_carry.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/asked_carry.rs:37: refused, as at mycelium/src/node/tests/carried_beside.rs:529, mycelium/src/node/tests/weighed.rs:122
+mycelium/src/node/tests/at_rest.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/at_rest.rs:76: times_said, as at mycelium/src/node/tests/rest_kept.rs:14, mycelium/src/node/tests/rest_said.rs:13, mycelium/src/node/worker/tests/reads/shares.rs:90
+mycelium/src/node/tests/begins_again.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/begins_again.rs:624: booked_last, as at mycelium/src/node/tests/starter_said.rs:77
+mycelium/src/node/tests/begun_died.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/begun_died.rs:22: asked_ago, as at mycelium/src/node/tests/tree_again.rs:312
+mycelium/src/node/tests/begun_whole.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/begun_whole.rs:302: ended_here, as at mycelium/src/node/tests/held_before.rs:18, mycelium/src/node/tests/returning.rs:35
+mycelium/src/node/tests/carried.rs holds 2 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/carried.rs:155: said, as at mycelium/src/node/worker/tests/far.rs:92
+  mycelium/src/node/tests/carried.rs:164: heard, as at mycelium/src/node/worker/tests/far.rs:101
+mycelium/src/node/tests/carried_beside.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/carried_beside.rs:529: refused, as at mycelium/src/node/tests/asked_carry.rs:37, mycelium/src/node/tests/weighed.rs:122
+mycelium/src/node/tests/comes_back.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/comes_back.rs:84: looks, as at mycelium/src/node/tests/every_end.rs:61
+mycelium/src/node/tests/entries_afar.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/entries_afar.rs:102: next, as at mycelium/src/node/tests/entries_said.rs:94
+mycelium/src/node/tests/entries_said.rs holds 2 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/entries_said.rs:94: next, as at mycelium/src/node/tests/entries_afar.rs:102
+  mycelium/src/node/tests/entries_said.rs:155: passes, as at mycelium/src/node/tests/lost_asked.rs:116, mycelium/src/node/tests/unbegun.rs:298
+mycelium/src/node/tests/every_end.rs holds 2 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/every_end.rs:61: looks, as at mycelium/src/node/tests/comes_back.rs:84
+  mycelium/src/node/tests/every_end.rs:365: kept_line, as at mycelium/src/node/tests/every_end_known.rs:343
+mycelium/src/node/tests/every_end_known.rs holds 2 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/every_end_known.rs:343: line_of, as at mycelium/src/node/tests/every_end.rs:365
+  mycelium/src/node/tests/every_end_known.rs:286: minted, as at mycelium/src/node/worker/tests/stands/seated.rs:25
+mycelium/src/node/tests/from_demand.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/from_demand.rs:1064: there, as at mycelium/src/node/mod.rs:34069, mycelium/src/node/tests/addresses_moved.rs:246, mycelium/src/node/tests/addresses_moved.rs:47
+mycelium/src/node/tests/held_before.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/held_before.rs:18: ended_here, as at mycelium/src/node/tests/begun_whole.rs:302, mycelium/src/node/tests/returning.rs:35
+mycelium/src/node/tests/lost_asked.rs holds 2 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/lost_asked.rs:116: passes, as at mycelium/src/node/tests/entries_said.rs:155, mycelium/src/node/tests/unbegun.rs:298
+  mycelium/src/node/tests/lost_asked.rs:35: gone_from_tern, as at mycelium/src/node/tests/lost_read_first.rs:12
+mycelium/src/node/tests/lost_read_first.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/lost_read_first.rs:12: gone_from_tern, as at mycelium/src/node/tests/lost_asked.rs:35
+mycelium/src/node/tests/makers.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/makers.rs:478: unreadable, as at mycelium/src/node/tests/recalled_afar.rs:227
+mycelium/src/node/tests/named.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/named.rs:136: reading_on_one, as at mycelium/src/node/worker/tests/reads/apart.rs:105
+mycelium/src/node/tests/one_budget.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/one_budget.rs:85: at, as at mycelium/src/node/tests/addresses_moved.rs:90
+mycelium/src/node/tests/recalled_afar.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/recalled_afar.rs:227: unreadable, as at mycelium/src/node/tests/makers.rs:478
+mycelium/src/node/tests/rest_kept.rs holds 2 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/rest_kept.rs:14: times_said, as at mycelium/src/node/tests/at_rest.rs:76, mycelium/src/node/tests/rest_said.rs:13, mycelium/src/node/worker/tests/reads/shares.rs:90
+  mycelium/src/node/tests/rest_kept.rs:61: until_it, as at mycelium/src/node/tests/rest_stands.rs:13
+mycelium/src/node/tests/rest_marks.rs holds 2 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/rest_marks.rs:70: wren, as at mycelium/src/node/mod.rs:35193
+  mycelium/src/node/tests/rest_marks.rs:24: drop, as at mycelium/src/node/mod.rs:35201
+mycelium/src/node/tests/rest_said.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/rest_said.rs:13: times_said, as at mycelium/src/node/tests/at_rest.rs:76, mycelium/src/node/tests/rest_kept.rs:14, mycelium/src/node/worker/tests/reads/shares.rs:90
+mycelium/src/node/tests/rest_stands.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/rest_stands.rs:13: until_it, as at mycelium/src/node/tests/rest_kept.rs:61
+mycelium/src/node/tests/returning.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/returning.rs:35: ended_here, as at mycelium/src/node/tests/begun_whole.rs:302, mycelium/src/node/tests/held_before.rs:18
+mycelium/src/node/tests/rooms_gone.rs holds 2 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/rooms_gone.rs:26: said_with, as at mycelium/src/node/tests/rooms_named.rs:313
+  mycelium/src/node/tests/rooms_gone.rs:54: lists_none, as at mycelium/src/node/tests/rooms_stopped.rs:613
+mycelium/src/node/tests/rooms_named.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/rooms_named.rs:313: said_with, as at mycelium/src/node/tests/rooms_gone.rs:26
+mycelium/src/node/tests/rooms_stopped.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/rooms_stopped.rs:613: lists_none, as at mycelium/src/node/tests/rooms_gone.rs:54
+mycelium/src/node/tests/starter_said.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/starter_said.rs:77: booked_last, as at mycelium/src/node/tests/begins_again.rs:624
+mycelium/src/node/tests/tree_again.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/tree_again.rs:312: asked_ago, as at mycelium/src/node/tests/begun_died.rs:22
+mycelium/src/node/tests/unbegun.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/unbegun.rs:298: passes, as at mycelium/src/node/tests/entries_said.rs:155, mycelium/src/node/tests/lost_asked.rs:116
+mycelium/src/node/tests/weighed.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tests/weighed.rs:122: refused, as at mycelium/src/node/tests/asked_carry.rs:37, mycelium/src/node/tests/carried_beside.rs:529
+mycelium/src/node/tie/tests.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/tie/tests.rs:12: said_at, as at mycelium/src/node/ended/tests.rs:10, mycelium/src/served/done/tests.rs:9
+mycelium/src/node/viewed.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/viewed.rs:485: drop, as at modules/collector/tests/collector.rs:17, modules/google/tests/daemon.rs:426, modules/pi-packages/tests/running/mod.rs:11, mycelium/tests/cordoned.rs:21, mycelium/tests/counted.rs:23, mycelium/tests/declared.rs:23, mycelium/tests/dialled.rs:40, mycelium/tests/eased.rs:37, mycelium/tests/filed.rs:23, mycelium/tests/flowed.rs:40, mycelium/tests/gone.rs:71, mycelium/tests/held.rs:40, mycelium/tests/here_marked.rs:24, mycelium/tests/holds_kept.rs:23, mycelium/tests/hyphae.rs:29, mycelium/tests/kept.rs:34, mycelium/tests/led.rs:58, mycelium/tests/made.rs:36, mycelium/tests/named.rs:28, mycelium/tests/onward.rs:25, mycelium/tests/paced.rs:40, mycelium/tests/pack.rs:215, mycelium/tests/pinned.rs:40, mycelium/tests/piped.rs:24, mycelium/tests/siblings.rs:46, mycelium/tests/tray_roomed_ends.rs:490, mycelium/tests/unanswered.rs:31, mycelium/tests/ways.rs:32
+mycelium/src/node/worker/tests/far.rs holds 2 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/worker/tests/far.rs:92: said, as at mycelium/src/node/tests/carried.rs:155
+  mycelium/src/node/worker/tests/far.rs:101: heard, as at mycelium/src/node/tests/carried.rs:164
+mycelium/src/node/worker/tests/hyphae.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/worker/tests/hyphae.rs:37: write, as at mycelium/src/node/document/tests.rs:31, mycelium/src/node/hyphae/tests/store.rs:21
+mycelium/src/node/worker/tests/reads/apart.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/worker/tests/reads/apart.rs:105: one_thread_apart, as at mycelium/src/node/tests/named.rs:136
+mycelium/src/node/worker/tests/reads/shares.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/worker/tests/reads/shares.rs:90: times_said, as at mycelium/src/node/tests/at_rest.rs:76, mycelium/src/node/tests/rest_kept.rs:14, mycelium/src/node/tests/rest_said.rs:13
+mycelium/src/node/worker/tests/stands.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/worker/tests/stands.rs:90: says, as at mycelium/src/store/tests/laid.rs:152
+mycelium/src/node/worker/tests/stands/seated.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/node/worker/tests/stands/seated.rs:25: minted, as at mycelium/src/node/tests/every_end_known.rs:286
+mycelium/src/offer.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/offer.rs:211: provider, as at mycelium/src/link/dial.rs:2155
+mycelium/src/placement.rs holds 2 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/placement.rs:3386: needing, as at mycelium/src/node/mod.rs:33105
+  mycelium/src/placement.rs:5446: rented, as at mycelium/src/replay.rs:265
+mycelium/src/replay.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/replay.rs:265: room, as at mycelium/src/placement.rs:5446
+mycelium/src/served/done/tests.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/served/done/tests.rs:9: said_at, as at mycelium/src/node/ended/tests.rs:10, mycelium/src/node/tie/tests.rs:12
+mycelium/src/share/crossing.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/share/crossing.rs:577: put, as at mycelium/src/share/reached.rs:812
+mycelium/src/share/disk.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/share/disk.rs:547: record, as at mycelium/src/share/settle.rs:90
+mycelium/src/share/forget.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/share/forget.rs:237: write, as at mycelium/src/share/ledger.rs:2073
+mycelium/src/share/ledger.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/share/ledger.rs:2073: write, as at mycelium/src/share/forget.rs:237
+mycelium/src/share/reached.rs holds 2 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/share/reached.rs:803: places, as at mycelium/src/link/hyphae/tests.rs:49, mycelium/src/link/mod.rs:51756
+  mycelium/src/share/reached.rs:812: put, as at mycelium/src/share/crossing.rs:577
+mycelium/src/share/settle.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/share/settle.rs:90: record, as at mycelium/src/share/disk.rs:547
+mycelium/src/store/tests/copies_named.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/store/tests/copies_named.rs:14: folders, as at mycelium/src/store/tests/removed.rs:25
+mycelium/src/store/tests/held.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/store/tests/held.rs:36: now, as at mycelium/src/store/tests/laid.rs:85
+mycelium/src/store/tests/laid.rs holds 3 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/store/tests/laid.rs:152: lines_saying, as at mycelium/src/node/worker/tests/stands.rs:90
+  mycelium/src/store/tests/laid.rs:85: now, as at mycelium/src/store/tests/held.rs:36
+  mycelium/src/store/tests/laid.rs:139: mode_of, as at mycelium/tests/masked.rs:17
+mycelium/src/store/tests/laid/misnamed.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/store/tests/laid/misnamed.rs:107: sessions_of, as at mycelium/src/store/tests/laid/modes.rs:20
+mycelium/src/store/tests/laid/modes.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/store/tests/laid/modes.rs:20: sessions_of, as at mycelium/src/store/tests/laid/misnamed.rs:107
+mycelium/src/store/tests/removed.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/store/tests/removed.rs:25: folders, as at mycelium/src/store/tests/copies_named.rs:14
+mycelium/src/swarm/tests.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/src/swarm/tests.rs:481: whole, as at mycelium/src/networks/tests.rs:2630
+mycelium/tests/authored.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/authored.rs:11: say, as at mycelium/tests/receptors.rs:15, mycelium/tests/reviewed.rs:15
+mycelium/tests/cordoned.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/cordoned.rs:21: drop, as at modules/collector/tests/collector.rs:17, modules/google/tests/daemon.rs:426, modules/pi-packages/tests/running/mod.rs:11, mycelium/src/node/viewed.rs:485, mycelium/tests/counted.rs:23, mycelium/tests/declared.rs:23, mycelium/tests/dialled.rs:40, mycelium/tests/eased.rs:37, mycelium/tests/filed.rs:23, mycelium/tests/flowed.rs:40, mycelium/tests/gone.rs:71, mycelium/tests/held.rs:40, mycelium/tests/here_marked.rs:24, mycelium/tests/holds_kept.rs:23, mycelium/tests/hyphae.rs:29, mycelium/tests/kept.rs:34, mycelium/tests/led.rs:58, mycelium/tests/made.rs:36, mycelium/tests/named.rs:28, mycelium/tests/onward.rs:25, mycelium/tests/paced.rs:40, mycelium/tests/pack.rs:215, mycelium/tests/pinned.rs:40, mycelium/tests/piped.rs:24, mycelium/tests/siblings.rs:46, mycelium/tests/tray_roomed_ends.rs:490, mycelium/tests/unanswered.rs:31, mycelium/tests/ways.rs:32
+mycelium/tests/counted.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/counted.rs:23: drop, as at modules/collector/tests/collector.rs:17, modules/google/tests/daemon.rs:426, modules/pi-packages/tests/running/mod.rs:11, mycelium/src/node/viewed.rs:485, mycelium/tests/cordoned.rs:21, mycelium/tests/declared.rs:23, mycelium/tests/dialled.rs:40, mycelium/tests/eased.rs:37, mycelium/tests/filed.rs:23, mycelium/tests/flowed.rs:40, mycelium/tests/gone.rs:71, mycelium/tests/held.rs:40, mycelium/tests/here_marked.rs:24, mycelium/tests/holds_kept.rs:23, mycelium/tests/hyphae.rs:29, mycelium/tests/kept.rs:34, mycelium/tests/led.rs:58, mycelium/tests/made.rs:36, mycelium/tests/named.rs:28, mycelium/tests/onward.rs:25, mycelium/tests/paced.rs:40, mycelium/tests/pack.rs:215, mycelium/tests/pinned.rs:40, mycelium/tests/piped.rs:24, mycelium/tests/siblings.rs:46, mycelium/tests/tray_roomed_ends.rs:490, mycelium/tests/unanswered.rs:31, mycelium/tests/ways.rs:32
+mycelium/tests/declared.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/declared.rs:23: drop, as at modules/collector/tests/collector.rs:17, modules/google/tests/daemon.rs:426, modules/pi-packages/tests/running/mod.rs:11, mycelium/src/node/viewed.rs:485, mycelium/tests/cordoned.rs:21, mycelium/tests/counted.rs:23, mycelium/tests/dialled.rs:40, mycelium/tests/eased.rs:37, mycelium/tests/filed.rs:23, mycelium/tests/flowed.rs:40, mycelium/tests/gone.rs:71, mycelium/tests/held.rs:40, mycelium/tests/here_marked.rs:24, mycelium/tests/holds_kept.rs:23, mycelium/tests/hyphae.rs:29, mycelium/tests/kept.rs:34, mycelium/tests/led.rs:58, mycelium/tests/made.rs:36, mycelium/tests/named.rs:28, mycelium/tests/onward.rs:25, mycelium/tests/paced.rs:40, mycelium/tests/pack.rs:215, mycelium/tests/pinned.rs:40, mycelium/tests/piped.rs:24, mycelium/tests/siblings.rs:46, mycelium/tests/tray_roomed_ends.rs:490, mycelium/tests/unanswered.rs:31, mycelium/tests/ways.rs:32
+mycelium/tests/dialled.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/dialled.rs:40: drop, as at modules/collector/tests/collector.rs:17, modules/google/tests/daemon.rs:426, modules/pi-packages/tests/running/mod.rs:11, mycelium/src/node/viewed.rs:485, mycelium/tests/cordoned.rs:21, mycelium/tests/counted.rs:23, mycelium/tests/declared.rs:23, mycelium/tests/eased.rs:37, mycelium/tests/filed.rs:23, mycelium/tests/flowed.rs:40, mycelium/tests/gone.rs:71, mycelium/tests/held.rs:40, mycelium/tests/here_marked.rs:24, mycelium/tests/holds_kept.rs:23, mycelium/tests/hyphae.rs:29, mycelium/tests/kept.rs:34, mycelium/tests/led.rs:58, mycelium/tests/made.rs:36, mycelium/tests/named.rs:28, mycelium/tests/onward.rs:25, mycelium/tests/paced.rs:40, mycelium/tests/pack.rs:215, mycelium/tests/pinned.rs:40, mycelium/tests/piped.rs:24, mycelium/tests/siblings.rs:46, mycelium/tests/tray_roomed_ends.rs:490, mycelium/tests/unanswered.rs:31, mycelium/tests/ways.rs:32
+mycelium/tests/eased.rs holds 2 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/eased.rs:37: drop, as at modules/collector/tests/collector.rs:17, modules/google/tests/daemon.rs:426, modules/pi-packages/tests/running/mod.rs:11, mycelium/src/node/viewed.rs:485, mycelium/tests/cordoned.rs:21, mycelium/tests/counted.rs:23, mycelium/tests/declared.rs:23, mycelium/tests/dialled.rs:40, mycelium/tests/filed.rs:23, mycelium/tests/flowed.rs:40, mycelium/tests/gone.rs:71, mycelium/tests/held.rs:40, mycelium/tests/here_marked.rs:24, mycelium/tests/holds_kept.rs:23, mycelium/tests/hyphae.rs:29, mycelium/tests/kept.rs:34, mycelium/tests/led.rs:58, mycelium/tests/made.rs:36, mycelium/tests/named.rs:28, mycelium/tests/onward.rs:25, mycelium/tests/paced.rs:40, mycelium/tests/pack.rs:215, mycelium/tests/pinned.rs:40, mycelium/tests/piped.rs:24, mycelium/tests/siblings.rs:46, mycelium/tests/tray_roomed_ends.rs:490, mycelium/tests/unanswered.rs:31, mycelium/tests/ways.rs:32
+  mycelium/tests/eased.rs:25: runtime_in, as at mycelium/tests/paced.rs:27
+mycelium/tests/filed.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/filed.rs:23: drop, as at modules/collector/tests/collector.rs:17, modules/google/tests/daemon.rs:426, modules/pi-packages/tests/running/mod.rs:11, mycelium/src/node/viewed.rs:485, mycelium/tests/cordoned.rs:21, mycelium/tests/counted.rs:23, mycelium/tests/declared.rs:23, mycelium/tests/dialled.rs:40, mycelium/tests/eased.rs:37, mycelium/tests/flowed.rs:40, mycelium/tests/gone.rs:71, mycelium/tests/held.rs:40, mycelium/tests/here_marked.rs:24, mycelium/tests/holds_kept.rs:23, mycelium/tests/hyphae.rs:29, mycelium/tests/kept.rs:34, mycelium/tests/led.rs:58, mycelium/tests/made.rs:36, mycelium/tests/named.rs:28, mycelium/tests/onward.rs:25, mycelium/tests/paced.rs:40, mycelium/tests/pack.rs:215, mycelium/tests/pinned.rs:40, mycelium/tests/piped.rs:24, mycelium/tests/siblings.rs:46, mycelium/tests/tray_roomed_ends.rs:490, mycelium/tests/unanswered.rs:31, mycelium/tests/ways.rs:32
+mycelium/tests/flowed.rs holds 2 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/flowed.rs:40: drop, as at modules/collector/tests/collector.rs:17, modules/google/tests/daemon.rs:426, modules/pi-packages/tests/running/mod.rs:11, mycelium/src/node/viewed.rs:485, mycelium/tests/cordoned.rs:21, mycelium/tests/counted.rs:23, mycelium/tests/declared.rs:23, mycelium/tests/dialled.rs:40, mycelium/tests/eased.rs:37, mycelium/tests/filed.rs:23, mycelium/tests/gone.rs:71, mycelium/tests/held.rs:40, mycelium/tests/here_marked.rs:24, mycelium/tests/holds_kept.rs:23, mycelium/tests/hyphae.rs:29, mycelium/tests/kept.rs:34, mycelium/tests/led.rs:58, mycelium/tests/made.rs:36, mycelium/tests/named.rs:28, mycelium/tests/onward.rs:25, mycelium/tests/paced.rs:40, mycelium/tests/pack.rs:215, mycelium/tests/pinned.rs:40, mycelium/tests/piped.rs:24, mycelium/tests/siblings.rs:46, mycelium/tests/tray_roomed_ends.rs:490, mycelium/tests/unanswered.rs:31, mycelium/tests/ways.rs:32
+  mycelium/tests/flowed.rs:21: home, as at mycelium/tests/keyed.rs:24
+mycelium/tests/gone.rs holds 2 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/gone.rs:71: drop, as at modules/collector/tests/collector.rs:17, modules/google/tests/daemon.rs:426, modules/pi-packages/tests/running/mod.rs:11, mycelium/src/node/viewed.rs:485, mycelium/tests/cordoned.rs:21, mycelium/tests/counted.rs:23, mycelium/tests/declared.rs:23, mycelium/tests/dialled.rs:40, mycelium/tests/eased.rs:37, mycelium/tests/filed.rs:23, mycelium/tests/flowed.rs:40, mycelium/tests/held.rs:40, mycelium/tests/here_marked.rs:24, mycelium/tests/holds_kept.rs:23, mycelium/tests/hyphae.rs:29, mycelium/tests/kept.rs:34, mycelium/tests/led.rs:58, mycelium/tests/made.rs:36, mycelium/tests/named.rs:28, mycelium/tests/onward.rs:25, mycelium/tests/paced.rs:40, mycelium/tests/pack.rs:215, mycelium/tests/pinned.rs:40, mycelium/tests/piped.rs:24, mycelium/tests/siblings.rs:46, mycelium/tests/tray_roomed_ends.rs:490, mycelium/tests/unanswered.rs:31, mycelium/tests/ways.rs:32
+  mycelium/tests/gone.rs:249: short_home, as at mycelium/tests/held.rs:127
+mycelium/tests/held.rs holds 2 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/held.rs:40: drop, as at modules/collector/tests/collector.rs:17, modules/google/tests/daemon.rs:426, modules/pi-packages/tests/running/mod.rs:11, mycelium/src/node/viewed.rs:485, mycelium/tests/cordoned.rs:21, mycelium/tests/counted.rs:23, mycelium/tests/declared.rs:23, mycelium/tests/dialled.rs:40, mycelium/tests/eased.rs:37, mycelium/tests/filed.rs:23, mycelium/tests/flowed.rs:40, mycelium/tests/gone.rs:71, mycelium/tests/here_marked.rs:24, mycelium/tests/holds_kept.rs:23, mycelium/tests/hyphae.rs:29, mycelium/tests/kept.rs:34, mycelium/tests/led.rs:58, mycelium/tests/made.rs:36, mycelium/tests/named.rs:28, mycelium/tests/onward.rs:25, mycelium/tests/paced.rs:40, mycelium/tests/pack.rs:215, mycelium/tests/pinned.rs:40, mycelium/tests/piped.rs:24, mycelium/tests/siblings.rs:46, mycelium/tests/tray_roomed_ends.rs:490, mycelium/tests/unanswered.rs:31, mycelium/tests/ways.rs:32
+  mycelium/tests/held.rs:127: short_home, as at mycelium/tests/gone.rs:249
+mycelium/tests/here_marked.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/here_marked.rs:24: drop, as at modules/collector/tests/collector.rs:17, modules/google/tests/daemon.rs:426, modules/pi-packages/tests/running/mod.rs:11, mycelium/src/node/viewed.rs:485, mycelium/tests/cordoned.rs:21, mycelium/tests/counted.rs:23, mycelium/tests/declared.rs:23, mycelium/tests/dialled.rs:40, mycelium/tests/eased.rs:37, mycelium/tests/filed.rs:23, mycelium/tests/flowed.rs:40, mycelium/tests/gone.rs:71, mycelium/tests/held.rs:40, mycelium/tests/holds_kept.rs:23, mycelium/tests/hyphae.rs:29, mycelium/tests/kept.rs:34, mycelium/tests/led.rs:58, mycelium/tests/made.rs:36, mycelium/tests/named.rs:28, mycelium/tests/onward.rs:25, mycelium/tests/paced.rs:40, mycelium/tests/pack.rs:215, mycelium/tests/pinned.rs:40, mycelium/tests/piped.rs:24, mycelium/tests/siblings.rs:46, mycelium/tests/tray_roomed_ends.rs:490, mycelium/tests/unanswered.rs:31, mycelium/tests/ways.rs:32
+mycelium/tests/holds_kept.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/holds_kept.rs:23: drop, as at modules/collector/tests/collector.rs:17, modules/google/tests/daemon.rs:426, modules/pi-packages/tests/running/mod.rs:11, mycelium/src/node/viewed.rs:485, mycelium/tests/cordoned.rs:21, mycelium/tests/counted.rs:23, mycelium/tests/declared.rs:23, mycelium/tests/dialled.rs:40, mycelium/tests/eased.rs:37, mycelium/tests/filed.rs:23, mycelium/tests/flowed.rs:40, mycelium/tests/gone.rs:71, mycelium/tests/held.rs:40, mycelium/tests/here_marked.rs:24, mycelium/tests/hyphae.rs:29, mycelium/tests/kept.rs:34, mycelium/tests/led.rs:58, mycelium/tests/made.rs:36, mycelium/tests/named.rs:28, mycelium/tests/onward.rs:25, mycelium/tests/paced.rs:40, mycelium/tests/pack.rs:215, mycelium/tests/pinned.rs:40, mycelium/tests/piped.rs:24, mycelium/tests/siblings.rs:46, mycelium/tests/tray_roomed_ends.rs:490, mycelium/tests/unanswered.rs:31, mycelium/tests/ways.rs:32
+mycelium/tests/hyphae.rs holds 2 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/hyphae.rs:29: drop, as at modules/collector/tests/collector.rs:17, modules/google/tests/daemon.rs:426, modules/pi-packages/tests/running/mod.rs:11, mycelium/src/node/viewed.rs:485, mycelium/tests/cordoned.rs:21, mycelium/tests/counted.rs:23, mycelium/tests/declared.rs:23, mycelium/tests/dialled.rs:40, mycelium/tests/eased.rs:37, mycelium/tests/filed.rs:23, mycelium/tests/flowed.rs:40, mycelium/tests/gone.rs:71, mycelium/tests/held.rs:40, mycelium/tests/here_marked.rs:24, mycelium/tests/holds_kept.rs:23, mycelium/tests/kept.rs:34, mycelium/tests/led.rs:58, mycelium/tests/made.rs:36, mycelium/tests/named.rs:28, mycelium/tests/onward.rs:25, mycelium/tests/paced.rs:40, mycelium/tests/pack.rs:215, mycelium/tests/pinned.rs:40, mycelium/tests/piped.rs:24, mycelium/tests/siblings.rs:46, mycelium/tests/tray_roomed_ends.rs:490, mycelium/tests/unanswered.rs:31, mycelium/tests/ways.rs:32
+  mycelium/tests/hyphae.rs:233: home, as at mycelium/tests/stands.rs:89
+mycelium/tests/joined.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/joined.rs:237: short_home, as at mycelium/tests/led.rs:67
+mycelium/tests/kept.rs holds 3 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/kept.rs:34: drop, as at modules/collector/tests/collector.rs:17, modules/google/tests/daemon.rs:426, modules/pi-packages/tests/running/mod.rs:11, mycelium/src/node/viewed.rs:485, mycelium/tests/cordoned.rs:21, mycelium/tests/counted.rs:23, mycelium/tests/declared.rs:23, mycelium/tests/dialled.rs:40, mycelium/tests/eased.rs:37, mycelium/tests/filed.rs:23, mycelium/tests/flowed.rs:40, mycelium/tests/gone.rs:71, mycelium/tests/held.rs:40, mycelium/tests/here_marked.rs:24, mycelium/tests/holds_kept.rs:23, mycelium/tests/hyphae.rs:29, mycelium/tests/led.rs:58, mycelium/tests/made.rs:36, mycelium/tests/named.rs:28, mycelium/tests/onward.rs:25, mycelium/tests/paced.rs:40, mycelium/tests/pack.rs:215, mycelium/tests/pinned.rs:40, mycelium/tests/piped.rs:24, mycelium/tests/siblings.rs:46, mycelium/tests/tray_roomed_ends.rs:490, mycelium/tests/unanswered.rs:31, mycelium/tests/ways.rs:32
+  mycelium/tests/kept.rs:525: stands, as at mycelium/tests/pinned.rs:1307
+  mycelium/tests/kept.rs:664: kept, as at mycelium/tests/pinned.rs:1071
+mycelium/tests/keyed.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/keyed.rs:24: home, as at mycelium/tests/flowed.rs:21
+mycelium/tests/led.rs holds 2 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/led.rs:58: drop, as at modules/collector/tests/collector.rs:17, modules/google/tests/daemon.rs:426, modules/pi-packages/tests/running/mod.rs:11, mycelium/src/node/viewed.rs:485, mycelium/tests/cordoned.rs:21, mycelium/tests/counted.rs:23, mycelium/tests/declared.rs:23, mycelium/tests/dialled.rs:40, mycelium/tests/eased.rs:37, mycelium/tests/filed.rs:23, mycelium/tests/flowed.rs:40, mycelium/tests/gone.rs:71, mycelium/tests/held.rs:40, mycelium/tests/here_marked.rs:24, mycelium/tests/holds_kept.rs:23, mycelium/tests/hyphae.rs:29, mycelium/tests/kept.rs:34, mycelium/tests/made.rs:36, mycelium/tests/named.rs:28, mycelium/tests/onward.rs:25, mycelium/tests/paced.rs:40, mycelium/tests/pack.rs:215, mycelium/tests/pinned.rs:40, mycelium/tests/piped.rs:24, mycelium/tests/siblings.rs:46, mycelium/tests/tray_roomed_ends.rs:490, mycelium/tests/unanswered.rs:31, mycelium/tests/ways.rs:32
+  mycelium/tests/led.rs:67: short_home, as at mycelium/tests/joined.rs:237
+mycelium/tests/made.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/made.rs:36: drop, as at modules/collector/tests/collector.rs:17, modules/google/tests/daemon.rs:426, modules/pi-packages/tests/running/mod.rs:11, mycelium/src/node/viewed.rs:485, mycelium/tests/cordoned.rs:21, mycelium/tests/counted.rs:23, mycelium/tests/declared.rs:23, mycelium/tests/dialled.rs:40, mycelium/tests/eased.rs:37, mycelium/tests/filed.rs:23, mycelium/tests/flowed.rs:40, mycelium/tests/gone.rs:71, mycelium/tests/held.rs:40, mycelium/tests/here_marked.rs:24, mycelium/tests/holds_kept.rs:23, mycelium/tests/hyphae.rs:29, mycelium/tests/kept.rs:34, mycelium/tests/led.rs:58, mycelium/tests/named.rs:28, mycelium/tests/onward.rs:25, mycelium/tests/paced.rs:40, mycelium/tests/pack.rs:215, mycelium/tests/pinned.rs:40, mycelium/tests/piped.rs:24, mycelium/tests/siblings.rs:46, mycelium/tests/tray_roomed_ends.rs:490, mycelium/tests/unanswered.rs:31, mycelium/tests/ways.rs:32
+mycelium/tests/masked.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/masked.rs:17: mode_of, as at mycelium/src/store/tests/laid.rs:139
+mycelium/tests/murmurs.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/murmurs.rs:195: address, as at mycelium/tests/realm/mod.rs:445
+mycelium/tests/named.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/named.rs:28: drop, as at modules/collector/tests/collector.rs:17, modules/google/tests/daemon.rs:426, modules/pi-packages/tests/running/mod.rs:11, mycelium/src/node/viewed.rs:485, mycelium/tests/cordoned.rs:21, mycelium/tests/counted.rs:23, mycelium/tests/declared.rs:23, mycelium/tests/dialled.rs:40, mycelium/tests/eased.rs:37, mycelium/tests/filed.rs:23, mycelium/tests/flowed.rs:40, mycelium/tests/gone.rs:71, mycelium/tests/held.rs:40, mycelium/tests/here_marked.rs:24, mycelium/tests/holds_kept.rs:23, mycelium/tests/hyphae.rs:29, mycelium/tests/kept.rs:34, mycelium/tests/led.rs:58, mycelium/tests/made.rs:36, mycelium/tests/onward.rs:25, mycelium/tests/paced.rs:40, mycelium/tests/pack.rs:215, mycelium/tests/pinned.rs:40, mycelium/tests/piped.rs:24, mycelium/tests/siblings.rs:46, mycelium/tests/tray_roomed_ends.rs:490, mycelium/tests/unanswered.rs:31, mycelium/tests/ways.rs:32
+mycelium/tests/onward.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/onward.rs:25: drop, as at modules/collector/tests/collector.rs:17, modules/google/tests/daemon.rs:426, modules/pi-packages/tests/running/mod.rs:11, mycelium/src/node/viewed.rs:485, mycelium/tests/cordoned.rs:21, mycelium/tests/counted.rs:23, mycelium/tests/declared.rs:23, mycelium/tests/dialled.rs:40, mycelium/tests/eased.rs:37, mycelium/tests/filed.rs:23, mycelium/tests/flowed.rs:40, mycelium/tests/gone.rs:71, mycelium/tests/held.rs:40, mycelium/tests/here_marked.rs:24, mycelium/tests/holds_kept.rs:23, mycelium/tests/hyphae.rs:29, mycelium/tests/kept.rs:34, mycelium/tests/led.rs:58, mycelium/tests/made.rs:36, mycelium/tests/named.rs:28, mycelium/tests/paced.rs:40, mycelium/tests/pack.rs:215, mycelium/tests/pinned.rs:40, mycelium/tests/piped.rs:24, mycelium/tests/siblings.rs:46, mycelium/tests/tray_roomed_ends.rs:490, mycelium/tests/unanswered.rs:31, mycelium/tests/ways.rs:32
+mycelium/tests/paced.rs holds 2 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/paced.rs:40: drop, as at modules/collector/tests/collector.rs:17, modules/google/tests/daemon.rs:426, modules/pi-packages/tests/running/mod.rs:11, mycelium/src/node/viewed.rs:485, mycelium/tests/cordoned.rs:21, mycelium/tests/counted.rs:23, mycelium/tests/declared.rs:23, mycelium/tests/dialled.rs:40, mycelium/tests/eased.rs:37, mycelium/tests/filed.rs:23, mycelium/tests/flowed.rs:40, mycelium/tests/gone.rs:71, mycelium/tests/held.rs:40, mycelium/tests/here_marked.rs:24, mycelium/tests/holds_kept.rs:23, mycelium/tests/hyphae.rs:29, mycelium/tests/kept.rs:34, mycelium/tests/led.rs:58, mycelium/tests/made.rs:36, mycelium/tests/named.rs:28, mycelium/tests/onward.rs:25, mycelium/tests/pack.rs:215, mycelium/tests/pinned.rs:40, mycelium/tests/piped.rs:24, mycelium/tests/siblings.rs:46, mycelium/tests/tray_roomed_ends.rs:490, mycelium/tests/unanswered.rs:31, mycelium/tests/ways.rs:32
+  mycelium/tests/paced.rs:27: runtime_in, as at mycelium/tests/eased.rs:25
+mycelium/tests/pack.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/pack.rs:215: drop, as at modules/collector/tests/collector.rs:17, modules/google/tests/daemon.rs:426, modules/pi-packages/tests/running/mod.rs:11, mycelium/src/node/viewed.rs:485, mycelium/tests/cordoned.rs:21, mycelium/tests/counted.rs:23, mycelium/tests/declared.rs:23, mycelium/tests/dialled.rs:40, mycelium/tests/eased.rs:37, mycelium/tests/filed.rs:23, mycelium/tests/flowed.rs:40, mycelium/tests/gone.rs:71, mycelium/tests/held.rs:40, mycelium/tests/here_marked.rs:24, mycelium/tests/holds_kept.rs:23, mycelium/tests/hyphae.rs:29, mycelium/tests/kept.rs:34, mycelium/tests/led.rs:58, mycelium/tests/made.rs:36, mycelium/tests/named.rs:28, mycelium/tests/onward.rs:25, mycelium/tests/paced.rs:40, mycelium/tests/pinned.rs:40, mycelium/tests/piped.rs:24, mycelium/tests/siblings.rs:46, mycelium/tests/tray_roomed_ends.rs:490, mycelium/tests/unanswered.rs:31, mycelium/tests/ways.rs:32
+mycelium/tests/pinned.rs holds 3 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/pinned.rs:40: drop, as at modules/collector/tests/collector.rs:17, modules/google/tests/daemon.rs:426, modules/pi-packages/tests/running/mod.rs:11, mycelium/src/node/viewed.rs:485, mycelium/tests/cordoned.rs:21, mycelium/tests/counted.rs:23, mycelium/tests/declared.rs:23, mycelium/tests/dialled.rs:40, mycelium/tests/eased.rs:37, mycelium/tests/filed.rs:23, mycelium/tests/flowed.rs:40, mycelium/tests/gone.rs:71, mycelium/tests/held.rs:40, mycelium/tests/here_marked.rs:24, mycelium/tests/holds_kept.rs:23, mycelium/tests/hyphae.rs:29, mycelium/tests/kept.rs:34, mycelium/tests/led.rs:58, mycelium/tests/made.rs:36, mycelium/tests/named.rs:28, mycelium/tests/onward.rs:25, mycelium/tests/paced.rs:40, mycelium/tests/pack.rs:215, mycelium/tests/piped.rs:24, mycelium/tests/siblings.rs:46, mycelium/tests/tray_roomed_ends.rs:490, mycelium/tests/unanswered.rs:31, mycelium/tests/ways.rs:32
+  mycelium/tests/pinned.rs:1307: stands, as at mycelium/tests/kept.rs:525
+  mycelium/tests/pinned.rs:1071: keeps, as at mycelium/tests/kept.rs:664
+mycelium/tests/piped.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/piped.rs:24: drop, as at modules/collector/tests/collector.rs:17, modules/google/tests/daemon.rs:426, modules/pi-packages/tests/running/mod.rs:11, mycelium/src/node/viewed.rs:485, mycelium/tests/cordoned.rs:21, mycelium/tests/counted.rs:23, mycelium/tests/declared.rs:23, mycelium/tests/dialled.rs:40, mycelium/tests/eased.rs:37, mycelium/tests/filed.rs:23, mycelium/tests/flowed.rs:40, mycelium/tests/gone.rs:71, mycelium/tests/held.rs:40, mycelium/tests/here_marked.rs:24, mycelium/tests/holds_kept.rs:23, mycelium/tests/hyphae.rs:29, mycelium/tests/kept.rs:34, mycelium/tests/led.rs:58, mycelium/tests/made.rs:36, mycelium/tests/named.rs:28, mycelium/tests/onward.rs:25, mycelium/tests/paced.rs:40, mycelium/tests/pack.rs:215, mycelium/tests/pinned.rs:40, mycelium/tests/siblings.rs:46, mycelium/tests/tray_roomed_ends.rs:490, mycelium/tests/unanswered.rs:31, mycelium/tests/ways.rs:32
+mycelium/tests/realm/mod.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/realm/mod.rs:445: address, as at mycelium/tests/murmurs.rs:195
+mycelium/tests/receptors.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/receptors.rs:15: say, as at mycelium/tests/authored.rs:11, mycelium/tests/reviewed.rs:15
+mycelium/tests/rejoined.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/rejoined.rs:21: program, as at mycelium/tests/windowed.rs:80
+mycelium/tests/reviewed.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/reviewed.rs:15: say, as at mycelium/tests/authored.rs:11, mycelium/tests/receptors.rs:15
+mycelium/tests/siblings.rs holds 2 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/siblings.rs:46: drop, as at modules/collector/tests/collector.rs:17, modules/google/tests/daemon.rs:426, modules/pi-packages/tests/running/mod.rs:11, mycelium/src/node/viewed.rs:485, mycelium/tests/cordoned.rs:21, mycelium/tests/counted.rs:23, mycelium/tests/declared.rs:23, mycelium/tests/dialled.rs:40, mycelium/tests/eased.rs:37, mycelium/tests/filed.rs:23, mycelium/tests/flowed.rs:40, mycelium/tests/gone.rs:71, mycelium/tests/held.rs:40, mycelium/tests/here_marked.rs:24, mycelium/tests/holds_kept.rs:23, mycelium/tests/hyphae.rs:29, mycelium/tests/kept.rs:34, mycelium/tests/led.rs:58, mycelium/tests/made.rs:36, mycelium/tests/named.rs:28, mycelium/tests/onward.rs:25, mycelium/tests/paced.rs:40, mycelium/tests/pack.rs:215, mycelium/tests/pinned.rs:40, mycelium/tests/piped.rs:24, mycelium/tests/tray_roomed_ends.rs:490, mycelium/tests/unanswered.rs:31, mycelium/tests/ways.rs:32
+  mycelium/tests/siblings.rs:81: a_worker, as at mycelium/tests/ways.rs:416
+mycelium/tests/stands.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/stands.rs:89: home, as at mycelium/tests/hyphae.rs:233
+mycelium/tests/starts_of.rs holds 3 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/starts_of.rs:23: socket_in, as at mycelium/tests/stops.rs:23
+  mycelium/tests/starts_of.rs:36: node, as at mycelium/tests/stops.rs:36
+  mycelium/tests/starts_of.rs:66: told, as at mycelium/tests/stops.rs:66
+mycelium/tests/stops.rs holds 3 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/stops.rs:23: socket_in, as at mycelium/tests/starts_of.rs:23
+  mycelium/tests/stops.rs:36: node, as at mycelium/tests/starts_of.rs:36
+  mycelium/tests/stops.rs:66: told, as at mycelium/tests/starts_of.rs:66
+mycelium/tests/tray_roomed_ends.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/tray_roomed_ends.rs:490: drop, as at modules/collector/tests/collector.rs:17, modules/google/tests/daemon.rs:426, modules/pi-packages/tests/running/mod.rs:11, mycelium/src/node/viewed.rs:485, mycelium/tests/cordoned.rs:21, mycelium/tests/counted.rs:23, mycelium/tests/declared.rs:23, mycelium/tests/dialled.rs:40, mycelium/tests/eased.rs:37, mycelium/tests/filed.rs:23, mycelium/tests/flowed.rs:40, mycelium/tests/gone.rs:71, mycelium/tests/held.rs:40, mycelium/tests/here_marked.rs:24, mycelium/tests/holds_kept.rs:23, mycelium/tests/hyphae.rs:29, mycelium/tests/kept.rs:34, mycelium/tests/led.rs:58, mycelium/tests/made.rs:36, mycelium/tests/named.rs:28, mycelium/tests/onward.rs:25, mycelium/tests/paced.rs:40, mycelium/tests/pack.rs:215, mycelium/tests/pinned.rs:40, mycelium/tests/piped.rs:24, mycelium/tests/siblings.rs:46, mycelium/tests/unanswered.rs:31, mycelium/tests/ways.rs:32
+mycelium/tests/unanswered.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/unanswered.rs:31: drop, as at modules/collector/tests/collector.rs:17, modules/google/tests/daemon.rs:426, modules/pi-packages/tests/running/mod.rs:11, mycelium/src/node/viewed.rs:485, mycelium/tests/cordoned.rs:21, mycelium/tests/counted.rs:23, mycelium/tests/declared.rs:23, mycelium/tests/dialled.rs:40, mycelium/tests/eased.rs:37, mycelium/tests/filed.rs:23, mycelium/tests/flowed.rs:40, mycelium/tests/gone.rs:71, mycelium/tests/held.rs:40, mycelium/tests/here_marked.rs:24, mycelium/tests/holds_kept.rs:23, mycelium/tests/hyphae.rs:29, mycelium/tests/kept.rs:34, mycelium/tests/led.rs:58, mycelium/tests/made.rs:36, mycelium/tests/named.rs:28, mycelium/tests/onward.rs:25, mycelium/tests/paced.rs:40, mycelium/tests/pack.rs:215, mycelium/tests/pinned.rs:40, mycelium/tests/piped.rs:24, mycelium/tests/siblings.rs:46, mycelium/tests/tray_roomed_ends.rs:490, mycelium/tests/ways.rs:32
+mycelium/tests/ways.rs holds 2 copied functions, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/ways.rs:32: drop, as at modules/collector/tests/collector.rs:17, modules/google/tests/daemon.rs:426, modules/pi-packages/tests/running/mod.rs:11, mycelium/src/node/viewed.rs:485, mycelium/tests/cordoned.rs:21, mycelium/tests/counted.rs:23, mycelium/tests/declared.rs:23, mycelium/tests/dialled.rs:40, mycelium/tests/eased.rs:37, mycelium/tests/filed.rs:23, mycelium/tests/flowed.rs:40, mycelium/tests/gone.rs:71, mycelium/tests/held.rs:40, mycelium/tests/here_marked.rs:24, mycelium/tests/holds_kept.rs:23, mycelium/tests/hyphae.rs:29, mycelium/tests/kept.rs:34, mycelium/tests/led.rs:58, mycelium/tests/made.rs:36, mycelium/tests/named.rs:28, mycelium/tests/onward.rs:25, mycelium/tests/paced.rs:40, mycelium/tests/pack.rs:215, mycelium/tests/pinned.rs:40, mycelium/tests/piped.rs:24, mycelium/tests/siblings.rs:46, mycelium/tests/tray_roomed_ends.rs:490, mycelium/tests/unanswered.rs:31
+  mycelium/tests/ways.rs:416: a_worker, as at mycelium/tests/siblings.rs:81
+mycelium/tests/windowed.rs holds 1 copied function, 0 of them waiting: keep each once, in the test library every file using it imports.
+  mycelium/tests/windowed.rs:80: program, as at mycelium/tests/rejoined.rs:21

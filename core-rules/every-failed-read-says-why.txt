@@ -1,0 +1,125 @@
+mycelium/benches/heard.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/benches/heard.rs:431: let text = fs::read_to_string("/proc/loadavg").ok()?;
+mycelium/benches/many.rs holds 2 reads whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/benches/many.rs:149: fs::read_to_string("/proc/loadavg").map_or_else(
+  mycelium/benches/many.rs:216: let status = fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+mycelium/benches/presences.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/benches/presences.rs:133: fs::read_to_string("/proc/loadavg").map_or_else(
+mycelium/benches/unanswered.rs holds 2 reads whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/benches/unanswered.rs:213: let status = fs::read_to_string("/proc/self/status").ok()?;
+  mycelium/benches/unanswered.rs:222: fs::read_to_string("/proc/loadavg").map_or_else(
+mycelium/benches/watched.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/benches/watched.rs:270: fs::read_to_string("/proc/loadavg").map_or_else(
+mycelium/src/balance/pack.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/balance/pack.rs:1107: let latest = fs::read(balance.join(NOW_FILE)).ok();
+mycelium/src/builders/lent.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/builders/lent.rs:58: let text = match std::fs::read(&file) {
+mycelium/src/carry/easing.rs holds 2 reads whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/carry/easing.rs:825: let stat = fs::read_to_string(procs.join(pid.to_string()).join("stat")).ok()?;
+  mycelium/src/carry/easing.rs:836: let status = fs::read_to_string(procs.join(pid.to_string()).join("status")).ok()?;
+mycelium/src/carry/through.rs holds 3 reads whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/carry/through.rs:1028: fs::read_to_string("/proc/sys/kernel/random/boot_id")
+  mycelium/src/carry/through.rs:2832: let locks = fs::read_to_string(procs.join("locks")).ok()?;
+  mycelium/src/carry/through.rs:2834: let program = fs::read_to_string(procs.join(pid.to_string()).join("comm"))
+mycelium/src/disk.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/disk.rs:63: let read = || serde_json::from_slice::<Status>(&fs::read(status).ok()?).ok();
+mycelium/src/facts.rs holds 6 reads whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/facts.rs:1704: os: fs::read_to_string("/etc/os-release")
+  mycelium/src/facts.rs:1714: memory: fs::read_to_string("/proc/meminfo")
+  mycelium/src/facts.rs:1740: let Ok(cpuinfo) = fs::read_to_string("/proc/cpuinfo") else {
+  mycelium/src/facts.rs:1792: crate::busy::linux(&fs::read_to_string("/proc/stat").ok()?)
+  mycelium/src/facts.rs:1797: fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()
+  mycelium/src/facts.rs:1804: fs::read_to_string(entry.path().join(file))
+mycelium/src/gate/mod.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/gate/mod.rs:365: fs::read_to_string(listed).is_ok_and(|names| names.lines().any(|name| name.trim() == worker))
+mycelium/src/hold/holder.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/hold/holder.rs:1474: let body = fs::read(naming).ok()?;
+mycelium/src/hold/steering.rs holds 2 reads whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/hold/steering.rs:52: serde_json::from_slice(&fs::read(file).ok()?).ok()
+  mycelium/src/hold/steering.rs:70: .any(|path| fs::read(&path).is_ok_and(|body| self.wakes.wake(&body)))
+mycelium/src/hosted_attach/here.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/hosted_attach/here.rs:258: fs::read_to_string(&file).ok()
+mycelium/src/link/membership.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/link/membership.rs:364: let kept = fs::read_to_string(self.0.join(safe(machine).ok()?)).ok()?;
+mycelium/src/link/refused.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/link/refused.rs:763: let kept = fs::read_to_string(self.resting(words)?).ok()?;
+mycelium/src/link/share_pace.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/link/share_pace.rs:433: let text = match fs::read_to_string(seen) {
+mycelium/src/link/ways.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/link/ways.rs:342: *wrote == ways && fs::read_to_string(told).is_ok_and(|read| read == *text)
+mycelium/src/made.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/made.rs:590: let text = std::fs::read_to_string(self.path.with_file_name(GRANTS)).ok()?;
+mycelium/src/node/asker.rs holds 6 reads whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/node/asker.rs:592: let cgroup = fs::read_to_string(procs.join(pid.to_string()).join("cgroup")).ok()?;
+  mycelium/src/node/asker.rs:601: let cgroup = fs::read_to_string(procs.join(pid.to_string()).join("cgroup")).ok();
+  mycelium/src/node/asker.rs:2910: let environ = fs::read(procs.join(pid.to_string()).join("environ")).ok()?;
+  mycelium/src/node/asker.rs:2974: let scope = fs::read_to_string(procs.join(PTRACE_SCOPE))
+  mycelium/src/node/asker.rs:2999: let Ok(line) = fs::read(process.join("cmdline")) else {
+  mycelium/src/node/asker.rs:3016: let Ok(environ) = fs::read(process.join("environ")) else {
+mycelium/src/node/begun_memory.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/node/begun_memory.rs:86: let meminfo = fs::read_to_string(procs.join("meminfo")).ok()?;
+mycelium/src/node/enters.rs holds 2 reads whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/node/enters.rs:28: home_in(uid, &fs::read_to_string(ACCOUNTS).ok()?)
+  mycelium/src/node/enters.rs:128: Self::recorded(uid, &accounts.ok()?, &fs::read_to_string(GROUPS).ok()?)
+mycelium/src/node/link_end.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/node/link_end.rs:306: fs::read_to_string(procs.join(of).join("cgroup"))
+mycelium/src/node/mod.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/node/mod.rs:6188: fs::read_to_string(own)
+mycelium/src/node/nowhere/mod.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/node/nowhere/mod.rs:383: && fs::read_to_string(process.join("fdinfo").join(entry.file_name())).is_ok_and(locked)
+mycelium/src/node/spares.rs holds 2 reads whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/node/spares.rs:243: .filter_map(|path| fs::read(path).ok())
+  mycelium/src/node/spares.rs:293: let text = fs::read(sessions.join(format!("{session}.json"))).ok()?;
+mycelium/src/node/standing.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/node/standing.rs:42: btime(&fs::read_to_string("/proc/stat").ok()?)?.checked_mul(1000)
+mycelium/src/reach.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/reach.rs:136: let Ok(text) = fs::read(record) else {
+mycelium/src/receptor.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/receptor.rs:612: let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+mycelium/src/room.rs holds 7 reads whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/room.rs:516: said(&fs::read(queue).ok()?, now)
+  mycelium/src/room.rs:903: fs::read(queue)
+  mycelium/src/room.rs:1001: &fs::read_to_string(procs.join("pressure/cpu")).ok()?,
+  mycelium/src/room.rs:1012: &fs::read_to_string(procs.join("pressure/memory")).ok()?,
+  mycelium/src/room.rs:1023: &fs::read_to_string(procs.join("pressure/io")).ok()?,
+  mycelium/src/room.rs:1040: .then(|| fs::read_to_string(cgroups.join(group).join("io.pressure")).ok())
+  mycelium/src/room.rs:1068: let read = |name: &str| fs::read_to_string(procs.join(name)).ok();
+mycelium/src/served/mod.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/served/mod.rs:429: && fs::read_to_string(path).is_ok_and(|text| !crate::steer::ends(&text))
+mycelium/src/share/disk.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/share/disk.rs:324: let bytes = fs::read(self.unlinked(&at).ok()??).ok()?;
+mycelium/src/share/exchange.rs holds 8 reads whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/share/exchange.rs:623: let made = fs::read_to_string(mark)
+  mycelium/src/share/exchange.rs:971: if fs::read_to_string(&since).is_ok_and(answered) {
+  mycelium/src/share/exchange.rs:999: let kept = fs::read_to_string(self.carry_from(to, id).join(GIVEN_SINCE)).ok()?;
+  mycelium/src/share/exchange.rs:1412: is_quest(id) && fs::read(self.given_to(worker).join(id)).is_ok_and(|mark| mark == WRITES)
+  mycelium/src/share/exchange.rs:1735: let mark = regular.then(|| fs::read_to_string(&mark).ok()).flatten();
+  mycelium/src/share/exchange.rs:1824: let from = regular.then(|| fs::read_to_string(&mark).ok()).flatten();
+  mycelium/src/share/exchange.rs:2044: let mark = fs::read(self.state.join("begun").join(worker).join(id)).ok();
+  mycelium/src/share/exchange.rs:2278: fs::read_to_string(self.state.join(MADE_BY)).is_ok_and(|maker| !sibling_name(maker.trim()))
+mycelium/src/share/landed.rs holds 2 reads whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/share/landed.rs:247: let bytes = short.then(|| std::fs::read(path).ok()).flatten()?;
+  mycelium/src/share/landed.rs:267: let bytes = std::fs::read(path).ok()?;
+mycelium/src/store/folders.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/store/folders.rs:4294: let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+mycelium/src/store/folders/laid/copies.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/store/folders/laid/copies.rs:298: if let Ok(marked) = std::fs::read(&marker) {
+mycelium/src/swarm/shapes.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/swarm/shapes.rs:43: fs::read_to_string(place::theme())
+mycelium/src/take/floored.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/take/floored.rs:206: std::fs::read_to_string(path.join(self.file))
+mycelium/src/take/harness.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/take/harness.rs:265: .and_then(|_| std::fs::read_to_string(places.said.join(places.profile.name)).ok());
+mycelium/src/take/kept.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/take/kept.rs:40: let said: Value = serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()?;
+mycelium/src/take/told.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/take/told.rs:58: std::fs::read_to_string(procs.join(pid.to_string()).join("cgroup")).ok()
+mycelium/src/update.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/update.rs:75: let mut said: Value = serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()?;
+mycelium/src/web.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/web.rs:165: let same = fs::read(into)
+mycelium/src/within.rs holds 1 read whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/within.rs:58: let said: Said = serde_json::from_slice(&fs::read(file).ok()?).ok()?;
+mycelium/src/words.rs holds 2 reads whose failure is taken as nothing, 0 of them waiting: say that it couldn't read, as an error or a measure left unjudged, or, where a file not there truly holds nothing, say why in a comment on its statement or on a line of its own just above it.
+  mycelium/src/words.rs:160: let written = fs::read_to_string(&path).unwrap_or_default();
+  mycelium/src/words.rs:284: Marks::of(&fs::read_to_string(path).unwrap_or_default())

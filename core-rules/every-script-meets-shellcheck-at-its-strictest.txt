@@ -1,0 +1,32 @@
+mycelium/scripts/merge-gate-back-test.sh holds 3 findings, 0 of them waiting: fix each, or disable it on its line with the reason it's right as it is.
+  mycelium/scripts/merge-gate-back-test.sh:24: SC2154 work is referenced but not assigned.
+  mycelium/scripts/merge-gate-back-test.sh:72: SC2154 MERGE_GATE_PASSED is referenced but not assigned.
+  mycelium/scripts/merge-gate-back-test.sh:304: SC2154 kept_said is referenced but not assigned.
+mycelium/scripts/merge-gate-ends-test.sh holds 3 findings, 0 of them waiting: fix each, or disable it on its line with the reason it's right as it is.
+  mycelium/scripts/merge-gate-ends-test.sh:16: SC2154 work is referenced but not assigned.
+  mycelium/scripts/merge-gate-ends-test.sh:54: SC2154 MERGE_GATE_PASSED is referenced but not assigned.
+  mycelium/scripts/merge-gate-ends-test.sh:74: SC2154 kept_said is referenced but not assigned.
+mycelium/scripts/merge-gate-lists-test.sh holds 4 findings, 0 of them waiting: fix each, or disable it on its line with the reason it's right as it is.
+  mycelium/scripts/merge-gate-lists-test.sh:22: SC2154 work is referenced but not assigned.
+  mycelium/scripts/merge-gate-lists-test.sh:84: SC2154 waited_for is referenced but not assigned.
+  mycelium/scripts/merge-gate-lists-test.sh:84: SC2154 left_for_main is referenced but not assigned.
+  mycelium/scripts/merge-gate-lists-test.sh:87: SC2154 kept_said is referenced but not assigned.
+mycelium/scripts/merge-gate-rise-test.sh holds 1 finding, 0 of them waiting: fix each, or disable it on its line with the reason it's right as it is.
+  mycelium/scripts/merge-gate-rise-test.sh:23: SC2154 work is referenced but not assigned.
+mycelium/scripts/merge-gate-suites-test.sh holds 3 findings, 0 of them waiting: fix each, or disable it on its line with the reason it's right as it is.
+  mycelium/scripts/merge-gate-suites-test.sh:46: SC2154 work is referenced but not assigned.
+  mycelium/scripts/merge-gate-suites-test.sh:92: SC2154 MERGE_GATE_PASSED is referenced but not assigned.
+  mycelium/scripts/merge-gate-suites-test.sh:249: SC2154 kept_said is referenced but not assigned.
+mycelium/scripts/merge-gate-test.sh holds 5 findings, 0 of them waiting: fix each, or disable it on its line with the reason it's right as it is.
+  mycelium/scripts/merge-gate-test.sh:22: SC2154 work is referenced but not assigned.
+  mycelium/scripts/merge-gate-test.sh:36: SC2154 kept_said is referenced but not assigned.
+  mycelium/scripts/merge-gate-test.sh:39: SC2154 MERGE_GATE_PASSED is referenced but not assigned.
+  mycelium/scripts/merge-gate-test.sh:45: SC2154 left_for_main is referenced but not assigned.
+  mycelium/scripts/merge-gate-test.sh:58: SC2154 waited_for is referenced but not assigned.
+mycelium/scripts/merge-train-test.sh holds 4 findings, 0 of them waiting: fix each, or disable it on its line with the reason it's right as it is.
+  mycelium/scripts/merge-train-test.sh:48: SC2154 work is referenced but not assigned.
+  mycelium/scripts/merge-train-test.sh:551: SC2154 kept_said is referenced but not assigned.
+  mycelium/scripts/merge-train-test.sh:563: SC2154 left_for_main is referenced but not assigned.
+  mycelium/scripts/merge-train-test.sh:640: SC2154 MERGE_GATE_PASSED is referenced but not assigned.
+mycelium/scripts/writers-gate-test.sh holds 1 finding, 0 of them waiting: fix each, or disable it on its line with the reason it's right as it is.
+  mycelium/scripts/writers-gate-test.sh:43: SC2154 work is referenced but not assigned.

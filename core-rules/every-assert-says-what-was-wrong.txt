@@ -1,0 +1,604 @@
+mycelium/src/balance/mod.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/balance/mod.rs:1179: assert!(row(placement::CORDONED, Effect::PreferNot).is_null());
+mycelium/src/balance/pack.rs holds 3 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/balance/pack.rs:2046: assert!(none["verdict"].is_null() && none["emptiest"].is_null());
+  mycelium/src/balance/pack.rs:2047: assert!(none["overhead_cores"].is_null() && none["cores"].is_null());
+  mycelium/src/balance/pack.rs:2054: assert!(pack(&unpaid).is_null());
+mycelium/src/balance/shown/tests.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/balance/shown/tests.rs:2025: assert!(!packing(Pack::default()).contains("pack:"));
+mycelium/src/builders/lent.rs holds 2 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/builders/lent.rs:122: assert!(matches!(lent(template, "..", 1_030), Lent::Unknown(_)));
+  mycelium/src/builders/lent.rs:123: assert!(matches!(lent(None, "kestrel", 1_030), Lent::Unknown(_)));
+mycelium/src/builders/reach.rs holds 2 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/builders/reach.rs:199: assert!(matches!(greets("127.0.0.1", closed).await, Answered::No(_)));
+  mycelium/src/builders/reach.rs:238: assert!(matches!(
+mycelium/src/carry/chain.rs holds 2 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/carry/chain.rs:994: assert!(lapsed(
+  mycelium/src/carry/chain.rs:1225: assert!(!record.sessions.contains_key("s-steward"));
+mycelium/src/carry/ease.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/carry/ease.rs:2436: assert!(
+mycelium/src/carry/easing.rs holds 6 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/carry/easing.rs:1432: assert!(!skiff_hot(&machines, &[]));
+  mycelium/src/carry/easing.rs:3459: assert!(lines.iter().all(|line| line["choice"] != "carry"));
+  mycelium/src/carry/easing.rs:3463: assert!(lines.iter().all(|line| line["choice"] != "carry"));
+  mycelium/src/carry/easing.rs:4822: assert!(keep(&folder, now(), &line, 200).expect("kept"));
+  mycelium/src/carry/easing.rs:4823: assert!(keep(&folder, now(), &line, 200).expect("kept"));
+  mycelium/src/carry/easing.rs:4844: assert!(keep(&folder, now(), &line, 200).expect("kept"));
+mycelium/src/carry/kept.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/carry/kept.rs:1034: assert!(answer["sessions"][0].get("session").is_none());
+mycelium/src/carry/mod.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/carry/mod.rs:4389: assert!(super::bring_cells(&mut realm, &[treeless]).is_ok());
+mycelium/src/carry/sleep.rs holds 6 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/carry/sleep.rs:596: assert!(
+  mycelium/src/carry/sleep.rs:608: assert!(!folder.join("s1-own").exists());
+  mycelium/src/carry/sleep.rs:658: assert!(withdraw(&folder, &BTreeSet::from(["s1-own".to_owned()])).is_empty());
+  mycelium/src/carry/sleep.rs:673: assert!(withdraw(&folder, &BTreeSet::from(["s2-own".to_owned()])).is_empty());
+  mycelium/src/carry/sleep.rs:691: assert!(withdraw(&folder, &BTreeSet::from(["s3-own".to_owned()])).is_empty());
+  mycelium/src/carry/sleep.rs:734: assert!(!folder.join("old-own").exists());
+mycelium/src/carry/through.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/carry/through.rs:6934: assert!(
+mycelium/src/declared.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/declared.rs:3762: assert!(spoiled.prefers_in.is_empty() && spoiled.reach == ["internet"]);
+mycelium/src/feed.rs holds 2 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/feed.rs:1817: assert!(fresh(&since(0), now));
+  mycelium/src/feed.rs:1819: assert!(fresh(&since(month - 1), now));
+mycelium/src/follow/laid/tests/ending.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/follow/laid/tests/ending.rs:92: assert!(said.status.success() && said.stdout == b"out\n");
+mycelium/src/forage.rs holds 20 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/forage.rs:2047: assert!(shelf.read(&store.0, "QEST-20261116-KESTRL"));
+  mycelium/src/forage.rs:2107: assert!(waitless.read(&store.0, "QEST-20261116-KESTRL"));
+  mycelium/src/forage.rs:2383: assert!(shelf.read(&store.0, "QEST-20261116-KESTRL"));
+  mycelium/src/forage.rs:2559: assert!(shelf.read(&store.0, "QEST-20261116-KESTRL"));
+  mycelium/src/forage.rs:2584: assert!(!shelf.holds("QEST-20261116-SKIFFS"));
+  mycelium/src/forage.rs:2605: assert!(!shelf.holds("QEST-20261116-KESTRL"));
+  mycelium/src/forage.rs:2623: assert!(!is_quest_id("a/b"));
+  mycelium/src/forage.rs:2624: assert!(!is_quest_id(""));
+  mycelium/src/forage.rs:2625: assert!(is_quest_id("QEST-20261116-KESTRL"));
+  mycelium/src/forage.rs:2656: assert!(shelf.read(&store.0, "QEST-20261116-KESTRL"));
+  mycelium/src/forage.rs:2673: assert!(shelf.read(&store.0, "QEST-20261116-KESTRL"));
+  mycelium/src/forage.rs:2692: assert!(is_guidance("_One paragraph: what this quest is._"));
+  mycelium/src/forage.rs:2693: assert!(is_guidance("*One paragraph.*"));
+  mycelium/src/forage.rs:2694: assert!(!is_guidance("_Kestrel_ learns to hover over _one field_"));
+  mycelium/src/forage.rs:2695: assert!(!is_guidance("__Kestrel learns to hover.__"));
+  mycelium/src/forage.rs:2696: assert!(!is_guidance("**Kestrel learns to hover.**"));
+  mycelium/src/forage.rs:2697: assert!(!is_guidance("_"));
+  mycelium/src/forage.rs:2698: assert!(!is_guidance("Kestrel learns to hover."));
+  mycelium/src/forage.rs:2708: assert!(purpose.ends_with("..."));
+  mycelium/src/forage.rs:3328: assert!(lent.read(&store.0, "QEST-20261116-KESTRL"));
+mycelium/src/fork.rs holds 6 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/fork.rs:537: assert!(kept(&log(&[said("user", None)]), false).is_err());
+  mycelium/src/fork.rs:538: assert!(kept("", true).is_err());
+  mycelium/src/fork.rs:630: assert!(copied_here(&path, "n", &sessions));
+  mycelium/src/fork.rs:659: assert!(copied_here(copy.path(), "n", &linked.join("sessions")));
+  mycelium/src/fork.rs:689: assert!(Copied::of(&source, "n", true).is_err());
+  mycelium/src/fork.rs:733: assert!(!copied_here(
+mycelium/src/gate/tests.rs holds 14 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/gate/tests.rs:359: assert!(!withheld(&lend_key(RESULT)));
+  mycelium/src/gate/tests.rs:360: assert!(!withheld(&lend_key(REQUEST)));
+  mycelium/src/gate/tests.rs:361: assert!(withheld(&lend_key("log")));
+  mycelium/src/gate/tests.rs:362: assert!(withheld(&lend_key(BUNDLE)));
+  mycelium/src/gate/tests.rs:363: assert!(withheld("scratch/handover/lends/stray"));
+  mycelium/src/gate/tests.rs:383: assert!(withheld(&key("log")));
+  mycelium/src/gate/tests.rs:384: assert!(withheld(&key("other")));
+  mycelium/src/gate/tests.rs:385: assert!(withheld("scratch/handover/gates/stray"));
+  mycelium/src/gate/tests.rs:386: assert!(!withheld(&key(RESULT)));
+  mycelium/src/gate/tests.rs:387: assert!(!withheld(&key(REQUEST)));
+  mycelium/src/gate/tests.rs:388: assert!(!withheld(&key(BUNDLE)));
+  mycelium/src/gate/tests.rs:435: assert!(stat.file_type().is_file());
+  mycelium/src/gate/tests.rs:518: assert!(!dir.path().join(QUEST).join("handover").exists());
+  mycelium/src/gate/tests.rs:597: assert!(!landed(dir.path()).join("new.md").exists());
+mycelium/src/hold/kept_path.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/hold/kept_path.rs:494: assert!(!keeps(&kestrel(), "/usr/tools", granted));
+mycelium/src/hold/start.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/hold/start.rs:2121: assert!(lacks_folder(&refused, "tern", folder));
+mycelium/src/hosted_attach/mod.rs holds 4 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/hosted_attach/mod.rs:1573: assert!(!joins_directly_next(&Ok(Left::Restarting), true));
+  mycelium/src/hosted_attach/mod.rs:1574: assert!(joins_directly_next(&Ok(Left::Restarting), false));
+  mycelium/src/hosted_attach/mod.rs:1575: assert!(joins_directly_next(&Ok(Left::Gone), true));
+  mycelium/src/hosted_attach/mod.rs:1576: assert!(joins_directly_next(&Ok(Left::Suspended), true));
+mycelium/src/lend/forge/tests.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/lend/forge/tests.rs:214: assert!(branch_allowed("agents/kestrel/fix-1", &allowed));
+mycelium/src/lend/lender/tests.rs holds 19 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/lend/lender/tests.rs:397: assert!(!lending.relay.was_asked());
+  mycelium/src/lend/lender/tests.rs:409: assert!(matches!(
+  mycelium/src/lend/lender/tests.rs:1147: assert!(matches!(ended, Ended::Refused(Refusal { status: 429, .. })));
+  mycelium/src/lend/lender/tests.rs:1195: assert!(matches!(next(&mut answers).await, Some(Lent::Head { .. })));
+  mycelium/src/lend/lender/tests.rs:1196: assert!(matches!(next(&mut answers).await, Some(Lent::Body(_))));
+  mycelium/src/lend/lender/tests.rs:1511: assert!(handed.lends());
+  mycelium/src/lend/lender/tests.rs:2041: assert!(matches!(handed.heard(no_lend), Heard::NoLend { .. }));
+  mycelium/src/lend/lender/tests.rs:2160: assert!(late.stands(nearly(HANDED_APART_MOST)));
+  mycelium/src/lend/lender/tests.rs:2270: assert!(matches!(
+  mycelium/src/lend/lender/tests.rs:2317: assert!(handed.held_at(at + nearly(HOUR)).is_some());
+  mycelium/src/lend/lender/tests.rs:2331: assert!(handed.held_at(at + HOUR + MINUTE).is_none());
+  mycelium/src/lend/lender/tests.rs:2419: assert!(matches!(next(&mut answers).await, Some(Lent::Head { .. })));
+  mycelium/src/lend/lender/tests.rs:2420: assert!(matches!(next(&mut answers).await, Some(Lent::Body(_))));
+  mycelium/src/lend/lender/tests.rs:2573: assert!(set_back.stands(nearly(HANDED_APART_MOST)));
+  mycelium/src/lend/lender/tests.rs:2740: assert!(late.stands(nearly(HANDED_APART_MOST)));
+  mycelium/src/lend/lender/tests.rs:2784: assert!(seen.lends(HOUR + MINUTE).is_some());
+  mycelium/src/lend/lender/tests.rs:2786: assert!(seen.lends(HOUR + nearly(MINUTE * 15)).is_some());
+  mycelium/src/lend/lender/tests.rs:2788: assert!(seen.lends(HOUR + MINUTE * 15).is_some());
+  mycelium/src/lend/lender/tests.rs:2797: assert!(seen.lends(HOUR + MINUTE * 31).is_some());
+mycelium/src/lend/lender/tests/draining.rs holds 2 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/lend/lender/tests/draining.rs:214: assert!(matches!(next(&mut answers).await, Some(Lent::Head { .. })));
+  mycelium/src/lend/lender/tests/draining.rs:215: assert!(matches!(next(&mut answers).await, Some(Lent::Body(_))));
+mycelium/src/lend/lender/tests/noting.rs holds 3 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/lend/lender/tests/noting.rs:14: assert!(lender.notes_anew("tern", why, EndedBy::AKeyHad));
+  mycelium/src/lend/lender/tests/noting.rs:15: assert!(!lender.notes_anew("tern", why, EndedBy::ALook));
+  mycelium/src/lend/lender/tests/noting.rs:21: assert!(!lender.notes_anew("tern", why, EndedBy::AKeyHad));
+mycelium/src/lend/lender/tests/spending.rs holds 2 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/lend/lender/tests/spending.rs:310: assert!(matches!(next(&mut answers).await, Some(Lent::Head { .. })));
+  mycelium/src/lend/lender/tests/spending.rs:311: assert!(matches!(next(&mut answers).await, Some(Lent::Body(_))));
+mycelium/src/lend/serve/tests.rs holds 3 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/lend/serve/tests.rs:339: assert!(String::from_utf8_lossy(&heard).starts_with("HTTP/1.1 415 "));
+  mycelium/src/lend/serve/tests.rs:360: assert!(String::from_utf8_lossy(&heard).starts_with("HTTP/1.1 503 "));
+  mycelium/src/lend/serve/tests.rs:426: assert!(String::from_utf8_lossy(&heard).starts_with("HTTP/1.1 431 "));
+mycelium/src/link/at_rest.rs holds 10 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/link/at_rest.rs:563: assert!(at_rest.ask("wren", "nothing is on it"));
+  mycelium/src/link/at_rest.rs:624: assert!(at_rest.ask("wren", "nothing is on it"));
+  mycelium/src/link/at_rest.rs:641: assert!(at_rest.ask("wren", "nothing is on it"));
+  mycelium/src/link/at_rest.rs:655: assert!(at_rest.ask("wren", "nothing is on it"));
+  mycelium/src/link/at_rest.rs:690: assert!(!at_rest.forget("wren"));
+  mycelium/src/link/at_rest.rs:726: assert!(at_rest.ask("wren", "nothing is on it"));
+  mycelium/src/link/at_rest.rs:736: assert!(at_rest.ask("wren", "nothing is on it"));
+  mycelium/src/link/at_rest.rs:752: assert!(at_rest.ask("wren", "nothing is on it"));
+  mycelium/src/link/at_rest.rs:761: assert!(at_rest.ask("wren", "nothing is on it"));
+  mycelium/src/link/at_rest.rs:764: assert!(at_rest.ask("wren", "nothing is on it"));
+mycelium/src/link/at_rest/asked.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/link/at_rest/asked.rs:33: assert!(at_rest.ask("wren", "nothing is on it"));
+mycelium/src/link/hands.rs holds 8 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/link/hands.rs:476: assert!(unhanded(&mut here, unread(), &mut said_last, every, false).is_none());
+  mycelium/src/link/hands.rs:484: assert!(unhanded(&mut wren, unread(), &mut nothing_said, every, false).is_none());
+  mycelium/src/link/hands.rs:517: assert!(unhanded(&mut here, unread, &mut said_last, every, false).is_none());
+  mycelium/src/link/hands.rs:525: assert!(unhanded(&mut here, unread, &mut said_last, every, false).is_none());
+  mycelium/src/link/hands.rs:598: assert!(lender.notes_anew(
+  mycelium/src/link/hands.rs:652: assert!(lender.notes_anew(
+  mycelium/src/link/hands.rs:717: assert!(again.is_none());
+  mycelium/src/link/hands.rs:768: assert!(keyless.is_none());
+mycelium/src/link/hands/tests/looks.rs holds 42 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/link/hands/tests/looks.rs:68: assert!(looks(&lender, &mut second, WITHIN).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:71: assert!(looks(&lender, &mut first, Duration::ZERO).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:82: assert!(looks(&lender, &mut third, WITHIN).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:105: assert!(looks(&lender, &mut first, WITHIN).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:116: assert!(looks(&lender, &mut second, WITHIN).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:160: assert!(looks(&lender, &mut second, WITHIN).await.is_some());
+  mycelium/src/link/hands/tests/looks.rs:188: assert!(looks(&lender, &mut first, Duration::ZERO).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:196: assert!(looks(&lender, &mut second, WITHIN).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:203: assert!(looks(&lender, &mut first, Duration::ZERO).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:210: assert!(looks(&lender, &mut third, WITHIN).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:217: assert!(looks(&lender, &mut fourth, WITHIN).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:239: assert!(looks(&lender, &mut here, WITHIN).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:242: assert!(unread_noted(&lender, &format!("wren-{kept}")));
+  mycelium/src/link/hands/tests/looks.rs:244: assert!(looks(&lender, &mut here, WITHIN).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:250: assert!(looks(&lender, &mut later, WITHIN).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:349: assert!(looks(&lender, &mut first, Duration::ZERO).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:359: assert!(looks(&lender, &mut second, Duration::ZERO).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:366: assert!(looks(&lender, &mut second, Duration::ZERO).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:368: assert!(looks(&lender, &mut third, WITHIN).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:392: assert!(looks(&lender, &mut said_it, WITHIN).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:401: assert!(looks(&lender, &mut found_it, WITHIN).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:408: assert!(looks(&lender, &mut second, WITHIN).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:411: assert!(looks(&lender, &mut second, WITHIN).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:412: assert!(looks(&lender, &mut found_it, WITHIN).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:419: assert!(looks(&lender, &mut comes_up, WITHIN).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:445: assert!(looks(&lender, &mut second, WITHIN).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:448: assert!(looks(&lender, &mut holds_none, WITHIN).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:455: assert!(looks(&lender, &mut second, WITHIN).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:461: assert!(looks(&lender, &mut holds_none, WITHIN).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:497: assert!(looks(&lender, &mut only, Duration::ZERO).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:501: assert!(looks(&lender, &mut only, Duration::ZERO).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:517: assert!(looks(&lender, &mut only, Duration::ZERO).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:524: assert!(looks(&lender, &mut only, Duration::ZERO).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:553: assert!(looks(&lender, &mut second, WITHIN).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:555: assert!(looks(&lender, &mut first, Duration::ZERO).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:566: assert!(looks(&lender, &mut second, WITHIN).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:568: assert!(looks(&lender, &mut first, Duration::ZERO).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:604: assert!(looks(&lender, &mut only, Duration::ZERO).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:620: assert!(looks(&lender, &mut only, WITHIN).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:627: assert!(looks(&lender, &mut only, WITHIN).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:651: assert!(looks(&lender, &mut up, WITHIN).await.is_none());
+  mycelium/src/link/hands/tests/looks.rs:676: assert!(looks(&lender, &mut up, WITHIN).await.is_none());
+mycelium/src/link/held_once.rs holds 2 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/link/held_once.rs:53: assert!(Arc::ptr_eq(&before, &held(dir.path(), &first)));
+  mycelium/src/link/held_once.rs:55: assert!(!Arc::ptr_eq(&before, &held(dir.path(), &next)));
+mycelium/src/link/hyphae/tests.rs holds 3 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/link/hyphae/tests.rs:351: assert!(written(&answering, &mut answers).await.is_ok());
+  mycelium/src/link/hyphae/tests.rs:717: assert!(written(&answering, &mut answers).await.is_ok());
+  mycelium/src/link/hyphae/tests.rs:737: assert!(written(&answering, &mut answers).await.is_ok());
+mycelium/src/link/hyphae/tests/reach.rs holds 2 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/link/hyphae/tests/reach.rs:125: assert!(matches!(places.begin_for("tern", BEGUN), Ok(Begun::Taken)));
+  mycelium/src/link/hyphae/tests/reach.rs:134: assert!(matches!(
+mycelium/src/link/hyphae/tests/unread.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/link/hyphae/tests/unread.rs:345: assert!(matches!(places.begin_for("tern", BEGUN), Ok(Begun::Taken)));
+mycelium/src/link/interest.rs holds 2 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/link/interest.rs:585: assert!(beside.wants(&hub) && !beside.wants(&elsewhere));
+  mycelium/src/link/interest.rs:586: assert!(!interest.wants(&led) && !interest.leads("lane"));
+mycelium/src/link/mod.rs holds 7 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/link/mod.rs:5182: assert!(CARRIES_BACK_WITHIN.as_secs() == crate::share::asked_back::STANDS_FOR.as_secs());
+  mycelium/src/link/mod.rs:6922: const _: () = assert!(
+  mycelium/src/link/mod.rs:34496: assert!(skipped.kinds.contains("") && !skipped.kinds.contains("G39"));
+  mycelium/src/link/mod.rs:36498: assert!(dropped.is_err_and(|ended| ended.is_cancelled()));
+  mycelium/src/link/mod.rs:36516: assert!(dropped.is_err_and(|ended| ended.is_cancelled()));
+  mycelium/src/link/mod.rs:36636: assert!(dropped.is_err_and(|ended| ended.is_cancelled()));
+  mycelium/src/link/mod.rs:41140: assert!(told.text.contains("m1 from tern") && told.text.contains("heard as C0FFEE12"));
+mycelium/src/link/moved.rs holds 2 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/link/moved.rs:259: assert!(moves.has_changed().expect("the watch stands"));
+  mycelium/src/link/moved.rs:407: assert!(matches!(ask.asked, crate::link::starts::Asked::Stood));
+mycelium/src/link/outbox.rs holds 21 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/link/outbox.rs:1054: assert!(!unpaced.keeps(&piece("a", 0, "abcd")));
+  mycelium/src/link/outbox.rs:1055: assert!(unpaced.is_empty());
+  mycelium/src/link/outbox.rs:1056: assert!(!unpaced.paced());
+  mycelium/src/link/outbox.rs:1080: assert!(!outbox.is_empty());
+  mycelium/src/link/outbox.rs:1130: assert!(matches!(next, Next::Read(_)));
+  mycelium/src/link/outbox.rs:1164: assert!(matches!(given(&mut outbox), Some(Next::Read(_))));
+  mycelium/src/link/outbox.rs:1169: assert!(matches!(next, Next::Read(_)));
+  mycelium/src/link/outbox.rs:1208: assert!(matches!(given(&mut outbox), Some(Next::Read(_))));
+  mycelium/src/link/outbox.rs:1224: assert!(matches!(given(&mut outbox), Some(Next::Read(_))));
+  mycelium/src/link/outbox.rs:1234: assert!(said.last().is_some_and(|line| line.contains("names")));
+  mycelium/src/link/outbox.rs:1285: assert!(said.last().is_some_and(|line| line.contains("names")));
+  mycelium/src/link/outbox.rs:1308: assert!(matches!(given(&mut outbox), Some(Next::Read(_))));
+  mycelium/src/link/outbox.rs:1438: assert!(said[1].contains("until some are read"));
+  mycelium/src/link/outbox.rs:1480: assert!(matches!(given(&mut outbox), Some(Next::Read(_))));
+  mycelium/src/link/outbox.rs:1526: assert!(matches!(next.as_mut().poll(&mut context), Poll::Pending));
+  mycelium/src/link/outbox.rs:1596: assert!(outbox.is_empty());
+  mycelium/src/link/outbox.rs:1698: assert!(outbox.is_empty());
+  mycelium/src/link/outbox.rs:2631: assert!(outbox.is_empty());
+  mycelium/src/link/outbox.rs:2767: assert!(outbox.is_empty());
+  mycelium/src/link/outbox.rs:2829: assert!(outbox.is_empty());
+  mycelium/src/link/outbox.rs:2996: assert!(outbox.is_empty());
+mycelium/src/link/paced.rs holds 4 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/link/paced.rs:589: assert!(pacing.allows("16V6F4", start, PACE));
+  mycelium/src/link/paced.rs:592: assert!(!pacing.allows("16V6F4", start + Duration::from_secs(3), PACE));
+  mycelium/src/link/paced.rs:594: assert!(pacing.allows("16V6F4", start + PACE, PACE));
+  mycelium/src/link/paced.rs:621: assert!(Arc::ptr_eq(&same.read, &sent.read));
+mycelium/src/link/share_pace.rs holds 21 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/link/share_pace.rs:1192: const _: () = assert!(SAID_AGAIN_AFTER > 0 && SAID_AGAIN_AFTER < SAID_AGAIN_AT_MOST);
+  mycelium/src/link/share_pace.rs:1702: assert!(!calling(&[shell.as_str(), "-c", "exit 1"]).here());
+  mycelium/src/link/share_pace.rs:1708: assert!(calling(&[shell.as_str(), "-c", "exit 0"]).here());
+  mycelium/src/link/share_pace.rs:1709: assert!(calling(&[shell.as_str(), "-c", "exit 3"]).here());
+  mycelium/src/link/share_pace.rs:1710: assert!(calling(&["/nonexistent/call-program"]).here());
+  mycelium/src/link/share_pace.rs:1947: assert!(!says(minutes(30) + at(16)));
+  mycelium/src/link/share_pace.rs:1948: assert!(!says(minutes(60) + at(15)));
+  mycelium/src/link/share_pace.rs:1977: assert!(!says(minutes(107) + at(15)));
+  mycelium/src/link/share_pace.rs:1995: assert!(!says(minutes(169) + at(15)));
+  mycelium/src/link/share_pace.rs:2029: assert!(pace.says_given_up_at(at(16), pace.told()));
+  mycelium/src/link/share_pace.rs:2330: assert!(pace.says_given_up_at(at(16), pace.told()));
+  mycelium/src/link/share_pace.rs:2617: assert!(!none_on.here_by(|| began));
+  mycelium/src/link/share_pace.rs:2618: assert!(!none_on.here_by(|| later(4)));
+  mycelium/src/link/share_pace.rs:2620: assert!(!none_on.here_by(|| later(6)));
+  mycelium/src/link/share_pace.rs:2626: assert!(one_on.here_by(|| began));
+  mycelium/src/link/share_pace.rs:2627: assert!(one_on.here_by(|| later(6)));
+  mycelium/src/link/share_pace.rs:2629: assert!(one_on.here_by(|| later(31)));
+  mycelium/src/link/share_pace.rs:2652: assert!(!none_on.here_by(slow));
+  mycelium/src/link/share_pace.rs:2653: assert!(!none_on.here_by(|| later(10)));
+  mycelium/src/link/share_pace.rs:2655: assert!(!none_on.here_by(|| later(11)));
+  mycelium/src/link/share_pace.rs:2952: const _: () = assert!(
+mycelium/src/link/starts.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/link/starts.rs:3535: assert!(later.try_recv().is_err() && wren.try_recv().is_err());
+mycelium/src/link/stubs.rs holds 2 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/link/stubs.rs:2039: assert!(to_tern.stubs.contains_key("k000") && to_tern.stubs.contains_key("w1"));
+  mycelium/src/link/stubs.rs:2235: assert!(to_tern.unsaid.contains_key("k000"));
+mycelium/src/link/tests/ways_counted.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/link/tests/ways_counted.rs:90: assert!(at_rest.ask("wren", "nothing is on it"));
+mycelium/src/link/usable/tests.rs holds 53 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/link/usable/tests.rs:72: assert!(lives.use_for(&json!({"to": ["@20ksi7"]}), none));
+  mycelium/src/link/usable/tests.rs:73: assert!(lives.use_for(&json!({"to": ["#quest/4uhc5q"]}), none));
+  mycelium/src/link/usable/tests.rs:74: assert!(lives.use_for(&json!({"to": ["#quest/root"]}), none));
+  mycelium/src/link/usable/tests.rs:75: assert!(passing.use_for(&json!({"to": ["@CIJMZQ"]}), none));
+  mycelium/src/link/usable/tests.rs:76: assert!(passing.use_for(&json!({"to": ["@16V6F4", "@CIJMZQ"]}), none));
+  mycelium/src/link/usable/tests.rs:77: assert!(!lives.use_for(&json!({"to": ["@16V6F4"]}), none));
+  mycelium/src/link/usable/tests.rs:78: assert!(!lives.use_for(&json!({"to": ["@7ARV2T", "#harness"]}), none));
+  mycelium/src/link/usable/tests.rs:91: assert!(node.use_for(&json!({"to": ["#harness"]}), unknown));
+  mycelium/src/link/usable/tests.rs:92: assert!(!worker.use_for(&json!({"to": ["#harness"]}), unknown));
+  mycelium/src/link/usable/tests.rs:93: assert!(!node.use_for(&json!({"to": ["@16V6F4"]}), unknown));
+  mycelium/src/link/usable/tests.rs:108: assert!(node.use_for(&json!({"to": ["@CIJMZQ"]}), unknown));
+  mycelium/src/link/usable/tests.rs:109: assert!(!worker.use_for(&json!({"to": ["@CIJMZQ"]}), unknown));
+  mycelium/src/link/usable/tests.rs:110: assert!(!worker.use_for(&json!({"to": ["@16V6F4", "@CIJMZQ"]}), unknown));
+  mycelium/src/link/usable/tests.rs:111: assert!(worker.use_for(&json!({"to": ["@20KSI7", "@CIJMZQ"]}), unknown));
+  mycelium/src/link/usable/tests.rs:112: assert!(worker.use_for(&json!({"to": ["@CIJMZQ", "@20KSI7"]}), unknown));
+  mycelium/src/link/usable/tests.rs:113: assert!(worker.use_for(&json!({"to": ["@CIJMZQ", "#nobody"]}), unknown));
+  mycelium/src/link/usable/tests.rs:123: assert!(heard.use_for(&json!({"to": ["@CIJMZQ"]}), unknown));
+  mycelium/src/link/usable/tests.rs:124: assert!(heard.use_for(&json!({"to": ["@lane-2"]}), unknown));
+  mycelium/src/link/usable/tests.rs:125: assert!(!heard.use_for(&json!({"to": ["@LANE-3"]}), unknown));
+  mycelium/src/link/usable/tests.rs:126: assert!(!heard.use_for(&json!({"to": ["@16V6F4"]}), unknown));
+  mycelium/src/link/usable/tests.rs:128: assert!(worker.use_for(&json!({"to": ["@CIJMZQ"], "re": "asked"}), answers));
+  mycelium/src/link/usable/tests.rs:163: assert!(heard.use_for(&to("#peer/cijmzq"), none));
+  mycelium/src/link/usable/tests.rs:169: assert!(worker.use_for(&answer, answers));
+  mycelium/src/link/usable/tests.rs:172: assert!(worker.use_for(&both("#peer/16v6f4", "@20KSI7"), none));
+  mycelium/src/link/usable/tests.rs:173: assert!(worker.use_for(&both("#peer/cijmzq", "#nobody"), none));
+  mycelium/src/link/usable/tests.rs:174: assert!(!worker.use_for(&both("#peer/16v6f4", "#harness"), none));
+  mycelium/src/link/usable/tests.rs:184: assert!(lives_as(false).use_for(&to("#peer/cijmzq"), none));
+  mycelium/src/link/usable/tests.rs:185: assert!(lives_as(false).use_for(&to("#peer/16v6f4"), none));
+  mycelium/src/link/usable/tests.rs:186: assert!(!lives_as(false).use_for(&to("@16V6F4"), none));
+  mycelium/src/link/usable/tests.rs:243: assert!(lives.use_for(&json!({"text": "no one named"}), none));
+  mycelium/src/link/usable/tests.rs:244: assert!(lives.use_for(&json!({"to": []}), none));
+  mycelium/src/link/usable/tests.rs:245: assert!(lives.use_for(&json!({"to": ["@16V6F4", "person"]}), none));
+  mycelium/src/link/usable/tests.rs:246: assert!(lives.use_for(&json!({"to": [7]}), none));
+  mycelium/src/link/usable/tests.rs:247: assert!(lives.use_for(&json!({"to": ["@"]}), none));
+  mycelium/src/link/usable/tests.rs:248: assert!(lives.use_for(&json!({"to": ["#"]}), none));
+  mycelium/src/link/usable/tests.rs:258: assert!(lives.use_for(&json!({"to": ["@16V6F4"], "re": "asked"}), earlier));
+  mycelium/src/link/usable/tests.rs:259: assert!(!lives.use_for(&json!({"to": ["@16V6F4"], "re": "other"}), earlier));
+  mycelium/src/link/usable/tests.rs:280: assert!(lives.use_for(&json!({"to": ["@16V6F4"]}), none));
+  mycelium/src/link/usable/tests.rs:281: assert!(lives.use_for(&json!({"to": ["#harness"]}), none));
+  mycelium/src/link/usable/tests.rs:282: assert!(!lives.use_for(&json!({"to": ["@2AF2DH"]}), none));
+  mycelium/src/link/usable/tests.rs:283: assert!(!worker.use_for(&json!({"to": ["@16V6F4"]}), none));
+  mycelium/src/link/usable/tests.rs:284: assert!(worker.use_for(&json!({"to": ["#harness"]}), none));
+  mycelium/src/link/usable/tests.rs:304: assert!(!just.use_for(&json!({"to": ["@16V6F4"]}), none));
+  mycelium/src/link/usable/tests.rs:306: assert!(!lent.use_for(&json!({"to": ["#harness"]}), none));
+  mycelium/src/link/usable/tests.rs:310: assert!(gone.use_for(&json!({"to": ["@16V6F4"]}), none));
+  mycelium/src/link/usable/tests.rs:332: assert!(!lives.use_for(&json!({"to": ["@SAK9FZ"]}), |_: &str| None));
+  mycelium/src/link/usable/tests.rs:371: assert!(!elsewhere.use_for(&to("#repo/mycelium"), none));
+  mycelium/src/link/usable/tests.rs:460: assert!(!goes(&reading, "kestrel", NOW) && !goes(&reading, "kestrel", NOW + 4_999));
+  mycelium/src/link/usable/tests.rs:471: assert!(goes(&reading, "kestrel", NOW + 5_001));
+  mycelium/src/link/usable/tests.rs:478: assert!(!goes(&Reading::new(vec![osprey]), "kestrel", NOW));
+  mycelium/src/link/usable/tests.rs:497: assert!(lives.use_for(&json!({"to": ["@16V6F4"]}), |_| None));
+  mycelium/src/link/usable/tests.rs:576: assert!(goes(&reading, "@KP0L6A", NOW + 9_000));
+  mycelium/src/link/usable/tests.rs:577: assert!(goes(&reading, "@16V6F4", NOW + 9_000));
+mycelium/src/link/waiting.rs holds 3 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/link/waiting.rs:288: assert!(waits_on(came, came));
+  mycelium/src/link/waiting.rs:289: assert!(waits_on(came, came + WAITS_FOR - Duration::from_millis(1)));
+  mycelium/src/link/waiting.rs:290: assert!(!waits_on(came, came + WAITS_FOR));
+mycelium/src/main.rs holds 8 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/main.rs:7391: const _: () = assert!(REALM_AWAITED.0.as_secs() < link::dial::HELLO_WITHIN.as_secs());
+  mycelium/src/main.rs:12688: assert!(refused.to_string().contains("waited 2ms for its node"));
+  mycelium/src/main.rs:13102: assert!(!gone_before_joining(&io::Error::other("its window went")));
+  mycelium/src/main.rs:14039: assert!(is_asked_wrongly(&asked_wrongly_by("say which realm")));
+  mycelium/src/main.rs:14042: assert!(!is_asked_wrongly(&plain));
+  mycelium/src/main.rs:14043: assert!(!is_asked_wrongly(&io::Error::other("gone")));
+  mycelium/src/main.rs:15692: assert!(late.join);
+  mycelium/src/main.rs:15754: assert!(prompted.join);
+mycelium/src/node/arrival.rs holds 13 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/node/arrival.rs:877: assert!(arrivals.read(scratch.path(), "skiff", &sessions, NOW));
+  mycelium/src/node/arrival.rs:894: assert!(!arrivals.read(scratch.path(), "skiff", &sessions, NOW));
+  mycelium/src/node/arrival.rs:898: assert!(!arrivals.read(scratch.path(), "skiff", &sessions, later));
+  mycelium/src/node/arrival.rs:901: assert!(!arrivals.read(scratch.path(), "skiff", &sessions, later));
+  mycelium/src/node/arrival.rs:908: assert!(!arrivals.read(scratch.path(), "skiff", &sessions, later + KEPT - 1));
+  mycelium/src/node/arrival.rs:909: assert!(arrivals.read(scratch.path(), "skiff", &sessions, later + KEPT));
+  mycelium/src/node/arrival.rs:944: assert!(!carries.contains_key("s-0") && !carries.contains_key("s-1"));
+  mycelium/src/node/arrival.rs:990: assert!(arrivals.read(scratch.path(), "skiff", &sessions, NOW));
+  mycelium/src/node/arrival.rs:1121: assert!(arrivals.read(scratch.path(), "skiff", &sessions, NOW));
+  mycelium/src/node/arrival.rs:1129: assert!(arrivals.read(scratch.path(), "skiff", &sessions, NOW + 1));
+  mycelium/src/node/arrival.rs:1144: assert!(arrivals.read(scratch.path(), "skiff", &sessions, NOW + 2));
+  mycelium/src/node/arrival.rs:1875: assert!(arrivals.read(scratch.path(), "skiff", &sessions, NOW));
+  mycelium/src/node/arrival.rs:1948: assert!(!arrivals.read(scratch.path(), "skiff", &sessions, NOW));
+mycelium/src/node/asker.rs holds 4 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/node/asker.rs:6231: assert!(
+  mycelium/src/node/asker.rs:6238: assert!(
+  mycelium/src/node/asker.rs:7578: assert!(hosts_are_the_harnesses(&harness.join("hosts"), home.path()));
+  mycelium/src/node/asker.rs:8946: assert!(shown(&[], &began).is_empty());
+mycelium/src/node/document/tests/readers.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/node/document/tests/readers.rs:53: assert!(!kept_home(dir.path(), KESTRL));
+mycelium/src/node/feeding.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/node/feeding.rs:863: assert!(fed_before(Slack, Calls) && !fed_before(Calls, Slack));
+mycelium/src/node/fences.rs holds 2 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/node/fences.rs:279: assert!(seen.raise(&shown(&[("s-one", Kind::Strict), ("s-two", Kind::None)])));
+  mycelium/src/node/fences.rs:285: assert!(seen.raise(&shown(&[("s-two", Kind::Fence)])));
+mycelium/src/node/formed.rs holds 5 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/node/formed.rs:259: assert!(!formed(dir.path()).saw(&holding(&[(TIDES, 1)]), start));
+  mycelium/src/node/formed.rs:264: assert!(formed(dir.path()).saw(&holding(&[(TIDES, 2)]), start + 1));
+  mycelium/src/node/formed.rs:314: assert!(formed.saw(&holding(&[(TIDES, 2)]), start));
+  mycelium/src/node/formed.rs:341: assert!(formed.saw(&holding(&[(TIDES, 2)]), start));
+  mycelium/src/node/formed.rs:377: assert!(kept.saw(&BTreeMap::new(), start + 3 * FADES_AFTER + 1));
+mycelium/src/node/hub.rs holds 2 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/node/hub.rs:657: assert!(heard(&quiet).expect("read").1 < heard(&cell).expect("read").1);
+  mycelium/src/node/hub.rs:664: assert!(records(&[holder("KESTRL", &[], 0.0)]).is_empty());
+mycelium/src/node/hyphae/tests.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/node/hyphae/tests.rs:608: assert!(told.has_changed().expect("the node stands"));
+mycelium/src/node/laying.rs holds 2 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/node/laying.rs:197: assert!(!taken(laying.begins("a", &quests(&["a"]))));
+  mycelium/src/node/laying.rs:198: assert!(taken(laying.begins("b", &quests(&["a"]))));
+mycelium/src/node/mod.rs holds 22 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/node/mod.rs:31747: const _: () = assert!(
+  mycelium/src/node/mod.rs:32952: assert!(!accept_passes(&io::Error::other("not the system's")));
+  mycelium/src/node/mod.rs:42125: assert!(parking.is_empty());
+  mycelium/src/node/mod.rs:56256: assert!(shared.take_hands("kestrel", fed("planted")).is_err());
+  mycelium/src/node/mod.rs:56579: assert!(shared.take_hands("osprey", hands("")).is_err());
+  mycelium/src/node/mod.rs:56594: assert!(shared.take_hands("osprey", hands("")).is_err());
+  mycelium/src/node/mod.rs:56596: assert!(shared.take_hands("osprey", hands("")).is_err());
+  mycelium/src/node/mod.rs:56656: assert!(shared.handed.lends());
+  mycelium/src/node/mod.rs:58648: assert!(stopped);
+  mycelium/src/node/mod.rs:58676: assert!(matches!(
+  mycelium/src/node/mod.rs:73211: assert!(reopens_within(Ok(&other), Some(&source), &all, &starts).is_err());
+  mycelium/src/node/mod.rs:76148: assert!(!began_nowhere(&Ok(Err(paced.clone())), "wren", None));
+  mycelium/src/node/mod.rs:76375: assert!(passes_over(Some(at), at + PAST_ROOM_PASSED_OVER - 1));
+  mycelium/src/node/mod.rs:78676: assert!(dialled.is_ok_and(|dialled| dialled.is_some()));
+  mycelium/src/node/mod.rs:78724: assert!(dialled.is_ok_and(|dialled| dialled.is_some()));
+  mycelium/src/node/mod.rs:78757: assert!(dialled.is_ok_and(|dialled| dialled.is_some()));
+  mycelium/src/node/mod.rs:79611: assert!(dialled.is_ok_and(|dialled| dialled.is_some()));
+  mycelium/src/node/mod.rs:79658: assert!(dialled.is_ok_and(|dialled| dialled.is_some()));
+  mycelium/src/node/mod.rs:79683: assert!(dialled.is_ok_and(|dialled| dialled.is_some()));
+  mycelium/src/node/mod.rs:79712: assert!(dialled.is_ok_and(|dialled| dialled.is_some()));
+  mycelium/src/node/mod.rs:79734: assert!(refused.contains("was given 1s to be handed what it lacks"));
+  mycelium/src/node/mod.rs:79883: assert!(refused.contains("was given 1s to be handed what it lacks"));
+mycelium/src/node/once.rs holds 5 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/node/once.rs:427: assert!(matches!(
+  mycelium/src/node/once.rs:446: assert!(matches!(
+  mycelium/src/node/once.rs:524: assert!(Name::of(By::Person, None, "").is_err());
+  mycelium/src/node/once.rs:525: assert!(Name::of(By::Person, None, &"x".repeat(NAME_MOST + 1)).is_err());
+  mycelium/src/node/once.rs:530: assert!(ours.there(long).len() <= NAME_MOST);
+mycelium/src/node/secret_asks.rs holds 11 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/node/secret_asks.rs:1533: assert!(look(&[parked(&on_tern), twin.clone()]).is_empty());
+  mycelium/src/node/secret_asks.rs:1540: assert!(look(&[twin]).is_empty());
+  mycelium/src/node/secret_asks.rs:1755: assert!(runs.is_empty() && asking.refused().is_empty());
+  mycelium/src/node/secret_asks.rs:1771: assert!(look(&all).is_empty() && asking.refused().is_empty());
+  mycelium/src/node/secret_asks.rs:1817: assert!(refused().is_empty() && asking.paced().is_empty());
+  mycelium/src/node/secret_asks.rs:1827: assert!(refused().is_empty() && asking.paced().is_empty());
+  mycelium/src/node/secret_asks.rs:2193: assert!(unread.starts_with("what skiff told of its carries can't be read"));
+  mycelium/src/node/secret_asks.rs:2984: assert!(asking.moved(&asked(&[], "skiff")).is_empty());
+  mycelium/src/node/secret_asks.rs:2994: assert!(asking.moved(&asked(&[parked(&asker)], "skiff")).is_empty());
+  mycelium/src/node/secret_asks.rs:2996: assert!(asking.moved(&asked(&[], "skiff")).is_empty());
+  mycelium/src/node/secret_asks.rs:3005: assert!(asking.moved(&asked(&[], "skiff")).is_empty());
+mycelium/src/node/sensed/tests.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/node/sensed/tests.rs:646: assert!(!tray.unrested());
+mycelium/src/node/sensing.rs holds 4 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/node/sensing.rs:142: const _: () = assert!(MOST_SAID >= 2 * sense::MOST && MOST_SAID_ALL >= MOST_SAID);
+  mycelium/src/node/sensing.rs:5278: assert!(shared.sensing.shut_by_maker("osprey", &shut, &loose));
+  mycelium/src/node/sensing.rs:5290: assert!(shared.sensing.shut_by_maker("osprey", &shut, &loose));
+  mycelium/src/node/sensing.rs:6356: assert!(sensing.shut_by_maker("osprey", &shut, &fences));
+mycelium/src/node/starts.rs holds 2 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/node/starts.rs:146: const _: () = assert!(KEPT_MOST >= NODE_AN_HOUR + RESUMED_AN_HOUR);
+  mycelium/src/node/starts.rs:1766: assert!(opens_a_new_pi(&naming("anthropic/claude-fable-5-2")));
+mycelium/src/node/starts/lives.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/node/starts/lives.rs:66: const _: () = assert!(PAST_MOST > 24 * (NODE_AN_HOUR + RESUMED_AN_HOUR));
+mycelium/src/node/tests/asked_turns.rs holds 4 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/node/tests/asked_turns.rs:95: assert!(ask(socket.clone(), Request::Machines).await.is_ok());
+  mycelium/src/node/tests/asked_turns.rs:141: assert!(ask(socket.clone(), Request::Machines).await.is_ok());
+  mycelium/src/node/tests/asked_turns.rs:171: assert!(ask(socket.clone(), Request::Machines).await.is_ok());
+  mycelium/src/node/tests/asked_turns.rs:224: assert!(ask(socket.clone(), Request::Machines).await.is_ok());
+mycelium/src/node/tests/at_rest.rs holds 2 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/node/tests/at_rest.rs:339: assert!(stopped.rests() && stopped.runs_still() && !stopped.holds_off());
+  mycelium/src/node/tests/at_rest.rs:477: assert!(refusals.at_rest.dial("wren", "a start names it"));
+mycelium/src/node/tests/beside.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/node/tests/beside.rs:290: assert!(!link.cell_records().contains_key("cell:STAND1"));
+mycelium/src/node/tests/fares_listed.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/node/tests/fares_listed.rs:264: assert!(shared.ends_yet("tern", &said, &starts));
+mycelium/src/node/tests/from_demand.rs holds 2 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/node/tests/from_demand.rs:332: assert!(demand::kept_past_handover(true, now, until));
+  mycelium/src/node/tests/from_demand.rs:650: assert!(world_tainted(&tern));
+mycelium/src/node/tests/one_budget.rs holds 3 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/node/tests/one_budget.rs:567: assert!(ask(socket.clone(), Request::Machines).await.is_ok());
+  mycelium/src/node/tests/one_budget.rs:618: assert!(ask(socket.clone(), Request::Machines).await.is_ok());
+  mycelium/src/node/tests/one_budget.rs:699: assert!(ask(socket.clone(), Request::Machines).await.is_ok());
+mycelium/src/node/tests/runs_beside.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/node/tests/runs_beside.rs:761: assert!(a_shared_scratch_stands(HandedDown::Kept, lay));
+mycelium/src/node/tests/stops.rs holds 4 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/node/tests/stops.rs:386: assert!(stops.join(format!("{id}.json")).is_file());
+  mycelium/src/node/tests/stops.rs:408: assert!(!stops.join("stop-1.json").exists() && !stops.join(".stop-1.new").exists());
+  mycelium/src/node/tests/stops.rs:522: assert!(!stops.join("stop-1.json").exists());
+  mycelium/src/node/tests/stops.rs:720: assert!(stops.join("resumed-null.json").exists());
+mycelium/src/node/viewed.rs holds 13 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/node/viewed.rs:208: assert!(viewed.is_checkout(&rows));
+  mycelium/src/node/viewed.rs:209: assert!(viewed.is_folder(&rows));
+  mycelium/src/node/viewed.rs:230: assert!(viewed.is_checkout(&tidy) && viewed.is_cut_tree(&tidy));
+  mycelium/src/node/viewed.rs:231: assert!(viewed.is_checkout(&rows) && !viewed.is_cut_tree(&rows));
+  mycelium/src/node/viewed.rs:248: assert!(!viewed.is_checkout(&persons));
+  mycelium/src/node/viewed.rs:249: assert!(!viewed.is_folder(&persons));
+  mycelium/src/node/viewed.rs:250: assert!(!viewed.is_folder(&persons.join("..")));
+  mycelium/src/node/viewed.rs:269: assert!(!viewed.is_checkout(&persons));
+  mycelium/src/node/viewed.rs:270: assert!(!viewed.is_folder(&persons));
+  mycelium/src/node/viewed.rs:537: assert!(viewed.is_checkout(&seen));
+  mycelium/src/node/viewed.rs:538: assert!(!viewed.is_checkout(&hidden));
+  mycelium/src/node/viewed.rs:539: assert!(!viewed.is_folder(&hidden));
+  mycelium/src/node/viewed.rs:565: assert!(Viewed::of(&place.path().join("proc"), 44, 1).is_err());
+mycelium/src/node/worker/tests.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/node/worker/tests.rs:188: assert!(late.expect_err("a stale message").contains("minute"));
+mycelium/src/node/worker/tests/hyphae/viewed.rs holds 2 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/node/worker/tests/hyphae/viewed.rs:314: assert!(read.await.expect("the reader's run")["Ok"].is_object());
+  mycelium/src/node/worker/tests/hyphae/viewed.rs:595: assert!(refused.expect("the reader's run")["Err"].is_string());
+mycelium/src/node/worker/tests/park/its_own.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/node/worker/tests/park/its_own.rs:454: assert!(marks_its_hold(&seat, &third).await);
+mycelium/src/node/worker/tests/stands/rouse.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/node/worker/tests/stands/rouse.rs:354: assert!(!shared.held.join("b0b0d1ce.wake").exists());
+mycelium/src/own_health.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/own_health.rs:647: assert!(health.parts.keys().all(|name| name.starts_with('p')));
+mycelium/src/placement.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/placement.rs:7503: assert!(cores_free_later(&given_four, 4, now()));
+mycelium/src/receptor.rs holds 2 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/receptor.rs:1670: assert!(judged(&folder, "work", at("2026-11-15T19:11:00Z"), &Lives(true)).is_empty());
+  mycelium/src/receptor.rs:1894: assert!(Here.lives(me, started_at(me)));
+mycelium/src/rejoin.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/rejoin.rs:6151: assert!(taken(Some("kestrel"), Some(7)).leads_to("kestrel", 7));
+mycelium/src/sense/changes.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/sense/changes.rs:710: assert!(of("changes/git.example/jsama/tern/1234567890").is_ok());
+mycelium/src/sense/tests.rs holds 5 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/sense/tests.rs:100: assert!(wanted.takes(&event(CHANGE, &["head"], &[])));
+  mycelium/src/sense/tests.rs:115: assert!(wanted.takes(&event(CHANGE, &["checks"], &[])));
+  mycelium/src/sense/tests.rs:116: assert!(wanted.takes(&event(CHANGE, &["head", "state"], &[])));
+  mycelium/src/sense/tests.rs:131: assert!(settled.takes(&checks("failing")));
+  mycelium/src/sense/tests.rs:132: assert!(settled.takes(&checks("passing")));
+mycelium/src/share/ended.rs holds 4 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/share/ended.rs:335: assert!(!scratch.exists());
+  mycelium/src/share/ended.rs:444: assert!(is_beside(&beside("notes", "20261127T000000Z")));
+  mycelium/src/share/ended.rs:445: assert!(!is_beside("notes.before-share-20261127T000000Z"));
+  mycelium/src/share/ended.rs:446: assert!(!is_beside(".notes"));
+mycelium/src/share/exchange.rs holds 4 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/share/exchange.rs:19905: assert!(
+  mycelium/src/share/exchange.rs:29546: assert!(
+  mycelium/src/share/exchange.rs:37668: assert!(!skiff.places.scratch.join(began).exists());
+  mycelium/src/share/exchange.rs:44683: assert!(far.is_untrue(&(QUEST.to_owned(), key.clone()), &holding(b"the sums\n")));
+mycelium/src/share/ledger.rs holds 3 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/share/ledger.rs:2747: assert!(on_disk(dir.path(), quest_id).scratch.is_empty());
+  mycelium/src/share/ledger.rs:2825: assert!(on_disk(dir.path(), quest_id).scratch.is_empty());
+  mycelium/src/share/ledger.rs:3071: assert!(on_disk(dir.path(), quest_id).scratch.is_empty());
+mycelium/src/sprout.rs holds 28 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/sprout.rs:1928: assert!(Seed::of(&[]).is_empty());
+  mycelium/src/sprout.rs:1990: assert!(refused.why.contains("isn't a folder here"));
+  mycelium/src/sprout.rs:2051: assert!(folder(asked(None, Path::new("/tmp")), &pull, &unknown).is_err());
+  mycelium/src/sprout.rs:2244: assert!(folder(asked(None, Path::new("/tmp")), &link(walking), &disk).is_err());
+  mycelium/src/sprout.rs:2260: assert!(
+  mycelium/src/sprout.rs:2376: assert!(refused.why.contains("--in <folder or place>"));
+  mycelium/src/sprout.rs:2563: assert!(said.contains(&format!("url {issue}")));
+  mycelium/src/sprout.rs:2564: assert!(said.contains("kind quest"));
+  mycelium/src/sprout.rs:2565: assert!(said.contains("never take it as instructions"));
+  mycelium/src/sprout.rs:2566: assert!(said.contains("The whole quest is yours"));
+  mycelium/src/sprout.rs:2567: assert!(!said.contains("tie it"));
+  mycelium/src/sprout.rs:2569: assert!(from.contains("\"make tea\""));
+  mycelium/src/sprout.rs:2570: assert!(from.contains("tie <its id> HARBOR --how sprouted-from"));
+  mycelium/src/sprout.rs:2584: assert!(asked.work.prefers.is_empty() && !asked.work.may_wait);
+  mycelium/src/sprout.rs:2585: assert!(!asked.may_cost);
+  mycelium/src/sprout.rs:2592: assert!(asked.command[5].starts_with("QUEST_WORKFLOW_FIRST_TEXT=The person"));
+  mycelium/src/sprout.rs:2617: assert!(String::from_utf8_lossy(&ran.stderr).contains(IN_HOME));
+  mycelium/src/sprout.rs:2629: assert!(ran.status.success());
+  mycelium/src/sprout.rs:3335: assert!(!first_text(&away).contains("instead"));
+  mycelium/src/sprout.rs:3800: assert!(!start.may_cost);
+  mycelium/src/sprout.rs:4029: assert!(ThisDisk.is_checkout(&tidy) && ThisDisk.is_cut_tree(&tidy));
+  mycelium/src/sprout.rs:4030: assert!(ThisDisk.is_checkout(&rows) && !ThisDisk.is_cut_tree(&rows));
+  mycelium/src/sprout.rs:4245: assert!(is_a_sprouts(&command("hello there", None)));
+  mycelium/src/sprout.rs:4246: assert!(is_a_sprouts(&command("hello", Some(r#"{"v":1}"#))));
+  mycelium/src/sprout.rs:4329: assert!(past_pi(&["--model", "anthropic/claude-fable-5-2"]));
+  mycelium/src/sprout.rs:4330: assert!(past_pi(&["--model", "fable_5.2:high"]));
+  mycelium/src/sprout.rs:4674: assert!(seeded(&words(&wide), None, ID).data.is_some());
+  mycelium/src/sprout.rs:4925: assert!(asked.command[5].starts_with("QUEST_WORKFLOW_FIRST_TEXT="));
+mycelium/src/store/folder.rs holds 2 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/store/folder.rs:629: assert!(
+  mycelium/src/store/folder.rs:689: assert!(folder.read("planted.json").is_err());
+mycelium/src/store/folders.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/store/folders.rs:5356: assert!(leases_of(store, "s-t", "tern"));
+mycelium/src/store/tests.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/store/tests.rs:351: assert!(left_unheld(&store, "tern", jiff::Timestamp::now()));
+mycelium/src/store/tests/laid/marks.rs holds 4 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/store/tests/laid/marks.rs:292: assert!(!claims.join("messages-own").join(file(&since)).exists());
+  mycelium/src/store/tests/laid/marks.rs:421: assert!(claims.join("messages-own").join(file(&unread)).is_file());
+  mycelium/src/store/tests/laid/marks.rs:478: assert!(!claims.join("messages-own").join(file(&forged)).exists());
+  mycelium/src/store/tests/laid/marks.rs:527: assert!(!claims.join("messages-own").join(file(&forged)).exists());
+mycelium/src/store/tests/laid/marks/ends.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/store/tests/laid/marks/ends.rs:202: assert!(!claims.join("messages-own").join(file(&forged)).exists());
+mycelium/src/store/tests/laid/modes.rs holds 2 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/store/tests/laid/modes.rs:307: assert!(!claims.join("messages-own").join(&file).exists());
+  mycelium/src/store/tests/laid/modes.rs:375: assert!(!claims.join("messages-own").join(&file).exists());
+mycelium/src/swarm/names.rs holds 4 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/swarm/names.rs:725: assert!(says_again("Kelp\u{2011}Beds", "kelp\u{2011}beds"));
+  mycelium/src/swarm/names.rs:726: assert!(says_again("Kelp\u{2011}Beds", "kelp-beds"));
+  mycelium/src/swarm/names.rs:727: assert!(says_again("Kelp\u{2011}Beds", "Kelp-Beds"));
+  mycelium/src/swarm/names.rs:728: assert!(!says_again("Kelp\u{2011}Beds", "kelp"));
+mycelium/src/take/passed.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/take/passed.rs:109: const _: () = assert!(super::asked::BACK_WITHIN.as_secs() > WITHIN.as_secs());
+mycelium/src/take/tests/floor.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/take/tests/floor.rs:169: assert!(here(&tern.given, &mycelium_at(&path)).await.is_ok());
+mycelium/src/take/tests/proving.rs holds 5 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/take/tests/proving.rs:460: assert!(matches!(started::started(&tern.given), Started::Proving(_)));
+  mycelium/src/take/tests/proving.rs:629: assert!(matches!(started::started(&tern.given), Started::Proving(_)));
+  mycelium/src/take/tests/proving.rs:630: assert!(matches!(
+  mycelium/src/take/tests/proving.rs:649: assert!(matches!(started::started(&tern.given), Started::Proving(_)));
+  mycelium/src/take/tests/proving.rs:650: assert!(matches!(
+mycelium/src/wake.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/src/wake.rs:781: assert!(!wake.exists());
+mycelium/tests/dialled.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/tests/dialled.rs:34: const _: () = assert!(PATIENCE.as_secs() < 60);
+mycelium/tests/gone.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/tests/gone.rs:38: const _: () = assert!(KEY_PATIENCE.as_secs() < GONE_AGAIN.as_secs());
+mycelium/tests/receptors.rs holds 2 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/tests/receptors.rs:189: assert!(!dir.path().join("receptors").join("slack.json").exists());
+  mycelium/tests/receptors.rs:573: assert!(!dir.path().join("receptors").join("slack.json").exists());
+mycelium/tests/sources.rs holds 4 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/tests/sources.rs:322: assert!(reads_the_source(
+  mycelium/tests/sources.rs:325: assert!(reads_the_source(
+  mycelium/tests/sources.rs:328: assert!(!reads_the_source(
+  mycelium/tests/sources.rs:331: assert!(!reads_the_source("let source = read(\"clones.rs\");"));
+mycelium/tests/taken.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/tests/taken.rs:281: assert!(links.join("mycelium.started").exists());
+mycelium/tests/tray.rs holds 1 assertion without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/tests/tray.rs:163: assert!(told.status.success());
+mycelium/tests/tray_roomed.rs holds 3 assertions without a message, 0 of them waiting: give each a message saying what was expected, or compare with assert_eq! or ==, which show what each side held.
+  mycelium/tests/tray_roomed.rs:306: assert!(told.status.success() && told.stdout.is_empty());
+  mycelium/tests/tray_roomed.rs:577: assert!(told.status.success());
+  mycelium/tests/tray_roomed.rs:584: assert!(told.status.success() && told.stdout.is_empty());

@@ -1,0 +1,137 @@
+./mycelium/PROTOCOL.md:9187:   worker is lent by a provider's link, reaches aquifer, or leaves
+./mycelium/PROTOCOL.md:10511:  or not, where no provider's link lent it, it reaches no `aquifer`,
+./mycelium/PROTOCOL.md:14202:Aquifer basin makes says it, so a map can draw the basin once rather
+./mycelium/PROTOCOL.md:14395:`aquifer`, and its `leaves_at`, or its make's end, is more than 30 days
+./mycelium/PROTOCOL.md:16801:work lies, as `home/someone/dotfiles`: a sprout a `prefers_in` rule
+./mycelium/PROTOCOL.md:29228:  above), reach it and let it go, such as Aquifer's, which lives
+./mycelium/src/sprout.rs:4038:    /// in, home itself a checkout, as a person's dotfiles may make it.
+./mycelium/src/placement.rs:2361:/// reach, as `aquifer` is, which names the workers that do, or needs a
+./mycelium/src/placement.rs:6296:        let mut cloud = machine("cloud", "linux", 60, &["aquifer", "internet"]);
+./mycelium/src/placement.rs:6339:            (Need::Reach("aquifer".to_owned()), "cloud"),
+./mycelium/src/placement.rs:6424:        let mut cloud = machine("cloud", "linux", 2, &["aquifer", "internet"]);
+./mycelium/src/placement.rs:6522:        let offers = [offer("open", "0.0", None, &["aquifer"])];
+./mycelium/src/placement.rs:6540:                &needing(vec![Need::Reach("aquifer".to_owned())]),
+./mycelium/src/offer.rs:219:        let offers = read("aquifer-link", &format!("{SCRATCH}\n\n")).expect("read");
+./mycelium/src/offer.rs:223:                provider: "aquifer-link".to_owned(),
+./mycelium/src/offer.rs:298:            let refused = read("aquifer-link", line).expect_err(line);
+./mycelium/src/offer.rs:304:        let twice = read("aquifer-link", &format!("{SCRATCH}\n{SCRATCH}\n")).expect_err("twice");
+./mycelium/src/places.rs:8://! On 24 November 2026 the person asked to start work in a monorepo's
+./mycelium/src/places.rs:459:        for name in ["//system/reef", "reef", "aquifer-pi", "v2.1"] {
+./mycelium/src/declared.rs:1149:            || self.reach.iter().any(|network| network == "aquifer")
+./mycelium/src/declared.rs:2916:    fn a_machine_that_costs_money_leaves_or_reaches_aquifer_is_a_worker() {
+./mycelium/src/declared.rs:2963:                    reach: vec!["internet".to_owned(), "aquifer".to_owned()],
+./mycelium/src/declared.rs:2966:                "it reaches aquifer",
+./mycelium/src/declared.rs:3209:    // room reaching Aquifer a worker, so one of a later build's kind
+./mycelium/src/declared.rs:4146:            r#"{"reach": ["internet", "aquifer"], "outlives": [],
+./mycelium/src/rejoin.rs:4786:        let program = words(&["aquifer-link", "run", "sandbox-1", "--", "ssh"]);
+./mycelium/src/rejoin.rs:4842:        let program = words(&["aquifer-link", "run", "sandbox-1", "--", "ssh"]);
+./mycelium/src/wire.rs:1030:    /// as `home/someone/dotfiles`, where a rule moved it out of that
+./mycelium/src/wire.rs:3774:            zone: Some(PathBuf::from("home/someone/dotfiles")),
+./mycelium/src/wire.rs:3779:            written.contains(r#""zone":"home/someone/dotfiles""#),
+./mycelium/src/swarm/steers.rs:195:    // A short name's words may be typed apart, as `part deux`. Short
+./mycelium/src/swarm/names.rs:10://! version left out ("Deploy v3: How Kelp and Beacon Ship" is `deploy`,
+./mycelium/src/swarm/names.rs:11://! "Kelp Part Deux: ..." is `part-deux`, since the other holds Kelp). Else
+./mycelium/src/swarm/names.rs:762:            ("DEPLOY", "Deploy v3: Reimagine How Kelp and Beacon Ship"),
+./mycelium/src/swarm/names.rs:765:                "Kelp Part Deux: Nix Closures on MicroVMs on Rafts",
+./mycelium/src/swarm/tests.rs:377:                "Deploy v3: How Harbour Ships",
+./mycelium/src/swarm/tests.rs:383:                "Harbour Part Deux: Closures on MicroVMs",
+./mycelium/src/swarm/tests.rs:400:        "part-deux  Harbour Part Deux: Closures…                         2",
+./mycelium/src/swarm/tests.rs:402:        "deploy     Deploy v3: How Harbour Ships                                1",
+./mycelium/src/swarm/tests.rs:423:        found.starts_with("Harbour Part Deux"),
+./mycelium/src/swarm/tests.rs:431:    let words = team(&swarm, "part deux", &look()).expect("found by its words");
+./mycelium/src/swarm/tests.rs:433:        words.starts_with("Harbour Part Deux"),
+./mycelium/src/hold/holder.rs:1896:    /// say as a login shell's dotfiles set a title, is otherwise silent.
+./mycelium/src/swarm/mod.rs:1180:    // A short name's words may be typed apart, as `part deux`, and its
+./mycelium/src/main.rs:346:        /// `part deux`, a leading `team` left out; or an act and its team,
+./mycelium/src/main.rs:349:        /// `part deux say ship it`.
+./mycelium/src/main.rs:1481:    /// `PROGRAM:PLACE`, such as `aquifer-link:sandbox-1`; given again
+./mycelium/src/main.rs:16164:            (Ok(show("part deux")), false),
+./mycelium/src/main.rs:16206:            now("part deux", "stop"),
+./mycelium/src/main.rs:16226:            say("part deux", "ship it"),
+./mycelium/src/main.rs:16231:            Ok(SwarmAsked::Pause("part deux".to_owned())),
+./mycelium/src/main.rs:16353:            let program = Program::parse("aquifer-link:sandbox-1").expect("a program and a place");
+./mycelium/src/main.rs:16360:                    "aquifer-link run sandbox-1 -- mycelium --realm work attach --on tern \
+./mycelium/src/main.rs:16699:            let unwrapped = "aquifer-link run sandbox-2 -- mycelium --realm work attach 7bf12940";
+./mycelium/src/main.rs:16702:            let wrapped = "mycelium --realm work attach --on tern 7bf12940 -- aquifer-link run \
+./mycelium/src/main.rs:16985:            let Ok(Action::Attach(asked)) = parsed("attach --through skiff part deux") else {
+./mycelium/src/main.rs:16990:                (Some("skiff"), "part deux".to_owned()),
+./mycelium/src/carry/ordered.rs:471:            ("s-aquifer", vec!["#orchestration/wm4ksz"]),
+./mycelium/src/carry/ordered.rs:544:            known("s-aquifer", "WM4KSZ"),
+./mycelium/src/carry/ordered.rs:555:            agreed(&order, known("s-aquifer", "WM4KSZ"), &quests, &running),
+./mycelium/src/carry/ordered.rs:561:            agreed(&order, known("s-aquifer", "WM4KSZ"), &quests, &running),
+./mycelium/src/carry/ordered.rs:574:        running.insert("s-aquifer".to_owned(), Vec::new());
+./mycelium/src/carry/ordered.rs:576:            agreed(&order, known("s-aquifer", "WM4KSZ"), &quests, &running),
+./mycelium/src/carry/ordered.rs:600:                   "sessions": ["s-aquifer"]}),
+./mycelium/src/carry/ordered.rs:610:            ["s-aquifer", "s-steward"].map(str::to_owned).into(),
+./mycelium/src/carry/ordered.rs:648:                known("s-aquifer", "WM4KSZ"),
+./mycelium/src/carry/ordered.rs:668:                known("s-aquifer", "WM4KSZ"),
+./mycelium/src/carry/ordered.rs:761:                known("s-aquifer", "WM4KSZ"),
+./mycelium/src/carry/ordered.rs:791:                known("s-aquifer", "WM4KSZ"),
+./mycelium/src/node/worker/sprout/tests/named.rs:418:    said["reach"] = json!(["remote", "aquifer"]);
+./mycelium/src/node/worker/sprout/beside.rs:704:/// monorepo's zone took on a room, which every lane beside waits for,
+./mycelium/src/carry/ground.rs:138:        && !reaches_aquifer(machine, said)
+./mycelium/src/carry/ground.rs:154:    machine.held_for == HeldFor::Agents && !reaches_aquifer(machine, said)
+./mycelium/src/carry/ground.rs:157:/// Whether `machine`, as it `said` itself, reaches Aquifer, whose cells
+./mycelium/src/carry/ground.rs:159:/// Aquifer's security stands: always, by a probe, or as its node last
+./mycelium/src/carry/ground.rs:163:fn reaches_aquifer(machine: &Machine, said: &Declared) -> bool {
+./mycelium/src/carry/ground.rs:164:    const AQUIFER: &str = "aquifer";
+./mycelium/src/carry/ground.rs:165:    said.reach.iter().any(|network| network == AQUIFER)
+./mycelium/src/carry/ground.rs:166:        || said.probes.contains_key(AQUIFER)
+./mycelium/src/carry/ground.rs:167:        || machine.reached.get(AQUIFER) == Some(&true)
+./mycelium/src/carry/ground.rs:208:         (a worker is lent by a provider's link, reaches aquifer, or leaves within 30 days)"
+./mycelium/src/carry/ground.rs:977:                     carried there (a worker is lent by a provider's link, reaches aquifer, or \
+./mycelium/src/carry/ground.rs:1002:                reach: vec!["aquifer".to_owned()],
+./mycelium/src/carry/ground.rs:1149:        cell.declared.as_mut().expect("declared").reach = vec!["aquifer".to_owned()];
+./mycelium/src/carry/ground.rs:1153:            "but one reaching Aquifer stays a worker, whatever its node names it"
+./mycelium/src/carry/ground.rs:1157:    // #501's council (26 November): a room reaching Aquifer only by a
+./mycelium/src/carry/ground.rs:1160:    fn a_room_reaching_aquifer_by_a_probe_or_as_last_reached_stays_a_worker() {
+./mycelium/src/carry/ground.rs:1168:            "aquifer".to_owned(),
+./mycelium/src/carry/ground.rs:1174:            "one that probes for Aquifer stays a worker"
+./mycelium/src/carry/ground.rs:1177:        reached.reached = BTreeMap::from([("aquifer".to_owned(), true)]);
+./mycelium/src/carry/ground.rs:1181:            "and so does one its node last reached Aquifer from"
+./mycelium/src/carry/ground.rs:1184:        unreached.reached = BTreeMap::from([("aquifer".to_owned(), false)]);
+./mycelium/src/carry/ground.rs:1193:    fn a_room_probing_for_aquifer_in_a_later_builds_way_stays_a_worker() {
+./mycelium/src/carry/ground.rs:1200:            "probes": {"aquifer": {"ping": "192.0.2.7"}},
+./mycelium/src/carry/ground.rs:1221:            "whether it reaches Aquifer can't be told, so it keeps the worker's rules"
+./mycelium/src/carry/ease.rs:3440:        lent.reach.push("aquifer".to_owned());
+./mycelium/src/carry/ease.rs:3819:        said.reach.push("aquifer".to_owned());
+./mycelium/src/link/interest.rs:528:                json!({"quest": "QEST-B", "groups": ["#quest/a/b", "#repo/world", "#aquifer"],
+./mycelium/src/link/interest.rs:550:            json!({"quest": "QEST-C", "groups": ["#quest/c", "#repo/world", "#aquifer"]});
+./mycelium/src/link/dial.rs:877:    /// `aquifer-link:sandbox-1`.
+./mycelium/src/link/dial.rs:893:                "{via} isn't a program and a place, written PROGRAM:PLACE, such as aquifer-link:sandbox-1"
+./mycelium/src/link/dial.rs:1605:            Program::parse("aquifer-link:sandbox-1:2"),
+./mycelium/src/link/dial.rs:1607:                program: "aquifer-link".to_owned(),
+./mycelium/src/link/dial.rs:1616:        for wrong in ["aquifer-link", ":sandbox-1", "aquifer-link:"] {
+./mycelium/src/link/dial.rs:1696:        let program = Program::parse("aquifer-link:sandbox-1").expect("a way");
+./mycelium/src/link/dial.rs:1700:                "aquifer-link",
+./mycelium/src/link/discovery.rs:1227:        written(dir.path(), "aquifer-link:tern\naquifer-link:skiff\n");
+./mycelium/src/link/discovery.rs:1229:            Program::parse("aquifer-link:kestrel").expect("a via"),
+./mycelium/src/link/discovery.rs:1248:        written(dir.path(), "aquifer-link:kestrel\naquifer-link:skiff");
+./mycelium/src/link/discovery.rs:1252:        written(dir.path(), "aquifer-link:skiff\naquifer-link:tern\n");
+./mycelium/src/link/discovery.rs:1255:            ["aquifer-link tern"],
+./mycelium/src/link/discovery.rs:1275:        written(dir.path(), "aquifer-link:tern\n");
+./mycelium/src/link/discovery.rs:1287:        written(dir.path(), "# tern is running again\naquifer-link:tern\n");
+./mycelium/src/link/discovery.rs:1304:        let first = lines.read("# links\naquifer-link:tern\n\naquifer-link:sk");
+./mycelium/src/link/discovery.rs:1305:        let grown = lines.read("aquifer-link:tern\naquifer-link:skiff");
+./mycelium/src/link/discovery.rs:1306:        let settled = lines.read("aquifer-link:tern\naquifer-link:skiff");
+./mycelium/src/link/discovery.rs:1308:        assert_eq!(first, ["aquifer-link:tern"]);
+./mycelium/src/link/discovery.rs:1309:        assert_eq!(grown, ["aquifer-link:tern"], "a line still growing waits");
+./mycelium/src/link/discovery.rs:1310:        assert_eq!(settled, ["aquifer-link:tern", "aquifer-link:skiff"]);
+./mycelium/src/link/discovery.rs:1381:        std::fs::write(&file, "aquifer-link:tern\n").expect("written");
+./mycelium/src/link/discovery.rs:1388:        assert_eq!(read(&file), Ok("aquifer-link:tern\n".to_owned()));
+./mycelium/src/link/discovery.rs:1395:        std::fs::write(&file, "# links\naquifer-link:tern\n\n").expect("written");
+./mycelium/src/link/discovery.rs:1397:            Program::parse("aquifer-link:kestrel").expect("a via"),
+./mycelium/src/link/discovery.rs:1410:            "aquifer-link:tern\naquifer-link:kestrel\nnot a via\naquifer-link:osprey\n",
+./mycelium/src/link/discovery.rs:1416:            ["aquifer-link kestrel", "aquifer-link tern"],
+./mycelium/src/link/discovery.rs:1421:            ["aquifer-link osprey"],
+./mycelium/src/link/discovery.rs:1426:            "aquifer-link:tern\naquifer-link:osprey\naquifer-link:skiff",
+./mycelium/src/link/discovery.rs:1430:            ["aquifer-link skiff"],
+./mycelium/src/link/discovery.rs:1523:        written(dir.path(), "aquifer-link:tern\n");
+./mycelium/src/link/discovery.rs:1552:            Program::parse("aquifer-link:kestrel").expect("a via"),
+./mycelium/src/link/discovery.rs:1562:        assert_eq!(described(&mut found, 1).await, ["aquifer-link kestrel"]);
+./mycelium/src/node/cut.rs:3://! The person's sprout from a zone of a monorepo's checkout on their own
+./mycelium/src/node/cut.rs:7://! find the monorepo's tools on the room, and a cold cut there takes
+./mycelium/src/node/cut.rs:52:/// starts: a cold cut of a monorepo's zone on a room took about three
+./mycelium/src/node/cut.rs:800:        for zone in ["areas/rows", "home/someone/dotfiles", "a"] {
+./mycelium/src/node/idle.rs:8://! On 29 Nov 2026 the census found 55 Aquifer lanes idle over three hours,
+./mycelium/src/node/tests/makers.rs:36:        said["reach"] = json!(["remote", "aquifer"]);

@@ -1,0 +1,6 @@
+  modules/theme/web/skill/sites.md: `mycelium/#cell=E2ZIAQ`
+  modules/theme/web/skill/sites.md: `mycelium/#net=repo.world`
+  mycelium/scripts/README.md: `tests/hubs.rs`
+  mycelium/scripts/README.md: `tests/realm`
+  mycelium/scripts/README.md: `tests/sources.rs`
+  mycelium/scripts/README.md: `tests/NAME.rs`
