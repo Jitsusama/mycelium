@@ -11838,9 +11838,11 @@ mod tests {
         }
     }
 
-    // The same in a closed leases folder, here one another account
-    // may write in: neither the file there nor the node's own copy of
-    // it is written.
+    // In a closed leases folder, here one another account may write
+    // in, a holding heard three times more as it stands has neither
+    // the file there nor the node's own copy of it written. The mode
+    // is judged there, and a file made loose is written again, as
+    // the case of a file or copy that fell holds.
     #[test]
     fn in_a_shared_folder_a_carried_holding_heard_again_as_it_stands_is_written_by_nothing() {
         let (_dir, store, leases, own) = room();
@@ -11863,10 +11865,14 @@ mod tests {
     // What the count is for, with a watch standing as on a node whose
     // links ask what crosses: the reading two clones took before the
     // hearings is the one each is handed after, so the folder was not
-    // listed and read again for them. Each reading is waited on by
-    // what the watch tells: the first is of an empty folder, and the
-    // session's own holding shows in the next only once the watch has
-    // told of its file.
+    // listed and read again for them. The first reading is of an
+    // empty folder, so the session's own holding shows in the second
+    // only once the watch has told of its file. The third is taken
+    // once the far holding is laid and is another reading than the
+    // second, though no holding that names a machine shows in what
+    // is read: whichever of the store's own write and the watch's
+    // word of that file sees it first moves the count, the other
+    // finds it seen, and the assert tells neither from the other.
     #[tokio::test]
     async fn a_carried_holding_heard_again_as_it_stands_has_the_kept_reading_served_on() {
         let (_dir, store, leases) = own_leases();
@@ -11879,10 +11885,15 @@ mod tests {
         read_once_by_both(&clones, 0, "the folder is read with no holding in it").await;
         let own = json!({"session": "here", "leases": [flake.clone()]});
         write_over(&leases, "here", &own);
-        read_once_by_both(&clones, 1, "the watch tells of the session's own holding").await;
+        let told =
+            read_once_by_both(&clones, 1, "the watch tells of the session's own holding").await;
         let list = [flake];
         (store.put_leases("s-far", "osprey", &list)).expect("kept");
-        let kept = read_once_by_both(&clones, 1, "one reading with the far holding kept").await;
+        let kept = read_once_by_both(&clones, 1, "one reading once the far holding is laid").await;
+        assert!(
+            !Arc::ptr_eq(&told, &kept),
+            "a holding the store wrote has the folder read again"
+        );
         for _ in 0..3 {
             (store.put_leases("s-far", "osprey", &list)).expect("heard again");
         }
@@ -11901,7 +11912,8 @@ mod tests {
     // tells one for another list, for a holding let go, and for a
     // holding of this machine's own heard with the very list from the
     // machine its session is now carried from, which then names that
-    // machine.
+    // machine. The folders store's count is held by a case of its
+    // own.
     #[test]
     fn the_fake_tells_no_one_of_a_carried_holding_heard_again_as_it_stands() {
         let store = crate::store::memory::Memory::default();
