@@ -3953,25 +3953,12 @@ git add src
 git commit -q -m owes-tests
 owing_head=$(git rev-parse HEAD)
 owing=$(trained "${many_on}" "${owing_head}")
-# What follows is dated by this clock read and judged by the
-# landing's own, some pushes and a train's making later: the word
-# ahead stays over thirty minutes ahead for an hour of that, and
-# the one too old to ride stays under thirty minutes back for 290
-# seconds, the script's two bounds being 300 apart. Until the
-# change after 11 December 2026's twelfth they were dated 1900
-# ahead and 1600 back, so the case went red, by a room's load
-# alone, where 100 seconds passed between the two reads.
-many_at=$(date +%s)
 aged_head=$(adds_more "${many_on}" aged)
-aged=$(trained "${many_on}" "${aged_head}" "$((many_at - 1510))")
 spent_head=$(adds_more "${many_on}" spent)
-spent=$(trained "${many_on}" "${spent_head}" "$((many_at - 1900))")
 ahead_head=$(adds_more "${many_on}" dated-ahead)
-ahead_word=$(trained "${many_on}" "${ahead_head}" "$((many_at + 5400))")
 misnamed_head=$(adds_more "${many_on}" misnamed)
 misnamed=$(trained "${many_on}" "${misnamed_head}")
-for each in "${clashes}" "${owing}" "${aged}" "${spent}" "${theirs}" \
-  "${ahead_word}"; do
+for each in "${clashes}" "${owing}" "${theirs}"; do
   says "${each}"
 done
 # A name is its pusher's to choose: one a shell would run is neither
@@ -3999,13 +3986,34 @@ exec "${real_git}" "\$@"
 ODD
 chmod +x "${work}/odd-held/git"
 git push -q origin "${misnamed}:refs/heads/landing/not-its-id" \
-  "${spent}:refs/heads/landing/old-and-misnamed" \
-  "${misnamed}:refs/heads/${run_me}" "${spent}:refs/heads/${run_spent}"
+  "${misnamed}:refs/heads/${run_me}"
 rode goes "riding ${many_head:0:12}" "a train is made that will carry some" \
   make "${many_head}"
 kept=$(made)
 pass "${kept}"
 peer_moves > /dev/null
+# What follows is dated by this clock read and judged by the
+# landing's own: the word ahead stays over thirty minutes ahead
+# for an hour of that, and the one too old to ride stays under
+# thirty minutes back for 290 seconds, the script's two bounds
+# being 300 apart, and too old while this clock isn't set back
+# over 10. So the clock is read here, with one push alone between
+# it and the landing: a making reads no word of origin's, and a
+# landing reads them all. Until the change after 11 December
+# 2026's twelfth they were dated 1900 ahead and 1600 back, and
+# until the one after its fourteenth the clock was read before
+# seven pushes, the making, its pass and a peer's move, so the
+# case went red, by a room's load alone, where those took 100
+# seconds and then 290.
+many_at=$(date +%s)
+aged=$(trained "${many_on}" "${aged_head}" "$((many_at - 1510))")
+spent=$(trained "${many_on}" "${spent_head}" "$((many_at - 1900))")
+ahead_word=$(trained "${many_on}" "${ahead_head}" "$((many_at + 5400))")
+git push -q origin "${aged}:refs/heads/landing/${aged}" \
+  "${spent}:refs/heads/landing/${spent}" \
+  "${ahead_word}:refs/heads/landing/${ahead_word}" \
+  "${spent}:refs/heads/landing/old-and-misnamed" \
+  "${spent}:refs/heads/${run_spent}"
 PATH="${work}/odd-held:${PATH}" \
   rode goes "1 riders on passes said on origin, not kept here: ${left_head}, of" \
   "a landing carries the one head that may ride" land "${kept}"
