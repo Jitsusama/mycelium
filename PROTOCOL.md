@@ -21974,9 +21974,11 @@ share with other lines this socket says.
 Who reads is judged as an end is, by the hold the kernel shows the
 connection's process below here, never by what it says, and only while
 that process is the one that connected: the node reads when it started
-as the connection opens and again once all else is judged, and refuses
-one whose start differs or can't be read, since a process's number is
-taken again once it ends. As the node starts a hold it writes the fence
+as the connection opens and again once that hold and its fence are
+read, and refuses one whose start differs or can't be read in words
+that say nothing read of that hold, since a process's number is taken
+again once it ends; a node that reads no process's start says what it
+read of the hold first. As the node starts a hold it writes the fence
 it started it in to `<id>.fenced` beside the hold's record, `"none"`,
 `"fence"` or `"strict"`, and it reads that back only where it is the
 node's word alone: where its sessions run as an account of their own,

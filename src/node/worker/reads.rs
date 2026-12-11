@@ -205,9 +205,30 @@ pub(super) fn reader<S: Store>(shared: &Shared<S>, asker: Asker) -> Result<(Stri
 }
 
 /// [`reader`], saying nothing to the node's log.
+///
+/// The process judged is the one that connected only where it started
+/// when that one did, read again once its hold and fence are, so one
+/// that took a dead asker's number as any of that was read is refused
+/// too. Where the node reads when a process began, such a one is told
+/// nothing read of the hold its number names now. Where it reads no
+/// start, as on a Mac, the number is all there is: what is read of
+/// its hold is said first, and no hold reads the realm.
 fn judged<S: Store>(shared: &Shared<S>, (pid, started): Asker) -> Result<(String, Kind), String> {
-    let held = own::hold_of(&shared.held, pid, &shared.processes)?;
     let alone = "so it reads its own machine's cells alone";
+    let fenced = fenced(shared, pid, alone);
+    if started.is_some() && super::super::started_at(Some(pid), &shared.processes) == started {
+        return fenced;
+    }
+    if !own::reads_starts(&shared.processes) {
+        fenced?;
+    }
+    Err(format!("{}, {alone}", own::TAKEN))
+}
+
+/// The hold process `pid` runs in and the fence this node said it started
+/// in, where one so fenced reads the realm; or why it reads `alone`.
+fn fenced<S: Store>(shared: &Shared<S>, pid: i32, alone: &str) -> Result<(String, Kind), String> {
+    let held = own::hold_of(&shared.held, pid, &shared.processes)?;
     if !shared.starts_apart {
         return Err(format!(
             "this node's sessions run as its own account, which may write what says {held}'s \
@@ -241,15 +262,6 @@ fn judged<S: Store>(shared: &Shared<S>, (pid, started): Asker) -> Result<(String
             ));
         }
     };
-    // The process judged is the one that connected only where it started
-    // when that one did: read again now that all else is judged, as the
-    // node's own socket does, so one that took a dead asker's number
-    // after any of it was read is refused too.
-    if started.is_none() || super::super::started_at(Some(pid), &shared.processes) != started {
-        return Err(format!(
-            "the process that asked can't be told from one that took its number since, {alone}"
-        ));
-    }
     Ok((held, kind))
 }
 
