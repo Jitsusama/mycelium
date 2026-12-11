@@ -37,6 +37,14 @@ fn of_depth(deep: usize) -> Value {
     })
 }
 
+/// How each refusal of a message for its `omni` ends as a worker's
+/// session is told it: what is taken, and whom to tell where the
+/// session didn't write it. Until 11 December 2026 each ended at its
+/// bound, and a session told so had nothing to do next.
+const ENDS: &str = "A message that says no omni isn't refused so; where its harness writes the \
+     omni and not the session, mending that is neither the session's nor the person's: tell \
+     your orchestrator, as a finding";
+
 /// What a worker is told of `said`, a message its node refuses.
 fn refused(said: &Value) -> String {
     rebuilt(said, &holding(), PID, NOW).expect_err("a message a worker can't say")
@@ -123,13 +131,16 @@ fn an_omni_that_is_no_object_or_past_a_bound_refuses_the_message() {
     ] {
         assert_eq!(
             refused(&carrying(unlike.clone())),
-            "its omni isn't an object",
+            format!("its omni isn't an object. {ENDS}"),
             "{unlike} is refused, and nothing of it said"
         );
     }
     assert_eq!(
         refused(&carrying(of_bytes(8 * 1024 + 1))),
-        "its omni is 8193 bytes as the node writes it, and a worker says one of at most 8192",
+        format!(
+            "its omni is 8193 bytes as the node writes it, and a worker says one of at most \
+             8192. {ENDS}"
+        ),
         "it says what it took and its bound, and nothing of what it held"
     );
     // Whichever of what a level holds nests deepest, the first here
@@ -137,7 +148,7 @@ fn an_omni_that_is_no_object_or_past_a_bound_refuses_the_message() {
     for deep in [of_depth(9), json!({"deep": of_depth(8), "z": "leaf"})] {
         assert_eq!(
             refused(&carrying(deep)),
-            "its omni nests 9 deep, and a worker says one at most 8 deep",
+            format!("its omni nests 9 deep, and a worker says one at most 8 deep. {ENDS}"),
             "it says how deep it nests and its bound, and nothing of what it held"
         );
     }
