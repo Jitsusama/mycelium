@@ -28390,6 +28390,9 @@ mod tests {
     mod seat_stopped;
     // And an orchestrator's ordered carry under that stop.
     mod ordered_stopped;
+    // And an agent's order of a carry once its session's carries failed
+    // their most this hour.
+    mod ordered_paced;
     // And the room beside asked before a seat is told its carry.
     mod weighed;
     // And what its maker gave that room, unread, said at a pace.

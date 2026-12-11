@@ -634,6 +634,13 @@ areas sharing one would hide one from a reader:
   the person resumes them. One it leaves to its command, another
   session of the quest standing beside, is refused the same, and
   told and left to its command once they are resumed.
+- `ordered_paced.rs`: an agent's carry of a session three of whose
+  carries from here failed within the hour. An orchestrator's order
+  and the session's own are refused in the words the limits pace
+  agents in, the session told nothing and kept in no carry. Carries
+  that failed before the hour, that didn't fail, that are dated
+  ahead, of another session or from another machine count for
+  nothing, and one the session refuses counts as failed.
 - `shown_alone.rs`: a session a room tells of the room it links
   itself. Listed on that room as its teller said it, where this node
   links neither, holds no session of that id or address and the room

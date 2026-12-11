@@ -19,7 +19,7 @@ use super::*;
 
 /// What skiff's node answers the steward's order of HARBOR's carry
 /// to tern, asked as the steward's process.
-async fn steward_orders(socket: &Path) -> Reply {
+pub(super) async fn steward_orders(socket: &Path) -> Reply {
     asks_below(socket, P7001);
     let steer = json!({"act": "ordered-carry", "to": "tern",
                        "why": "skiff is short of memory"});
@@ -48,7 +48,7 @@ async fn the_person_says(socket: &Path, act: crate::wire::StartsAct) {
 }
 
 /// How many steers HARBOR's session was handed.
-fn told_harbour(socket: &Path) -> usize {
+pub(super) fn told_harbour(socket: &Path) -> usize {
     fs::read_dir(inboxes(socket).join("HARBOR")).map_or(0, Iterator::count)
 }
 
