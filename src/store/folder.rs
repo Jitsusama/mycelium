@@ -677,4 +677,26 @@ mod tests {
         assert!(folder.read("planted.json").is_err());
         assert_eq!(folder.read("absent.json").expect("nothing there"), None);
     }
+
+    // A read refuses a file only where its volume counts more than
+    // one link for it. A volume that counts none for a file has
+    // given it no second name, so two looks at it are of one entry
+    // as much as two looks at a file of the one link.
+    #[test]
+    fn a_file_its_volume_counts_no_link_for_is_one_entry() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        fs::write(dir.path().join("one.json"), "{}").expect("laid");
+        let one = (stamp_at(&dir.path().join("one.json")).expect("looked at")).expect("there");
+        assert_eq!(one.names, 1, "a plain file here has the one link");
+        let (none, two) = (Stamp { names: 0, ..one }, Stamp { names: 2, ..one });
+
+        assert!(one.same_file(&one), "the one link");
+        assert!(!two.same_file(&one), "a second, asked of the one");
+        assert!(!one.same_file(&two), "the one, asked of a second");
+        assert!(none.same_file(&none), "no link counted, asked twice");
+        assert!(none.same_file(&one), "none counted, then the one");
+        assert!(one.same_file(&none), "the one, then none counted");
+        assert!(!none.same_file(&two), "none counted, then a second");
+        assert!(!two.same_file(&none), "a second, then none counted");
+    }
 }
