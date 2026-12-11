@@ -267,3 +267,90 @@ fn such_a_file_is_read_again_once_it_is_laid_anew_for_its_session() {
         "its stamp moved, and it is read"
     );
 }
+
+// The control: a file that says no machine, or a null one, reads as
+// a session of this machine's own and is judged as it was, whatever
+// its name. That is the file's own word, which this leaves as it is.
+#[test]
+fn a_presence_that_names_no_machine_is_read_whatever_its_name() {
+    for machine in [None, Some(Value::Null)] {
+        let (_dir, store, presence) = alone();
+        let mut own = carried("stray");
+        let fields = own.as_object_mut().expect("an object");
+        fields.remove("machine");
+        fields.extend(machine.clone().map(|null| ("machine".to_owned(), null)));
+        lay_as(&presence, "copy.json", &own, 0o644);
+
+        let held = store.presences();
+        assert_eq!(held.len(), 1, "read as it was, {machine:?}: {held:?}");
+        assert_eq!(held[0].session, "stray");
+        assert_eq!(held[0].elsewhere, None, "as this machine's own");
+    }
+    assert_eq!(
+        lines_saying("a session its name is not of"),
+        0,
+        "and nothing is said of either"
+    );
+}
+
+// The control of the put written over such a file: one named for
+// its session is skiff's word of it, and tern's is refused.
+#[test]
+fn a_put_from_another_machine_is_refused_by_a_file_named_for_its_session() {
+    let (_dir, store, presence) = alone();
+    lay_as(&presence, "tern01.json", &carried("tern01"), 0o644);
+    let laid = fs::read(presence.join("tern01.json")).expect("as laid");
+
+    let refused = (store.put_presence("tern01", "tern", &tern01()))
+        .expect_err("tern01 is skiff's session by the file named for it");
+
+    assert_eq!(refused.kind(), std::io::ErrorKind::PermissionDenied);
+    assert_eq!(
+        fs::read(presence.join("tern01.json")).expect("still there"),
+        laid,
+        "and the file is as laid"
+    );
+}
+
+// A machine that is no word makes the file no presence at all, as
+// it was, whatever its name: it is not asked whose name it bears.
+#[test]
+fn a_file_whose_machine_is_a_number_is_no_presence_under_any_name() {
+    for name in ["copy.json", "stray.json"] {
+        let (_dir, store, presence) = alone();
+        let mut odd = carried("stray");
+        odd["machine"] = json!(7);
+        lay_as(&presence, name, &odd, 0o644);
+
+        assert!(sessions_of(&store).is_empty(), "no presence as {name}");
+    }
+    assert_eq!(
+        lines_saying("a session its name is not of"),
+        0,
+        "and nothing is said of either"
+    );
+}
+
+// A volume that folds letters' case answers a name asked in another
+// case with the session's own file, so a name asked is held as its
+// session's whatever the case of its letters: skiff's word stands,
+// and tern's is refused, as it was. Here the file is laid under the
+// other case itself, which a volume that folds none reads the same.
+#[test]
+fn a_put_asked_in_other_letters_case_than_a_files_session_is_refused_as_it_was() {
+    let (_dir, store, presence) = alone();
+    lay_as(&presence, "TERN01.json", &carried("tern01"), 0o644);
+    let laid = fs::read(presence.join("TERN01.json")).expect("as laid");
+    let mut word = tern01();
+    word["session"] = json!("TERN01");
+
+    let refused = (store.put_presence("TERN01", "tern", &word))
+        .expect_err("the file answers to the name asked, and says a session of skiff's");
+
+    assert_eq!(refused.kind(), std::io::ErrorKind::PermissionDenied);
+    assert_eq!(
+        fs::read(presence.join("TERN01.json")).expect("still there"),
+        laid,
+        "and the file is as laid"
+    );
+}
