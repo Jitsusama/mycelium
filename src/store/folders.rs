@@ -11545,4 +11545,180 @@ mod tests {
             "and nothing is said of one that is read"
         );
     }
+
+    /// The number of the file that is `session`'s holding in the folder
+    /// `leases`, and when it was last written. A holding written whole
+    /// is staged beside the one that stands and renamed over it, so it
+    /// is a file of another number whatever it says.
+    fn holding_file(leases: &Path, session: &str) -> (u64, SystemTime) {
+        use std::os::unix::fs::MetadataExt;
+        let found = fs::symlink_metadata(leases.join(format!("{session}.json")))
+            .expect("the holding's file");
+        (found.ino(), found.modified().expect("its time"))
+    }
+
+    /// The count `store` moves whenever what is read of its leases
+    /// folder may have moved, which its readers go by
+    /// ([`Folders::carried_leases`]).
+    fn leases_moved(store: &Folders) -> u64 {
+        store.leased.moved.generation()
+    }
+
+    /// What `osprey`'s session `s-far` holding `leases` is kept as.
+    fn far_holding(leases: &[Value]) -> Value {
+        json!({"session": "s-far", "leases": leases, "machine": "osprey"})
+    }
+
+    // A hearing that says another list than the one that stands is
+    // written whole and told to the readers of the leases: one lease
+    // more, and the same leases in another order, which is another
+    // list as said, since nothing sorts one.
+    #[test]
+    fn a_carried_holding_heard_with_another_list_is_written_whole() {
+        let (dir, store) = store();
+        let leases = dir.path().join("mesh/leases");
+        let flake = json!({"kind": "change", "subject": "core.nix:flake.nix"});
+        let lock = json!({"kind": "change", "subject": "core.nix:flake.lock"});
+        let hear = |list: &[Value]| (store.put_leases("s-far", "osprey", list)).expect("kept");
+        hear(std::slice::from_ref(&flake));
+        for list in [[flake.clone(), lock.clone()], [lock, flake]] {
+            let (file, moved) = (holding_file(&leases, "s-far"), leases_moved(&store));
+            hear(&list);
+            assert_eq!(held(&store), [far_holding(&list)], "the list as last said");
+            assert_ne!(
+                holding_file(&leases, "s-far").0,
+                file.0,
+                "{list:?} is written as a file of its own"
+            );
+            assert_ne!(
+                leases_moved(&store),
+                moved,
+                "{list:?} is told to the readers of the leases"
+            );
+        }
+    }
+
+    // A holding that stands no longer to the byte is written whole by
+    // a hearing of the very list it was written for: one gone since,
+    // as a sweep or a hand leaves it, one cut short, and one that says
+    // a byte more. An empty list takes the file away.
+    #[test]
+    fn a_carried_holding_that_stands_no_longer_to_the_byte_is_written_by_the_same_list() {
+        let (dir, store) = store();
+        let file = dir.path().join("mesh/leases/s-far.json");
+        let flake = json!({"kind": "change", "subject": "core.nix:flake.nix"});
+        let hear = |list: &[Value]| (store.put_leases("s-far", "osprey", list)).expect("kept");
+        hear(std::slice::from_ref(&flake));
+        let whole = fs::read(&file).expect("the holding as written");
+        let stands = || fs::read(&file).ok();
+
+        fs::remove_file(&file).expect("taken away");
+        hear(std::slice::from_ref(&flake));
+        assert_eq!(stands(), Some(whole.clone()), "one gone is written again");
+
+        fs::write(&file, &whole[..whole.len() - 1]).expect("cut short");
+        hear(std::slice::from_ref(&flake));
+        assert_eq!(
+            stands(),
+            Some(whole.clone()),
+            "one cut short is written whole"
+        );
+
+        fs::write(&file, [&whole[..], b"\n"].concat()).expect("a byte more");
+        hear(std::slice::from_ref(&flake));
+        assert_eq!(stands(), Some(whole), "one that says a byte more is too");
+
+        hear(&[]);
+        assert_eq!(stands(), None, "an empty list takes the file away");
+        assert!(held(&store).is_empty(), "and the holding with it");
+    }
+
+    // Where another account may write in the leases folder a holding
+    // is the file there, for an end that keeps no copies, and the
+    // node's own copy of it. A hearing of the very list writes both
+    // again where either stands no longer as written: the file taken
+    // away, written over by another account with the very words, left
+    // for its group to write in place, or saying another list though
+    // it is this account's and its copy says the one heard, and the
+    // copy gone or saying another list.
+    #[test]
+    fn in_a_shared_folder_a_carried_holding_whose_file_or_copy_fell_is_written_by_the_same_list() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_dir, store, leases, own) = room();
+        let flake = json!({"kind": "change", "subject": "core.nix:flake.nix"});
+        let lock = json!({"kind": "change", "subject": "core.nix:flake.lock"});
+        let hear = || {
+            (store.put_leases("s-far", "osprey", std::slice::from_ref(&flake))).expect("kept");
+        };
+        hear();
+        let (file, copy) = (leases.join("s-far.json"), own.join("s-far.json"));
+        let whole = fs::read(&file).expect("the holding as written");
+        assert_eq!(
+            fs::read(&copy).ok(),
+            Some(whole.clone()),
+            "its copy, the same"
+        );
+        let said: Value = serde_json::from_slice(&whole).expect("a holding");
+        let mode = |file: &Path| fs::metadata(file).expect("the file").permissions().mode();
+
+        fs::remove_file(&file).expect("taken away");
+        hear();
+        assert_eq!(
+            fs::read(&file).ok(),
+            Some(whole.clone()),
+            "the file is put back"
+        );
+
+        lay(&leases, "s-far", &said, true);
+        assert_eq!(
+            fs::read(&file).ok(),
+            Some(whole.clone()),
+            "another's, the very words"
+        );
+        hear();
+        assert_eq!(mode(&file) & 0o001, 0, "another account's is written over");
+
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o664)).expect("its group's too");
+        hear();
+        assert_eq!(
+            mode(&file) & 0o022,
+            0,
+            "one others may write in place is too"
+        );
+
+        let other = far_holding(&[flake.clone(), lock]);
+        fs::write(&file, other.to_string()).expect("the file says another list");
+        assert_eq!(
+            fs::read(&copy).ok(),
+            Some(whole.clone()),
+            "its copy, the one heard"
+        );
+        hear();
+        assert_eq!(
+            fs::read(&file).ok(),
+            Some(whole.clone()),
+            "a file that says otherwise is"
+        );
+
+        fs::remove_file(&copy).expect("the copy taken away");
+        hear();
+        assert_eq!(
+            fs::read(&copy).ok(),
+            Some(whole.clone()),
+            "a copy gone is kept again"
+        );
+
+        fs::write(&copy, other.to_string()).expect("the copy says another list");
+        hear();
+        assert_eq!(
+            fs::read(&copy).ok(),
+            Some(whole),
+            "a copy that says otherwise is too"
+        );
+        assert_eq!(
+            held(&store),
+            [far_holding(std::slice::from_ref(&flake))],
+            "the list heard"
+        );
+    }
 }
