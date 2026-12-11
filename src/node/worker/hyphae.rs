@@ -97,6 +97,7 @@ use tokio::net::unix::OwnedWriteHalf;
 use super::super::hyphae::{Holding, Hyphae, Reading};
 use super::super::{Shared, document, write};
 use super::reads::{self, Asker};
+use super::refused::lists_its_quests;
 use super::{Reply, Said};
 use crate::forage;
 use crate::link::starts::QUEST_ANSWERED_WITHIN;
@@ -197,8 +198,15 @@ const CANT_READ: &str = "this node can't read its quest store now; ask again";
 
 /// What a reader is told of a quest this node's index doesn't hold:
 /// the index's word and not the store's, which may hold one made since
-/// the last look, or one past what a look indexes.
-const NO_QUEST: &str = "this node's index holds no such quest";
+/// the last look, or one past what a look indexes. It ends by the
+/// listing of what the index does hold ([`lists_its_quests`]), asked
+/// in `realm`, this node's.
+fn no_quest(realm: &str) -> String {
+    format!(
+        "this node's index holds no such quest: {}",
+        lists_its_quests(realm)
+    )
+}
 
 /// How long the machine a node hangs from is waited on before any
 /// machine beside this one is asked too ([`far`]): long past a
@@ -563,8 +571,9 @@ async fn beside_alone<S: Store>(
             let refused = "asked the machines beside it for a quest and none answered it";
             shared.hyphae.told_of(&by, refused);
             Some(Err(format!(
-                "this node's index holds no {quest}, and it hangs from no machine{}",
-                none.said()
+                "this node's index holds no {quest}, and it hangs from no machine{}; {}",
+                none.said(),
+                lists_its_quests(&shared.realm)
             )))
         }
     }
@@ -726,12 +735,12 @@ async fn listed<S: Store>(shared: &Shared<S>, held: &str, after: Option<&str>) -
 /// of.
 async fn one<S: Store>(shared: &Shared<S>, held: &str, quest: &str) -> Reply {
     if !forage::is_quest_id(quest) {
-        return Err(NO_QUEST.to_owned());
+        return Err(no_quest(&shared.realm));
     }
     looked(&shared.hyphae).await?;
     let record = match shared.hyphae.holding(quest) {
         Holding::Held(record) => record.value(),
-        Holding::Unheld => return Err(NO_QUEST.to_owned()),
+        Holding::Unheld => return Err(no_quest(&shared.realm)),
         Holding::LeftOut => return Err(CANT_READ.to_owned()),
     };
     let read = format!("read the record of {quest}");

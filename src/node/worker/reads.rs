@@ -38,6 +38,7 @@ use super::super::{
     BUILDER, Counts, Shared, Vouched, as_line, cell, formed, hub, team, tie, woven, write,
 };
 use super::own;
+use super::refused::reads_its_cells;
 use crate::daemon;
 use crate::declared::Kind;
 use crate::group::Pattern;
@@ -231,7 +232,8 @@ fn judged<S: Store>(shared: &Shared<S>, (pid, started): Asker) -> Result<(String
         Some(kind) if kind < Kind::Strict => kind,
         Some(_) => {
             return Err(format!(
-                "{held} runs in the strict fence, {alone}: {STRICT_FOR}"
+                "{held} runs in the strict fence, {alone}: {STRICT_FOR}; {}",
+                reads_its_cells(&shared.realm)
             ));
         }
         None => {
@@ -547,17 +549,18 @@ async fn stood_in_turn<S: Store>(
         return None;
     }
     if !still(node, held, kind) {
-        return Some(as_line(&strict_since(held)));
+        return Some(as_line(&strict_since(held, &node.realm)));
     }
     Some(as_line(&Answer::from(node.stood(machine).await)))
 }
 
 /// What a connection that read hears once its hold's session has said
 /// strict.
-fn strict_since(held: &str) -> Reply {
+fn strict_since(held: &str, realm: &str) -> Reply {
     Reply::Err(format!(
         "{held} runs in the strict fence, as its session has said since this connection \
-         opened, so it reads its own machine's cells alone"
+         opened, so it reads its own machine's cells alone; {}",
+        reads_its_cells(realm)
     ))
 }
 
@@ -654,7 +657,7 @@ pub(super) async fn keep<S: Store>(
         // Asked again now the answer is made: its hold's session may
         // have said strict while it was, apart from this thread.
         if !still(shared, &held, kind) {
-            let _ = write(&mut writing, &strict_since(&held)).await;
+            let _ = write(&mut writing, &strict_since(&held, &shared.realm)).await;
             return;
         }
         if writing.write_all(&line).await.is_err() {
@@ -670,7 +673,7 @@ pub(super) async fn keep<S: Store>(
         };
         read = match serde_json::from_str(&line) {
             Ok(_) if !still(shared, &held, kind) => {
-                let _ = write(&mut writing, &strict_since(&held)).await;
+                let _ = write(&mut writing, &strict_since(&held, &shared.realm)).await;
                 return;
             }
             Ok(read) => read,

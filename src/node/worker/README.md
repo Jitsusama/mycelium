@@ -49,6 +49,11 @@ What a session asks the node to start or carry:
 - `share.rs`: a share of a quest made on a room.
 - `carry.rs`: a carry a room's seat asks of itself.
 
+How its refusals end:
+
+- `refused.rs`: the call that works from where a refused asker
+  stands, or that none does and who is told, kept once.
+
 Its tests:
 
 - `tests.rs`: the helpers the socket's tests share, and the cases

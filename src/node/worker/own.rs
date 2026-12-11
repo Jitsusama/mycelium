@@ -12,6 +12,7 @@ use tokio::net::unix::OwnedWriteHalf;
 
 use super::super::ended::seats;
 use super::super::{Shared, write};
+use super::refused::NO_CALL;
 use super::{Asked, Processes, Reply, Said, reads};
 use crate::declared::Kind;
 use crate::hold::Held;
@@ -746,7 +747,7 @@ fn record_of(held: &Path, pid: i32, processes: &Processes) -> Result<Held, Strin
         .filter(|one| super::super::runs_in(&holds, &one.id, pid, processes).is_ok());
     match (within.next(), within.next()) {
         (Some(one), None) => Ok(one.clone()),
-        (None, _) => Err("this process runs in no hold here".to_owned()),
+        (None, _) => Err(format!("this process runs in no hold here: {NO_CALL}")),
         (Some(_), Some(_)) => Err("this process runs in more than one hold here".to_owned()),
     }
 }
