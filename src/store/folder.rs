@@ -72,13 +72,19 @@ pub struct Stamp {
 impl Stamp {
     /// Whether this and `other`, stamps of two names looked at in
     /// one folder, are of one entry in it: the very same file, which
-    /// has the one link. A file keeps its inode whatever name it is
-    /// asked for by, so a folder that folds its names answers two
+    /// has no second link. A file keeps its inode whatever name it
+    /// is asked for by, so a folder that folds its names answers two
     /// of them so; a second link gives two names one file too, and
-    /// is two entries, not one.
+    /// is two entries, not one. A file its volume counts no link
+    /// for has no second either: only a count past the one is two
+    /// entries, as it is where a file is read.
+    ///
+    /// An inode is a number, and the two stamps are of two moments:
+    /// a file removed between them may leave its number to one made
+    /// after, which this answers as the same.
     #[must_use]
     pub fn same_file(&self, other: &Self) -> bool {
-        self.inode == other.inode && self.names == 1 && other.names == 1
+        self.inode == other.inode && self.names <= 1 && other.names <= 1
     }
 
     /// When the file was last written, in milliseconds since the epoch.
