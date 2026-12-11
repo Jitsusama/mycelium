@@ -15,6 +15,7 @@ use tokio::sync::mpsc;
 use super::super::super::tests::{P4242, alone_with, listed_as};
 use super::super::sprout::tests::beside::skiff_beside_rooms;
 use super::super::sprout::tests::named::{declares_a_worker, maker_said, says, says_made_by};
+use super::super::tests::refusals::IN_NO_HOLD;
 use super::super::tests::{Client, presence, worker_within};
 use super::*;
 use crate::facts::Attended;
@@ -377,10 +378,7 @@ async fn a_process_below_no_hold_of_the_nodes_asks_no_run() {
     // child of the first process, and of no program a hold keeps.
     let own = dir.path().join("proc").join(std::process::id().to_string());
     fs::write(own.join("status"), "Name:\tpi\nPPid:\t1\n").expect("its status is written");
-    assert_eq!(
-        refused(&room, on("tern")).await,
-        "this process runs in no hold here"
-    );
+    assert_eq!(refused(&room, on("tern")).await, IN_NO_HOLD);
     assert!(asked_of(&tern).is_empty(), "tern is asked nothing");
 }
 

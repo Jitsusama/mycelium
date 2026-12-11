@@ -14,6 +14,7 @@ use serde_json::json;
 use super::super::super::document;
 use super::super::super::hyphae::tests::faults::{Step, faulty};
 use super::far::{LATER, OSPREY, PLAN, SKIFF, asking, dialled, first_handed, hanging};
+use super::refusals::NO_QUEST;
 
 // KP0L6A 9773fc1e, our council 000039 (F2, F13, F17, F23, F32): the
 // rule of a store unread, in `far`, held for one quest. A quest a
@@ -73,7 +74,7 @@ async fn a_quest_a_look_left_out_is_asked_of_no_machine_until_a_look_reads_it() 
     let lacked = asking(&alone, json!({"Hyphae": {"quest": LATER}})).await;
     assert_eq!(
         lacked.expect("the reader's run"),
-        json!({"Err": "this node's index holds no such quest"}),
+        json!({"Err": NO_QUEST}),
         "a quest beside the one left out"
     );
 
@@ -111,7 +112,7 @@ async fn a_quest_a_look_left_out_is_asked_of_no_machine_until_a_look_reads_it() 
     let unheld = asking(&alone, ask).await.expect("the reader's run");
     assert_eq!(
         unheld,
-        json!({"Err": "this node's index holds no such quest"}),
+        json!({"Err": NO_QUEST}),
         "one let go is no longer a store that can't be read"
     );
 }

@@ -14,6 +14,7 @@ use super::super::super::{Shared, document, hyphae};
 use super::super::hyphae::{LISTED_BYTES, MOST_LISTED};
 use super::presence;
 use super::reads::{client_of, room, room_below};
+use super::refusals::NO_QUEST;
 use crate::store::memory::Memory;
 
 mod cell_view;
@@ -228,7 +229,7 @@ async fn a_document_is_read_through_the_worker_socket_on_the_terms_the_node_send
 async fn a_record_the_index_doesnt_hold_is_refused_in_the_indexs_name_and_not_the_stores() {
     let dir = tempfile::tempdir().expect("a temporary folder");
     let room = roomed(dir.path(), Some("\"fence\""));
-    let no_such = json!({"Err": "this node's index holds no such quest"});
+    let no_such = json!({"Err": NO_QUEST});
     let none = answered(&room, json!({"Hyphae": {"quest": "QEST-20261116-MADEUP"}})).await;
     assert_eq!(none, no_such, "a quest nothing holds");
     let above = answered(&room, json!({"Hyphae": {"quest": "../quests"}})).await;

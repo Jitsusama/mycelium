@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use super::super::far::{asking, dialled, handed, hanging, read_of, said};
 use super::super::presence;
 use super::super::reads::room_below;
+use super::super::refusals::IN_NO_HOLD;
 use super::answered;
 use crate::node::tests::P4242;
 use crate::node::{Shared, document};
@@ -417,7 +418,7 @@ async fn a_strict_hold_and_a_process_in_no_hold_read_no_cells_and_a_fenced_one_d
     let room = room_below(none.path(), Some("\"fence\""), None);
     assert_eq!(
         answered(&room, cells_of("skiff")).await,
-        json!({"Err": "this process runs in no hold here"}),
+        json!({"Err": IN_NO_HOLD}),
     );
     let fenced = tempfile::tempdir().expect("a temporary folder");
     let room = room_below(fenced.path(), Some("\"fence\""), Some(P4242));

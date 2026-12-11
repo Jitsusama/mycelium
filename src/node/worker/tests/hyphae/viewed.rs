@@ -15,6 +15,7 @@ use super::super::far::{
     OSPREY, SKIFF, asking, dialled, handed, hanging, heard, read_of, record_of, said,
 };
 use super::super::reads::{client_of, room_below};
+use super::super::refusals::IN_NO_HOLD;
 use super::{KESTRL, PLAN, answered, sharing, write};
 use crate::node::Shared;
 use crate::node::tests::P4242;
@@ -344,7 +345,7 @@ async fn a_strict_hold_and_a_process_in_no_hold_are_refused_a_view() {
     let refused = answered(&room, view_of(KESTRL)).await;
     assert_eq!(
         refused,
-        json!({"Err": "this process runs in no hold here"}),
+        json!({"Err": IN_NO_HOLD}),
         "a process in no hold reads no view"
     );
     assert!(room.hyphae.records().is_empty(), "nor is the store read");

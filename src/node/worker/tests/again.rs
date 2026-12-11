@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use super::presence;
 use super::reads::{client_of, room_below};
+use super::refusals::IN_NO_HOLD;
 use crate::node::tests::P4242;
 
 // On a room the held folder is the node's alone, so a session could
@@ -192,7 +193,7 @@ async fn a_process_below_no_hold_names_no_next_program() {
     tokio::task::spawn_blocking(move || {
         let mut below = client_of(&room);
         let refused = below.ask(&json!({"AgainOwn": {"command": ["sh"]}}));
-        assert_eq!(refused, json!({"Err": "this process runs in no hold here"}));
+        assert_eq!(refused, json!({"Err": IN_NO_HOLD}));
         for id in ["5e551011", "b0b0d1ce"] {
             assert!(
                 !held.join(format!("{id}.again")).exists(),

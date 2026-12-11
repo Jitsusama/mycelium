@@ -25,6 +25,7 @@ use super::super::hyphae::machines::{Unanswered, far, hung_then_beside, unnamed}
 use super::far::{
     LATER, PLAN, asking, dialled, handed, hanging, hanging_to_wait, heard, read_of, record_of, said,
 };
+use super::refusals::{LISTS_ITS_QUESTS, NO_QUEST};
 use crate::link::starts::Asks;
 use crate::share::exchange::Places;
 use crate::wire::{Hypha, Reply, Response};
@@ -991,7 +992,7 @@ async fn a_room_that_hangs_from_no_machine_reads_a_quest_through_the_rooms_besid
     let dir = tempfile::tempdir().expect("a temporary folder");
     let mut room = a_room(dir.path());
     room.lends_from = None;
-    let none = json!({"Err": "this node's index holds no such quest"});
+    let none = json!({"Err": NO_QUEST});
     let read = asking(&room, json!({"Hyphae": {"quest": LATER}}));
     assert_eq!(
         read.await.expect("the reader's run"),
@@ -1046,7 +1047,8 @@ async fn a_room_that_hangs_from_no_machine_reads_a_quest_through_the_rooms_besid
     assert_eq!(
         read.await.expect("the reader's run"),
         json!({"Err": format!(
-            "this node's index holds no {WRENS}, and it hangs from no machine{NOR_PROVEN}1 asked"
+            "this node's index holds no {WRENS}, and it hangs from no machine{NOR_PROVEN}1 asked; \
+             {LISTS_ITS_QUESTS}"
         )}),
         "none answered, and one was asked"
     );
@@ -1323,7 +1325,7 @@ async fn a_room_that_hangs_from_none_asks_none_by_a_record_it_cant_look_at() {
     };
     assert_eq!(
         refused.expect("the reader's run"),
-        json!({"Err": "this node's index holds no such quest"}),
+        json!({"Err": NO_QUEST}),
         "a record that can't be looked at has no machine asked"
     );
 }

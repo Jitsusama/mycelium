@@ -121,7 +121,11 @@ area, each a module of `tests.rs` that shares its helpers:
   that ask in `reads/shares.rs`, the pin of a place given up in
   `reads/given_up.rs`, the words its node holds, read by the same
   holds, in `reads/words.rs`, and what a need reads of it, by the
-  same holds, in `reads/needs.rs` ([their README](reads/README.md)).
+  same holds, in `reads/needs.rs`, and how a strict hold's refusal
+  ends in `reads/told_what_works.rs`
+  ([their README](reads/README.md)).
+- `refusals.rs`: the refusals that end by what works, whole, as the
+  tests of each ask hold them: written out, never read from the code.
 - `sensed.rs`: what cells sense, as a room asks it. A reader says what
   it found and a lane reads what its own cell was told, at once or
   waiting, only where the node's start line opens it; every unit so

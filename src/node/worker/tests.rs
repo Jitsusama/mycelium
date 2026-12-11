@@ -27,6 +27,7 @@ mod omni;
 mod own;
 mod park;
 pub(in crate::node) mod reads;
+pub(in crate::node::worker) mod refusals;
 mod said;
 mod sensed;
 mod stands;
@@ -752,7 +753,7 @@ async fn a_session_in_a_hold_reads_the_cells_of_its_own_machine_alone() {
         let refused = reader.ask(&json!({"Cells": {}}));
         assert_eq!(
             refused,
-            json!({"Err": "this process runs in no hold here"}),
+            json!({"Err": refusals::IN_NO_HOLD}),
             "only a session the node holds reads its cells"
         );
         let mut wider = Client::connect(&worker);
@@ -782,12 +783,12 @@ async fn a_process_below_no_hold_ends_none() {
     tokio::task::spawn_blocking(move || {
         let mut ender = Client::connect(&worker);
         let refused = ender.ask(&json!({"EndOwn": {}}));
-        assert_eq!(refused, json!({"Err": "this process runs in no hold here"}));
+        assert_eq!(refused, json!({"Err": refusals::IN_NO_HOLD}));
         let mut present = Client::connect(&worker);
         let said = present.ask(&json!({"Presence": {"presence": presence("01b2", "7WRKR1")}}));
         assert_eq!(said, json!({"Ok": "Present"}));
         let refused = present.ask(&json!({"EndOwn": {}}));
-        assert_eq!(refused, json!({"Err": "this process runs in no hold here"}));
+        assert_eq!(refused, json!({"Err": refusals::IN_NO_HOLD}));
         for id in ["5e551011", "b0b0d1ce"] {
             assert!(held.join(format!("{id}.json")).exists(), "{id} stands");
         }

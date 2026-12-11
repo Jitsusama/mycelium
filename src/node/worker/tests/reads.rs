@@ -28,6 +28,7 @@ mod needs;
 mod refused;
 mod shares;
 mod stood;
+mod told_what_works;
 mod words;
 
 /// Skiff as a room, its sessions run as an account of their own: the
