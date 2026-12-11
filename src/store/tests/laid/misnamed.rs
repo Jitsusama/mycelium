@@ -73,7 +73,7 @@ use crate::store::out_of_reach_of_unclaimed;
 
 /// A store on a mesh whose presence folder is the account's alone,
 /// with that folder.
-fn alone() -> (tempfile::TempDir, Folders, PathBuf) {
+pub(super) fn alone() -> (tempfile::TempDir, Folders, PathBuf) {
     let (dir, mesh, claims) = unopened();
     for own in ["presence", "messages"] {
         fs::set_permissions(mesh.join(own), fs::Permissions::from_mode(0o755)).expect("its own");
@@ -92,7 +92,7 @@ fn folds(folder: &Path) -> bool {
 }
 
 /// What a presence of `session` carried from skiff says.
-fn carried(session: &str) -> Value {
+pub(super) fn carried(session: &str) -> Value {
     json!({"session": session, "machine": "skiff", "addresses": ["LONE01"],
            "groups": [], "state": "listening"})
 }
@@ -103,7 +103,7 @@ fn tern01() -> Value {
 }
 
 /// The session of each presence `store` reads, in order.
-fn sessions_of(store: &Folders) -> Vec<String> {
+pub(super) fn sessions_of(store: &Folders) -> Vec<String> {
     let mut sessions: Vec<String> = (store.presences().into_iter())
         .map(|presence| presence.session)
         .collect();
