@@ -44,3 +44,32 @@ async fn a_node_started_to_guard_no_network_says_an_empty_list() {
         "an empty list, and no refusal"
     );
 }
+
+/// Whether a machine that reaches `network` is held to a worker's
+/// rules by a judge handed, in turn: what a node started to guard
+/// `moorage` says, what a node started to guard nothing says, that
+/// no node stands behind it, and that its node gave no answer.
+fn held(network: &str) -> [bool; 4] {
+    [network == "aquifer"; 4]
+}
+
+// The first step of that ruling changes no judgement: the one name a
+// judge held a machine to a worker's rules for is held whatever its
+// node said or didn't, and no other name is, one the node was started
+// to guard among them. Our council on the second cut of this change
+// (000002 of 11 December 2026, F1 and F14): no case judged through
+// no answer.
+#[test]
+fn the_one_name_is_held_whatever_a_node_said_and_no_other_name_is() {
+    assert_eq!(
+        held("aquifer"),
+        [true; 4],
+        "the one name: through a list, an empty list, no node and no answer"
+    );
+    assert_eq!(
+        held("moorage"),
+        [false; 4],
+        "a name the first of them was started to guard, which judges nothing yet"
+    );
+    assert_eq!(held(""), [false; 4], "and no name at all");
+}
