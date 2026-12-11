@@ -229,7 +229,7 @@ fn sentences(reading: &Reading) -> Vec<(&'static str, String)> {
             ),
         ))
     }));
-    // A machine the node asked cordons is named with why, or its row,
+    // A machine that says it is cordoned is named with why, or its row,
     // idle and with room, reads as one that should be taking the work.
     sentences.extend(reading.machines.iter().filter_map(|one| {
         let why = why_kept(one.cordoned.as_deref()?);
