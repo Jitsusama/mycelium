@@ -651,9 +651,8 @@ async fn end_started<S: Store>(
             "this node's book names no lane held as {held}, here or on a room beside {}, \
              that {address} sprouted from {below}, so nothing is ended: a cell ends a \
              lane it sprouted from the hold it still runs in with `mycelium holds <id> \
-             end`, the id its sprout was answered, and its own hold with `mycelium holds \
-             self end`; any other hold isn't this cell's to end: tell your orchestrator, \
-             as a finding",
+             end`, the id its sprout was answered; any other hold isn't this cell's to \
+             end: tell your orchestrator, as a finding",
             shared.machine
         ));
     };
