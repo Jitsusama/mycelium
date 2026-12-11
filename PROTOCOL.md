@@ -22892,9 +22892,13 @@ writes them, and said by a watch as every other field a file adds;
 as they do, it stays in its realm, since a flow carries a message's
 text alone. An `omni` that is a list, words, a number or a flag, or
 past either bound, refuses the message, saying the bound and nothing
-it held, and one said as `null` is none, kept by neither its node nor
-the home end of its link; a node built before it lets it go unsaid,
-so the `Sent` message carries none. The home end of a worker's link
+it held. As its session is told it, the refusal ends by saying that
+a message with no `omni` isn't refused so, and that where its harness
+writes the `omni` it is neither the session's nor the person's to
+mend but a finding for its orchestrator. One said as `null` is none,
+kept by neither its node nor the home end of its link; a node built
+before it lets it go unsaid, so the `Sent` message carries none.
+The home end of a worker's link
 judges it, a whole kind, the receptors' network and what a message
 withdraws the same way, and lets go one its node should have
 refused, as it comes and before it could wait for its sender's
