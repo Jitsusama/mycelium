@@ -10,7 +10,7 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -19,6 +19,7 @@ use serde_json::Value;
 use super::cell::{self, Brought};
 use super::{Done, Hands, Lent, PI_CARRY, Refused, Told, Uncrossed, Untaken, ground, secrets};
 use crate::client::Client;
+use crate::guarded::Guarded;
 use crate::placement::Placement;
 use crate::record::Session;
 use crate::share::exchange::Places;
@@ -110,6 +111,9 @@ pub struct Through {
     /// What this one carry goes by among this machine's carries
     /// ([`carrys_name`]), which a gift it makes is noted under.
     carry: String,
+    /// The networks its node guards, asked of it once and kept
+    /// ([`Self::guarded`]).
+    guarded: OnceLock<Guarded>,
     /// What the last [`Hands::share`] gave the machine it shared
     /// with of the quest to write.
     gave: Gave,
@@ -198,6 +202,7 @@ impl Through {
             held: None,
             first: None,
             carry: carrys_name(),
+            guarded: OnceLock::new(),
             gave: Gave::Nothing,
             proven: false,
             began: jiff::Timestamp::now(),
@@ -244,6 +249,14 @@ impl Through {
     pub fn proven(mut self) -> Self {
         self.proven = true;
         self
+    }
+
+    /// The networks the node guards, by which each machine of a carry
+    /// is judged: asked of it at the first judging and kept for these
+    /// hands' life.
+    fn guarded(&self) -> &Guarded {
+        self.guarded
+            .get_or_init(|| Guarded::asked(|request| self.ask(request).ok()))
     }
 
     /// The node's answer to `request`, or why there is none.
@@ -318,17 +331,22 @@ impl Through {
 fn workers_beside(
     here: Option<&crate::facts::Machine>,
     far: Option<&crate::facts::Machine>,
+    guarded: &Guarded,
 ) -> bool {
     type Machine = crate::facts::Machine;
     let made = |one: &Machine, by: &Machine| one.made_by.as_deref() == Some(by.name.as_str());
-    both_work(here, far) && here.zip(far).is_some_and(|(here, far)| !made(here, far))
+    both_work(here, far, guarded) && here.zip(far).is_some_and(|(here, far)| !made(here, far))
 }
 
 /// Whether `here` and `far` each declare itself a worker.
-fn both_work(here: Option<&crate::facts::Machine>, far: Option<&crate::facts::Machine>) -> bool {
+fn both_work(
+    here: Option<&crate::facts::Machine>,
+    far: Option<&crate::facts::Machine>,
+    guarded: &Guarded,
+) -> bool {
     let works = |one: &crate::facts::Machine| {
         let declared = one.declared.as_ref();
-        declared.is_some_and(crate::declared::Declared::is_worker)
+        declared.is_some_and(|said| said.is_worker(guarded))
     };
     here.zip(far)
         .is_some_and(|(here, far)| works(here) && works(far))
@@ -352,8 +370,9 @@ fn both_work(here: Option<&crate::facts::Machine>, far: Option<&crate::facts::Ma
 fn started_first(
     here: Option<&crate::facts::Machine>,
     far: Option<&crate::facts::Machine>,
+    guarded: &Guarded,
 ) -> bool {
-    both_work(here, far) && !far.is_some_and(|one| one.worker)
+    both_work(here, far, guarded) && !far.is_some_and(|one| one.worker)
 }
 
 /// Whether `linked`, as [`Through::linked`] gives it, is out of reach with
@@ -424,9 +443,10 @@ pub fn seat_for_asked(
     shares: &Places,
     (quest, from): (&str, &str),
     to: &crate::facts::Machine,
+    guarded: &Guarded,
 ) -> Result<bool, String> {
     let a_room = to.held_for == crate::facts::HeldFor::Agents;
-    if !(ground::kept_as_lent(to) || a_room) {
+    if !(ground::kept_as_lent(to, guarded) || a_room) {
         return Ok(false);
     }
     let to = &to.name[..];
@@ -669,6 +689,7 @@ pub fn takes_home(
     shares: &Places,
     (quest, from): (&str, &str),
     there: Option<&crate::facts::Machine>,
+    guarded: &Guarded,
 ) -> Result<(), String> {
     let runs_on = "None was told to carry, and each runs on where it is";
     let anew = shares.names_handover_anew(quest);
@@ -703,7 +724,7 @@ pub fn takes_home(
     let Err(error) = named.and_then(|()| shares.take_home_for_a_carry(from, quest)) else {
         return Ok(());
     };
-    let worker = held_as_worker(there);
+    let worker = held_as_worker(there, guarded);
     let from = crate::declared::controls_escaped(from);
     if worker {
         return Err(format!(
@@ -762,12 +783,13 @@ pub fn keeps_asked_back(
     (quest, from): (&str, &str),
     listed: &BTreeSet<String>,
     there: Option<&crate::facts::Machine>,
+    guarded: &Guarded,
 ) -> Result<Option<u64>, String> {
     let error = match shares.keep_asked_back(from, quest, listed) {
         Ok(kept) => return Ok(Some(kept)),
         Err(error) => error,
     };
-    let worker = held_as_worker(there);
+    let worker = held_as_worker(there, guarded);
     let from = crate::declared::controls_escaped(from);
     if worker {
         return Err(format!(
@@ -788,9 +810,9 @@ pub fn keeps_asked_back(
 /// Whether this node's record holds `there` as a worker: one kept
 /// as lent, or held for agents. A machine the record doesn't hold
 /// counts as none.
-fn held_as_worker(there: Option<&crate::facts::Machine>) -> bool {
+fn held_as_worker(there: Option<&crate::facts::Machine>, guarded: &Guarded) -> bool {
     there.is_some_and(|one| {
-        ground::kept_as_lent(one) || one.held_for == crate::facts::HeldFor::Agents
+        ground::kept_as_lent(one, guarded) || one.held_for == crate::facts::HeldFor::Agents
     })
 }
 
@@ -1014,7 +1036,9 @@ impl Hands for Through {
     }
 
     fn lent(&mut self, to: &str) -> Result<Lent, String> {
-        Ok(self.reached(to)?.map_or(Lent::Not, |one| Lent::of(&one)))
+        Ok(self
+            .reached(to)?
+            .map_or(Lent::Not, |one| Lent::of(&one, self.guarded())))
     }
 
     fn sessions(&mut self) -> Result<Vec<Session>, String> {
@@ -1237,13 +1261,14 @@ impl Hands for Through {
                  back, or carry to another machine"
             ));
         }
-        let beside = workers_beside(here.as_ref(), linked.as_ref());
+        let guarded = self.guarded().clone();
+        let beside = workers_beside(here.as_ref(), linked.as_ref(), &guarded);
         let by_way = linked.as_ref().is_some_and(|one| one.worker);
         // Kept as this look read the two, so the carry's steps ask
         // the node no second time which it is.
-        let first = started_first(here.as_ref(), linked.as_ref());
+        let first = started_first(here.as_ref(), linked.as_ref(), &guarded);
         self.first = first.then(|| to.to_owned());
-        let shared = match linked.as_ref().map_or(Lent::Not, Lent::of) {
+        let shared = match (linked.as_ref()).map_or(Lent::Not, |one| Lent::of(one, &guarded)) {
             // A room is one of the person's own to a carry, but its link is
             // a worker's, which serves only what it was given. A worker
             // beside this one is given it likewise: on 8 December 2026 a
@@ -3400,6 +3425,7 @@ mod tests {
     };
     use crate::carry::cell::Brought;
     use crate::carry::{Refused, Untaken, ground};
+    use crate::guarded::Guarded;
     use crate::placement::Placement;
     use crate::share::tree::content;
     use crate::wire::{Request, Response, Taking};
@@ -3898,7 +3924,7 @@ mod tests {
         };
         let marked = || marked_home(&places, "tern", quest);
 
-        let refused = super::takes_home(&places, (quest, "tern"), None)
+        let refused = super::takes_home(&places, (quest, "tern"), None, &Guarded::of(&[]))
             .expect_err("no carry back is asked over such a handover");
         assert!(
             refused.contains("github-token") && refused.contains("names a secret"),
@@ -3913,7 +3939,7 @@ mod tests {
             "the handover is neither named for sharing nor marked as taken"
         );
         fs::remove_file(&secret).expect("the file taken out");
-        let asked = super::takes_home(&places, (quest, "tern"), None);
+        let asked = super::takes_home(&places, (quest, "tern"), None, &Guarded::of(&[]));
         assert!(
             asked.is_ok(),
             "asked again once it is out, the carry goes on: {asked:?}"
@@ -3946,7 +3972,7 @@ mod tests {
             deep.push("deeper");
         }
         fs::create_dir_all(&deep).expect("a deep handover");
-        let refused = super::takes_home(&places, (quest, "tern"), None)
+        let refused = super::takes_home(&places, (quest, "tern"), None, &Guarded::of(&[]))
             .expect_err("no carry back is asked over a handover not looked through");
         assert!(
             refused.contains("can't be told free of secrets")
@@ -3985,7 +4011,7 @@ mod tests {
         };
         let lasting = facts::measure("tern", &facts::Sources::nowhere());
 
-        let refused = super::takes_home(&places, (quest, "tern"), Some(&room))
+        let refused = super::takes_home(&places, (quest, "tern"), Some(&room), &Guarded::of(&[]))
             .expect_err("a worker isn't asked where nothing is marked");
         assert!(
             refused.contains("isn't asked back from tern")
@@ -3994,7 +4020,7 @@ mod tests {
         );
         let before = crate::lines::said().len();
         for there in [Some(&lasting), None] {
-            let asked = super::takes_home(&places, (quest, "tern"), there);
+            let asked = super::takes_home(&places, (quest, "tern"), there, &Guarded::of(&[]));
             assert!(
                 asked.is_ok(),
                 "a machine the record holds as no worker, or not at all, is asked all \
@@ -4020,7 +4046,7 @@ mod tests {
         there: Option<&crate::facts::Machine>,
     ) -> Result<Option<u64>, String> {
         let listed = BTreeSet::from([quest.to_owned()]);
-        super::keeps_asked_back(places, (quest, from), &listed, there)
+        super::keeps_asked_back(places, (quest, from), &listed, there, &Guarded::of(&[]))
     }
 
     // Council 000117: a listing that couldn't be kept was only said
@@ -5350,7 +5376,7 @@ mod tests {
         };
         let asked = (quest, "tern");
 
-        seat_for_asked(&places, asked, &room("osprey")).expect("seated");
+        seat_for_asked(&places, asked, &room("osprey"), &Guarded::of(&[])).expect("seated");
         assert!(
             places.given_a_seat("osprey", quest),
             "a room is served only what it was given, so it is given a seat on the quest \
@@ -5358,7 +5384,7 @@ mod tests {
         );
 
         // By hand: with the check for a worker dropped, this leg fails.
-        seat_for_asked(&places, asked, &named("wren")).expect("nothing to give");
+        seat_for_asked(&places, asked, &named("wren"), &Guarded::of(&[])).expect("nothing to give");
         assert!(
             !places.given("wren", quest),
             "one of the person's own is served every quest, so it is given none"
@@ -5370,7 +5396,7 @@ mod tests {
             worker: true,
             ..named("crane")
         };
-        seat_for_asked(&places, asked, &takes_none).expect("seated");
+        seat_for_asked(&places, asked, &takes_none, &Guarded::of(&[])).expect("seated");
         assert!(
             places.given_a_seat("crane", quest),
             "whether a worker takes carries is the asked node's to judge, by its own \
@@ -5378,7 +5404,7 @@ mod tests {
         );
 
         places.give("heron", quest).expect("given to read");
-        seat_for_asked(&places, asked, &room("heron")).expect("seated");
+        seat_for_asked(&places, asked, &room("heron"), &Guarded::of(&[])).expect("seated");
         assert!(
             places.given_a_seat("heron", quest),
             "a room given the quest only to read is given the seat too"
@@ -5387,7 +5413,8 @@ mod tests {
         places
             .give_to_write("egret", quest)
             .expect("given to write");
-        seat_for_asked(&places, asked, &room("egret")).expect("left as it stands");
+        seat_for_asked(&places, asked, &room("egret"), &Guarded::of(&[]))
+            .expect("left as it stands");
         assert!(
             places.given_to_write("egret", quest),
             "a room given the quest whole keeps it whole, a seat being less"
@@ -5396,7 +5423,7 @@ mod tests {
         // No folder can be made under a file, so the mark can't be.
         fs::remove_dir_all(places.state.join("given")).expect("the gifts taken away");
         fs::write(places.state.join("given"), "").expect("a file where the gifts go");
-        let refused = seat_for_asked(&places, asked, &room("osprey"))
+        let refused = seat_for_asked(&places, asked, &room("osprey"), &Guarded::of(&[]))
             .expect_err("a seat that can't be marked refuses the carry");
         assert!(
             refused.starts_with(&format!(
@@ -5440,7 +5467,8 @@ mod tests {
         let beacon = "QEST-20261115-BEACON";
         let harbour = "QEST-20261115-HARBOR";
 
-        seat_for_asked(&places, (anchor, "tern"), &room).expect("nothing to give");
+        seat_for_asked(&places, (anchor, "tern"), &room, &Guarded::of(&[]))
+            .expect("nothing to give");
         assert!(
             !places.given("osprey", anchor),
             "a quest this machine doesn't share is served to no link, so a seat on it \
@@ -5451,7 +5479,7 @@ mod tests {
         let begun = places.state.join("begun").join("plover");
         fs::create_dir_all(&begun).expect("what a worker began");
         fs::write(begun.join(beacon), "").expect("its mark");
-        seat_for_asked(&places, (beacon, "tern"), &room).expect("seated");
+        seat_for_asked(&places, (beacon, "tern"), &room, &Guarded::of(&[])).expect("seated");
         assert!(
             places.given_a_seat("osprey", beacon) && places.began("osprey", beacon),
             "a quest a worker began is here by a worker's word alone, so the room its \
@@ -5465,7 +5493,7 @@ mod tests {
             name: "heron".to_owned(),
             ..room.clone()
         };
-        let refused = seat_for_asked(&places, (beacon, "tern"), &heron)
+        let refused = seat_for_asked(&places, (beacon, "tern"), &heron, &Guarded::of(&[]))
             .expect_err("a mark that can't be made refuses the carry");
         assert!(
             !places.given("heron", beacon) && refused.contains("nothing is asked of tern"),
@@ -5478,7 +5506,7 @@ mod tests {
             held_for: facts::HeldFor::Agents,
             ..named("ibis")
         };
-        seat_for_asked(&places, (harbour, "tern"), &unlinked).expect("seated");
+        seat_for_asked(&places, (harbour, "tern"), &unlinked, &Guarded::of(&[])).expect("seated");
         assert!(
             places.given_a_seat("ibis", harbour),
             "a room this node names for agents links as a worker whenever it links, so \
@@ -5541,7 +5569,8 @@ mod tests {
         // that began it, as any other room is, this leg fails.
         shared(harbour);
         places.give("osprey", harbour).expect("given to read");
-        let gave = seat_for_asked(&places, (harbour, "tern"), &room).expect("seated");
+        let gave =
+            seat_for_asked(&places, (harbour, "tern"), &room, &Guarded::of(&[])).expect("seated");
         assert!(
             format!("{gave:?}") == "false"
                 && places.given_a_seat("osprey", harbour)
@@ -5560,8 +5589,8 @@ mod tests {
             eprintln!("skipped: a folder locked 0o000 is looked into here, as it is by root");
             return;
         }
-        let gave = seat_for_asked(&places, (beacon, "tern"), &room);
-        let read = seat_for_asked(&places, (anchor, "tern"), &room);
+        let gave = seat_for_asked(&places, (beacon, "tern"), &room, &Guarded::of(&[]));
+        let read = seat_for_asked(&places, (anchor, "tern"), &room, &Guarded::of(&[]));
         fs::set_permissions(&plover, fs::Permissions::from_mode(0o755)).expect("unlocked");
         // By hand: with the marks looked at whatever the room was
         // given, this leg fails.
@@ -5618,7 +5647,7 @@ mod tests {
         let mark = || fs::read(places.state.join("given/osprey").join(harbour)).ok();
         let (carried, by_hand) = (b"seat for a carry\n".to_vec(), b"seat\n".to_vec());
         let seated = || {
-            let gave = seat_for_asked(&places, (harbour, "tern"), &room);
+            let gave = seat_for_asked(&places, (harbour, "tern"), &room, &Guarded::of(&[]));
             format!("{gave:?}")
         };
 
@@ -5701,7 +5730,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("places");
         let (places, room) = harbour_a_worker_began(dir.path());
         let harbour = "QEST-20261115-HARBOR";
-        let asked = || seat_for_asked(&places, (harbour, "tern"), &room);
+        let asked = || seat_for_asked(&places, (harbour, "tern"), &room, &Guarded::of(&[]));
         // As the node settles a carry refused: by hand, with its mark
         // as asked taken before the seat is settled, each leg that
         // takes the begun mark fails.
@@ -5803,7 +5832,10 @@ mod tests {
         let dir = tempfile::tempdir().expect("places");
         let (places, room) = harbour_a_worker_began(dir.path());
         let harbour = "QEST-20261115-HARBOR";
-        assert_eq!(seat_for_asked(&places, (harbour, "tern"), &room), Ok(true));
+        assert_eq!(
+            seat_for_asked(&places, (harbour, "tern"), &room, &Guarded::of(&[])),
+            Ok(true)
+        );
         let said = settled(&places, (harbour, "tern"), "osprey", (Owed::Nowhere, true));
         let asking = places.state.join("asking").join("osprey");
         let begun = places.state.join("begun").join("osprey");
@@ -5826,7 +5858,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("places");
         let (places, room) = harbour_a_worker_began(dir.path());
         let harbour = "QEST-20261115-HARBOR";
-        let gave = seat_for_asked(&places, (harbour, "tern"), &room);
+        let gave = seat_for_asked(&places, (harbour, "tern"), &room, &Guarded::of(&[]));
         assert_eq!(gave, Ok(true), "the carry's seat is given");
         let lock = places.state.join("given.lock");
         let held = fs::OpenOptions::new().create(true).append(true).open(&lock);
@@ -5880,7 +5912,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("places");
         let (places, room) = harbour_a_worker_began(dir.path());
         let harbour = "QEST-20261115-HARBOR";
-        let gave = seat_for_asked(&places, (harbour, "tern"), &room);
+        let gave = seat_for_asked(&places, (harbour, "tern"), &room, &Guarded::of(&[]));
         assert_eq!(gave, Ok(true), "the carry's seat is given");
         let lock = fs::File::open(places.state.join("given.lock")).expect("the lock is there");
         flock(&lock, FlockOperation::LockExclusive).expect("held as by another");
@@ -5957,7 +5989,10 @@ mod tests {
 
         // By hand: with the carry's mark taken away unsaid, this leg
         // fails.
-        assert_eq!(seat_for_asked(&places, (harbour, "tern"), &room), Ok(true));
+        assert_eq!(
+            seat_for_asked(&places, (harbour, "tern"), &room, &Guarded::of(&[])),
+            Ok(true)
+        );
         asked_as_stopped(&places);
         let said = left();
         assert!(
@@ -5973,7 +6008,10 @@ mod tests {
         // By hand: with a begun mark that stood before the ask said
         // as the carry's, this leg fails.
         places.take_back("osprey", harbour).expect("taken back");
-        assert_eq!(seat_for_asked(&places, (harbour, "tern"), &room), Ok(true));
+        assert_eq!(
+            seat_for_asked(&places, (harbour, "tern"), &room, &Guarded::of(&[])),
+            Ok(true)
+        );
         asked_as_stopped(&places);
         assert_eq!(
             left().len(),
@@ -5985,7 +6023,10 @@ mod tests {
         // gone, this leg fails.
         places.take_back("osprey", harbour).expect("taken back");
         places.began_no_more("osprey", harbour).expect("taken away");
-        assert_eq!(seat_for_asked(&places, (harbour, "tern"), &room), Ok(true));
+        assert_eq!(
+            seat_for_asked(&places, (harbour, "tern"), &room, &Guarded::of(&[])),
+            Ok(true)
+        );
         assert!(places.began("osprey", harbour), "the carry marks it again");
         places.began_no_more("osprey", harbour).expect("taken away");
         asked_as_stopped(&places);
@@ -6024,7 +6065,7 @@ mod tests {
         };
         // The carry is asked whatever the seat comes to.
         let seated = |quest: &str| {
-            seat_for_asked(&places, (quest, "tern"), &room).expect("asked");
+            seat_for_asked(&places, (quest, "tern"), &room, &Guarded::of(&[])).expect("asked");
             places.given("osprey", quest)
         };
         let anchor = "QEST-20261115-ANCHOR";

@@ -7,11 +7,9 @@
 use super::shown_alone::home_given;
 use super::*;
 
-/// Has `given` started to guard `networks`, in that order. Nothing a
-/// node is given names a network before the change these cases come
-/// with, so until it `given` is left as it came.
+/// Has `given` started to guard `networks`, in that order.
 fn guards(given: &mut Given, networks: &[&str]) {
-    let _ = (given, networks);
+    given.guards = Guarded::of(networks);
 }
 
 /// What skiff's node, started to guard `networks`, answers at its

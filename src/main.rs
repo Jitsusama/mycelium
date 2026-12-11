@@ -24,6 +24,7 @@ use mycelium::carry::through::Through;
 use mycelium::client::Client;
 use mycelium::flow::Flows;
 use mycelium::group::{Group, Pattern};
+use mycelium::guarded::Guarded;
 use mycelium::hold::environment::ServiceManager;
 use mycelium::hold::journal::{Broke, SystemJournal};
 use mycelium::hold::start::{Scope, Starter, login_shell};
@@ -4608,7 +4609,7 @@ fn run(realm: Option<String>, socket: Option<PathBuf>, action: Action) -> io::Re
         }
         Action::Balance(asked) => balance(reads, &realm, asked),
         Action::Pack(asked) => pack(reads, asked),
-        Action::Placements(asked) => placements(asked),
+        Action::Placements(asked) => placements(reads, asked),
         Action::Timings(asked) => timings(&asked),
         Action::Swarm {
             words,
@@ -4963,7 +4964,7 @@ fn machines_drawn(socket: &Path, name: Option<&str>) -> io::Result<()> {
     let drawn = match name {
         None => match reply {
             Ok(Response::Machines(machines)) => {
-                mycelium::machines::table(&machines, &builders, &look)
+                mycelium::machines::table(&machines, &builders, &look, &guarded_by(socket))
             }
             Ok(_) => {
                 return Err(io::Error::other(
@@ -5435,6 +5436,17 @@ fn holds_kept_said(node: &Node) -> Option<PathBuf> {
     Some(named.to_owned())
 }
 
+/// The realm's `kit` as it is checked against `declarers` as the node
+/// starts, which the node's log is told.
+fn kit_checked_and_said(kit: &Path, declarers: &[u32]) -> hold::start::Kit {
+    let checked = mycelium::declared::kit_checked(kit, declarers);
+    tell!(
+        "mycelium: {}",
+        mycelium::declared::kit_said_at_start(&checked)
+    );
+    checked
+}
+
 /// Runs this machine's node on `socket`, as `node` says, until it is asked
 /// to stop.
 fn run_node(node: Node, realm: String, named: Option<&Path>) -> io::Result<()> {
@@ -5504,6 +5516,7 @@ fn run_node(node: Node, realm: String, named: Option<&Path>) -> io::Result<()> {
         logs: place::logs(),
         words: mycelium::words::Book::at(state.join("said.jsonl")),
         declared: declared.clone(),
+        guards: Guarded::started_with(Vec::new()),
         receptors: Some(mycelium::receptor::folder(&state)),
         stimuli: node.stimuli,
         senses: node.senses,
@@ -5532,12 +5545,7 @@ fn run_node(node: Node, realm: String, named: Option<&Path>) -> io::Result<()> {
     tell!("mycelium: {said}");
     given.lend = Lender::named(node.lend, node.feeds, &given.runs.declarers);
     if let (Some(kit), Some(starter)) = (node.kit, given.starter.as_mut()) {
-        let checked = mycelium::declared::kit_checked(&kit, &given.runs.declarers);
-        tell!(
-            "mycelium: {}",
-            mycelium::declared::kit_said_at_start(&checked)
-        );
-        starter.kit = Some(checked);
+        starter.kit = Some(kit_checked_and_said(&kit, &given.runs.declarers));
     }
     let runtime = runtime()?;
     let ran = runtime.block_on(async {
@@ -6125,7 +6133,9 @@ fn run_link(
             state,
         }),
     };
+    let guarded = guarded_by_its_node(&socket, account);
     let starting = link::starts::Starting {
+        guarded,
         node: socket,
         held,
         asking: Some(link::starts::Asking::Dialled),
@@ -7734,8 +7744,9 @@ fn balance_over(realm: &str, hours: u16, state: Option<PathBuf>, json: bool) -> 
 
 /// Prints what hindsight says of the placements kept over the last
 /// `hours`, judged by the balance kept beside them, or, given a file of
-/// weights to `replay`, what placing them again under those says.
-fn placements(asked: PlacementsAsked) -> io::Result<()> {
+/// weights to `replay`, what placing them again under those says, each
+/// machine judged by what the node read through `reads` guards now.
+fn placements(reads: &Path, asked: PlacementsAsked) -> io::Result<()> {
     let PlacementsAsked {
         hours,
         replay,
@@ -7777,7 +7788,12 @@ fn placements(asked: PlacementsAsked) -> io::Result<()> {
         })
         .collect();
     match weights {
-        Some(weights) => print_line(&mycelium::replay::replay(&records, &readings, &weights)),
+        Some(weights) => {
+            let guarded = guarded_by(reads);
+            print_line(&mycelium::replay::replay(
+                &records, &readings, &weights, &guarded,
+            ))
+        }
         None => print_line(&mycelium::hindsight::judge(&records, &readings)),
     }
 }
@@ -9119,7 +9135,7 @@ fn sprout(
     };
     taken_as(&mut sprouting, judged.took.as_deref());
     with_none(&mut sprouting, &judged, (&cwd, &home, &here));
-    let (folders, zone) = judged_folders(&judged, &sprouting, &home);
+    let (folders, zone) = judged_folders(&judged, &sprouting, &home, &guarded_by(socket));
     if let Some(whole) = zones_own_folder(&judged, &sprouting, zone.as_ref(), (&home, &here)) {
         sprouting.folder = Some(whole);
     }
@@ -9471,6 +9487,7 @@ fn judged_folders(
     judged: &mycelium::sprout::Sprouted,
     asked: &Sprout,
     home: &Path,
+    guarded: &Guarded,
 ) -> (Vec<PathBuf>, Option<(PathBuf, PathBuf)>) {
     let mut ruled = judged.clone();
     if let Some(declared) = mycelium::declared::read(&place::declared()) {
@@ -9478,7 +9495,7 @@ fn judged_folders(
             &mut ruled,
             asked,
             home,
-            declared.sprouts_ruled_by(),
+            declared.sprouts_ruled_by(guarded),
             &mycelium::sprout::ThisDisk,
         );
     }
@@ -10840,6 +10857,25 @@ fn stands_of(socket: &Path, account: u32) -> Result<Stands, (&'static str, io::E
         Err(error) => return Err(("its machine", why(error))),
     };
     Ok(Stands { sessions, here })
+}
+
+/// The networks the node at `socket` guards, by one ask of it as a
+/// command that judges a machine starts ([`Guarded::asked`]): that
+/// none answered, where none serves there.
+fn guarded_by(socket: &Path) -> Guarded {
+    Guarded::asked(|request| Client::connect(socket).ok()?.ask(request).ok()?.ok())
+}
+
+/// As [`guarded_by`], for a link's dialled end as it starts: asked
+/// only of what runs as `account`, as where its node keeps its folders
+/// is ([`kept_by_node`]), and waited on no longer than a look at its
+/// health is.
+fn guarded_by_its_node(socket: &Path, account: u32) -> Guarded {
+    Guarded::asked(|request| {
+        let mut node = Client::connect_within(socket, HEALTH_WITHIN).ok()?;
+        runs_as(&node, account).ok()?;
+        node.ask(request).ok()?.ok()
+    })
 }
 
 /// Checks that what `node` reached runs as `account`, by the account

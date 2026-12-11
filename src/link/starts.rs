@@ -158,6 +158,11 @@ pub struct Starting {
     /// living on a machine that worker links itself, for its list alone
     /// ([`super::shown`]); none for any other, which takes no such word.
     pub shown: Option<super::shown::Shown>,
+    /// The networks this machine's node guards, by which the link's end
+    /// judges each machine: the node's own for a link it keeps, and
+    /// its answer to the one ask a link another machine dialled puts
+    /// to it as it starts.
+    pub guarded: crate::guarded::Guarded,
 }
 
 /// How a link carries what this machine's node asks of the other machine.
