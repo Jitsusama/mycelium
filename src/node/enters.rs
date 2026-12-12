@@ -233,6 +233,17 @@ impl<S: Store> Shared<S> {
     /// answered as run (a lead's order of 10 December 2026). Any other
     /// still begins at home, as a start begun under its asker's own
     /// home does ([`super::needs_here`]).
+    ///
+    /// The home of such a run is the one the machine's records give
+    /// that account, where they give one, as a start's is: a folder it
+    /// names from home is found under it, and one naming none begins
+    /// in it. The node's own is closed to that account and keeps none
+    /// of its checkouts: read as the run's home, one naming no folder,
+    /// as the person's plain run sent to a room, an agent's there, is
+    /// refused as unable to enter a home it never asked for, and a
+    /// checkout named from home is looked for where the account keeps
+    /// none. Where the records give that account no home the node's
+    /// stands in still, and is refused so.
     pub(super) fn run_begins_in(
         &self,
         by: By,
@@ -241,6 +252,11 @@ impl<S: Store> Shared<S> {
         home: &Path,
     ) -> Result<PathBuf, String> {
         let held = matches!(by, By::Agent(_)) && self.launches_as.is_some();
+        let home = self
+            .launches_home
+            .as_deref()
+            .filter(|_| held)
+            .unwrap_or(home);
         match named {
             Some(named) if held => {
                 start::runs_in(named, home, &self.machine).inspect_err(|why| refused(why))
