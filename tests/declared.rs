@@ -3,13 +3,24 @@
 //! account's says more: its agents' commands could otherwise be run as a
 //! file the account writes says. It says as it starts which file it reads,
 //! so its journal shows a changed one.
+//!
+//! And a node given `--guards` says those networks when asked which it
+//! guards: a machine declares what it reaches, and its judge's node
+//! which networks are guarded. One named by no letters is refused as
+//! the node starts.
 
 use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::DirBuilderExt;
-use std::process::Child;
-use std::time::Duration;
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
+use notify::{RecursiveMode, Watcher};
 use process::{made, mycelium};
+use serde_json::{Value, json};
 
 mod process;
 
@@ -96,4 +107,165 @@ fn a_node_given_its_declaration_never_reads_the_accounts() {
         !said.contains("the-accounts-own"),
         "nothing the account's own declares is read: {said}"
     );
+}
+
+/// A home of a test's own with the runtime folder a node serves in,
+/// and the socket a node of the realm `work` makes there.
+fn homed() -> (tempfile::TempDir, PathBuf) {
+    let home = tempfile::tempdir().expect("a home");
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(home.path().join("r"))
+        .expect("its runtime folder is made");
+    let socket = home.path().join("r").join("mycelium").join("work.sock");
+    (home, socket)
+}
+
+/// A node started to guard, running, and its journal: whole, once
+/// it has ended.
+struct Guarding {
+    /// The node, stopped as this is dropped.
+    node: Running,
+    /// What tells of its journal: whole as it ends, and nothing at
+    /// each change under its runtime folder.
+    told: mpsc::Receiver<Option<String>>,
+}
+
+impl Guarding {
+    /// Stops the node and gives what it said to its journal, whole.
+    fn said(self) -> String {
+        drop(self.node);
+        loop {
+            let told = self.told.recv_timeout(PATIENCE);
+            if let Some(said) = told.expect("the stopped node's journal ends") {
+                return said;
+            }
+        }
+    }
+}
+
+/// What a node started with `--guards` once before each of `networks`
+/// did first: served at `socket`, and it is handed running, or ended,
+/// and what it said to its journal and the status it ended with are.
+/// It waits on the two, hearing each change under the home's runtime
+/// folder and the journal's end; one that does neither in time is
+/// stopped, and what it said by then is told.
+fn guarding(
+    home: &Path,
+    socket: &Path,
+    networks: &[&str],
+) -> Result<Guarding, (String, Option<i32>)> {
+    let mut args = vec!["node", "--machine", "kestrel"];
+    for network in networks {
+        args.extend(["--guards", network]);
+    }
+    let mut node = mycelium(home, &args)
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the node starts");
+    let mut journal = node.stderr.take().expect("its journal");
+    let mut node = Running(node);
+    let (telling, told) = mpsc::channel();
+    let ended = telling.clone();
+    std::thread::spawn(move || {
+        let mut said = String::new();
+        let _ = journal.read_to_string(&mut said);
+        let _ = ended.send(Some(said));
+    });
+    let mut watcher = notify::recommended_watcher(move |_| {
+        let _ = telling.send(None);
+    })
+    .expect("a watcher");
+    watcher
+        .watch(&home.join("r"), RecursiveMode::Recursive)
+        .expect("the folder is watched");
+    let deadline = Instant::now() + PATIENCE;
+    while !socket.exists() {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            let said = Guarding { node, told }.said();
+            panic!("the node neither served nor ended; it said: {said}");
+        }
+        if let Ok(Some(said)) = told.recv_timeout(left) {
+            let status = node.0.wait().expect("the ended node's status");
+            return Err((said, status.code()));
+        }
+    }
+    Ok(Guarding { node, told })
+}
+
+/// What the node at `socket` answers the line `ask`.
+fn asked(socket: &Path, ask: &str) -> Value {
+    let mut node = UnixStream::connect(socket).expect("the node is reached");
+    node.set_read_timeout(Some(PATIENCE))
+        .expect("a wait is set");
+    writeln!(node, "{ask}").expect("the ask is written");
+    let mut answer = String::new();
+    BufReader::new(node)
+        .read_line(&mut answer)
+        .expect("an answer is read");
+    serde_json::from_str(&answer).expect("an answer in JSON")
+}
+
+// A lead's ruling of 11 December 2026: a node is started with the
+// networks it guards, `--guards` once for each, and says them to
+// whoever asks at its socket, in the order given. Whoever starts a
+// machine's node reads its start line for the word and this answer
+// for the network before the machine takes a later build. It says
+// them in its journal too, as it starts, so a name given wrongly
+// shows where the start is read (our council 000009).
+#[test]
+fn a_node_started_to_guard_networks_says_them_at_its_socket_and_in_its_journal() {
+    let (home, socket) = homed();
+    let node = guarding(home.path(), &socket, &["moorage", "basin", "moorage"]);
+    let node = node.unwrap_or_else(|(said, _)| panic!("the node starts: {said}"));
+    let said = asked(&socket, "{\"Guarded\": {}}");
+    let journal = node.said();
+    assert_eq!(
+        said,
+        json!({"Ok": {"Guarded": ["moorage", "basin"]}}),
+        "each network once, in the order it was first given"
+    );
+    let line = "mycelium: guards each network its start names, and reads a machine that always \
+                reaches one as a worker: moorage, basin\n";
+    assert_eq!(
+        journal.matches(line).count(),
+        1,
+        "and its journal says the same, once: {journal}"
+    );
+}
+
+// A machine's word of what it reaches is matched letter for letter,
+// so a start line that names a network by no letters, two in one
+// word, or one with a blank beside it would read as guarding and
+// guard nothing: the node doesn't start, shows the name, says the
+// start that works and ends as a command asked wrongly does.
+#[test]
+fn a_node_started_to_guard_what_is_no_networks_name_ends_showing_it_and_the_start_that_works() {
+    for (wrong, shown) in [
+        ("", "\"\""),
+        ("moorage,cove", "\"moorage,cove\""),
+        ("moorage ", "\"moorage \""),
+        ("moor age", "\"moor age\""),
+        ("_moorage", "\"_moorage\""),
+    ] {
+        let (home, socket) = homed();
+        let ended = match guarding(home.path(), &socket, &["moorage", wrong]) {
+            Ok(_node) => panic!("a node started to guard {wrong:?}"),
+            Err(ended) => ended,
+        };
+        let said = format!(
+            "mycelium: --guards names a network as {shown}, and a network is guarded by a name \
+             of letters, digits, dots, dashes and underscores that begins with a letter or a \
+             digit, so that word would guard nothing: start the node with each network's name \
+             after a --guards of its own, as `mycelium node --guards NETWORK` does for one, or \
+             with no --guards to guard none by its start\n"
+        );
+        assert_eq!(
+            ended,
+            (said, Some(64)),
+            "the refusal, whole, nothing else in its journal, and a wrong ask's status"
+        );
+    }
 }
