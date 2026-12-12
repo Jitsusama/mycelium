@@ -14,7 +14,7 @@ row of a call no source names, a case no test declares, and a count of
 | --- | --- | --- |
 | `--realm _ cells --all` | `every_cell_of_thirty_one_is_listed_by_its_address_where_all_are_asked` | |
 | `--realm _ sensed --cell _` | `a_read_of_what_a_cell_senses_is_answered_where_its_realm_is_named` | A hold told no realm, with no node's socket at its place, reads with neither form. |
-| `--realm _ sprout _` | `a_sprout_below_naming_its_words_alone_asks_the_worker_socket_once_for_a_lane_in_no_folder` | Said by the worker socket to a session below its own hold, which asks it as that case does. |
+| `--realm _ sprout -- _` | `a_sprout_below_naming_its_words_alone_asks_the_worker_socket_once_for_a_lane_in_no_folder` | Said by the worker socket to a session below its own hold, which asks it as that case does. |
 | `act _ --on _` | `an_act_is_asked_by_name_of_the_node_and_ends_as_it_ended` | |
 | `attach _` | `a_join_of_a_hold_that_counts_nothing_is_counted_until_it_is_killed` | |
 | `attach _ --on _` | `a_join_tells_the_node_here_its_window_for_as_long_as_it_joins` | |
