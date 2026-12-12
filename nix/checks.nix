@@ -67,22 +67,24 @@ let
   # passed there, and asks for every check the flake has on Linux, this one
   # among them, so a check added is one the gate asks for: of a head as it
   # merges, or of main once it has landed, each in a list of its own
-  # (scripts/merge-gate.sh). The merge train
-  # lands only as the gate lets its tip. The red-first check's cases run
+  # (scripts/merge-gate.sh). Nothing lands here any more: the train and
+  # the writers' gate each say where the crate lands now and end, and
+  # their suites left with them but the one that holds what the two
+  # say (scripts/lands-in-core-test.sh). The red-first check's cases run
   # here too, beside the gate it serves. It is built from the source cut
   # to what the suites read (`gateSource`), and what the gate's scripts
   # are asked of the whole tree is a check of its own below,
-  # `merge-gate-fits-the-tree`. Every suite runs a second time
-  # with the crate laid under a folder of a larger repository, as it lies
-  # once it is a part of one (scripts/crate-under-kit.sh), beside the
-  # first run rather than after it, so the check takes no longer for it
+  # `merge-gate-fits-the-tree`. Every suite that reads a tree runs a
+  # second time with the crate laid under a folder of a larger
+  # repository, as it lies once it is a part of one
+  # (scripts/crate-under-kit.sh), beside the first run rather than
+  # after it, so the check takes no longer for it
   # where a builder has a second core; each suite of that run is said as
   # it is asked, so a red there names the suite and how to ask it again.
-  # The rise cases, the cases of the lists and of the files no head
-  # lengthens and the red-first check's run again under the one true
-  # awk, a Mac's own, since the gate weighs a rise, the counts read each
-  # list and each long file as it was, and the check reads Rust, with
-  # whatever awk its host has.
+  # The rise cases, the cases of the lists and the red-first check's
+  # run again under the one true awk, a Mac's own, since the gate
+  # weighs a rise, the counts read each list, and the check reads Rust,
+  # with whatever awk its host has.
   # On Linux the red-first check's cases have util-linux's flock, so the two
   # of a place another shell really holds run there; a Mac's say they didn't.
   gateTools = [
@@ -96,14 +98,11 @@ let
       ${inUtf8}
       shellcheck --enable=all --external-sources scripts/merge-gate.sh scripts/gate-test-kit.sh \
         scripts/merge-gate-test.sh scripts/merge-gate-rise-test.sh scripts/merge-train.sh \
-        scripts/merge-train-test.sh scripts/red-first.sh scripts/red-first-test.sh \
+        scripts/red-first.sh scripts/red-first-test.sh \
         scripts/merge-gate-ends-test.sh scripts/merge-gate-suites-test.sh \
         scripts/merge-gate-back-test.sh scripts/merge-gate-lists-test.sh \
-        scripts/merge-train-lints-test.sh scripts/crate-under-kit.sh \
-        scripts/merge-train-stop.sh scripts/merge-train-stop-test.sh \
-        scripts/merge-train-address-test.sh \
-        scripts/writers-gate.sh scripts/writers-gate-test.sh scripts/red-first-names-test.sh \
-        scripts/merge-gate-grows-test.sh scripts/writers-gate-stand-ins.sh
+        scripts/crate-under-kit.sh scripts/lands-in-core-test.sh \
+        scripts/writers-gate.sh scripts/red-first-names-test.sh
       under() {
         echo "GATE_TEST_UNDER='held in/the crate' bash $*"
         GATE_TEST_UNDER='held in/the crate' bash "$@"
@@ -114,20 +113,9 @@ let
           under scripts/merge-gate-test.sh scripts/merge-gate.sh nix/counts.sh &&
           under scripts/merge-gate-ends-test.sh scripts/merge-gate.sh nix/counts.sh &&
           under scripts/merge-gate-lists-test.sh scripts/merge-gate.sh nix/counts.sh &&
-          under scripts/merge-gate-grows-test.sh scripts/merge-gate.sh scripts/merge-train.sh \
-            nix/counts.sh &&
           under scripts/merge-gate-suites-test.sh scripts/merge-gate.sh nix/counts.sh &&
           under scripts/merge-gate-back-test.sh scripts/merge-gate.sh nix/counts.sh &&
-          under scripts/merge-train-test.sh scripts/merge-gate.sh scripts/merge-train.sh \
-            nix/counts.sh &&
-          under scripts/merge-train-lints-test.sh scripts/merge-gate.sh scripts/merge-train.sh \
-            nix/counts.sh &&
-          under scripts/merge-train-stop-test.sh scripts/merge-gate.sh scripts/merge-train.sh \
-            nix/counts.sh scripts/merge-train-stop.sh &&
-          under scripts/merge-train-address-test.sh scripts/merge-gate.sh scripts/merge-train.sh \
-            nix/counts.sh &&
-          under scripts/merge-gate-rise-test.sh scripts/merge-gate.sh nix/counts.sh &&
-          under scripts/writers-gate-test.sh scripts/writers-gate.sh
+          under scripts/merge-gate-rise-test.sh scripts/merge-gate.sh nix/counts.sh
       ) > "$TMPDIR/under-a-folder" 2>&1 &
       under_a_folder=$!
       bash scripts/red-first-test.sh scripts/red-first.sh
@@ -135,27 +123,15 @@ let
       bash scripts/merge-gate-test.sh scripts/merge-gate.sh nix/counts.sh
       bash scripts/merge-gate-ends-test.sh scripts/merge-gate.sh nix/counts.sh
       bash scripts/merge-gate-lists-test.sh scripts/merge-gate.sh nix/counts.sh
-      bash scripts/merge-gate-grows-test.sh scripts/merge-gate.sh scripts/merge-train.sh \
-        nix/counts.sh
       bash scripts/merge-gate-suites-test.sh scripts/merge-gate.sh nix/counts.sh
       bash scripts/merge-gate-back-test.sh scripts/merge-gate.sh nix/counts.sh
-      bash scripts/merge-train-test.sh scripts/merge-gate.sh scripts/merge-train.sh \
-        nix/counts.sh
-      bash scripts/merge-train-lints-test.sh scripts/merge-gate.sh scripts/merge-train.sh \
-        nix/counts.sh
-      bash scripts/merge-train-stop-test.sh scripts/merge-gate.sh scripts/merge-train.sh \
-        nix/counts.sh scripts/merge-train-stop.sh
-      bash scripts/merge-train-address-test.sh scripts/merge-gate.sh scripts/merge-train.sh \
-        nix/counts.sh
       bash scripts/merge-gate-rise-test.sh scripts/merge-gate.sh nix/counts.sh
-      bash scripts/writers-gate-test.sh scripts/writers-gate.sh
+      bash scripts/lands-in-core-test.sh scripts/merge-train.sh scripts/writers-gate.sh
       mkdir "$TMPDIR/bwk"
       ln -s ${pkgs.nawk}/bin/nawk "$TMPDIR/bwk/awk"
       [[ $(PATH="$TMPDIR/bwk:$PATH" awk --version) == "awk version "* ]]
       PATH="$TMPDIR/bwk:$PATH" bash scripts/merge-gate-rise-test.sh scripts/merge-gate.sh \
         nix/counts.sh
-      PATH="$TMPDIR/bwk:$PATH" bash scripts/merge-gate-grows-test.sh scripts/merge-gate.sh \
-        scripts/merge-train.sh nix/counts.sh
       PATH="$TMPDIR/bwk:$PATH" bash scripts/merge-gate-lists-test.sh scripts/merge-gate.sh \
         nix/counts.sh
       PATH="$TMPDIR/bwk:$PATH" bash scripts/red-first-test.sh scripts/red-first.sh

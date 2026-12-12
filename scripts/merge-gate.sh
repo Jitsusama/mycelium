@@ -106,7 +106,7 @@ trap '
 # --remade asks of SHA, a tip made again on a main that moved under
 # PASSED after PASSED's checks passed: whether that pass carries, so the
 # tip merges with no second run. What must hold is said where it is
-# read, below. `merge-train.sh land` asks it; nothing else needs to.
+# read, below. `merge-train.sh land` asked it while heads landed here.
 # Asked so, the gate ends 3 where all it refuses is that the pass
 # carries, so checks built at SHA would answer, and 1 where no build
 # of them there would change its answer, as where SHA raises a list
@@ -126,8 +126,8 @@ trap '
 #
 # --owes asks of SHA, a train's tip nothing is built at yet, only
 # whether it owes the tests a change under a folder named below waits
-# for, at a head where they aren't kept. `merge-train.sh make` asks it
-# of the tip it has laid, before it pushes it: until 9 December 2026
+# for, at a head where they aren't kept. `merge-train.sh make` asked it
+# of the tip it had laid, before it pushed it: until 9 December 2026
 # the tests were first said as a tip landed, once the checks a merge
 # waits for had been built there, and that day a program landing one
 # head under src/share for its writer built those checks at a tip six
@@ -619,9 +619,9 @@ if ((owes && !held)); then
 fi
 if ((!held)); then
   echo "merge-gate: ${sha:0:12} doesn't hold main as it is now, ${main:0:12}," \
-    "so what it merges into was never built. A train's tip whose checks" \
-    "passed lands by merge-train.sh land, which lays its heads onto main" \
-    "again; any other head is made a tip on main, and the checks run there." >&2
+    "so what it merges into was never built. Mycelium lands in core.nix now," \
+    "under mycelium/, and nothing lands on this repository's main any more: cut" \
+    "the head from core.nix's main and land it as mycelium/AGENTS.md there says." >&2
   end_as 1
 fi
 
