@@ -25718,19 +25718,19 @@ mod tests {
             let lines = said.iter().filter(|line| line.contains(id.as_str()));
             lines.filter(|line| line.contains(why)).count()
         };
-        assert_eq!(
-            [
-                told(&listed, "its omni isn't an object"),
-                told(
-                    &deep,
-                    "its omni nests 9 deep, and a worker says one at most 8 deep"
-                ),
-                told(&long, "its omni is 8193 bytes as the node writes it"),
-                told(&unheld, "its omni is 8193 bytes as the node writes it"),
-            ],
-            [1, 1, 1, 1],
-            "and the log says why of each, once, as it comes"
-        );
+        let said_once = |id: &String, why: &str| {
+            let wanted = format!("tern said {id}, but {why}, so it isn't taken");
+            let whole = said.iter().filter(|line| **line == wanted).count();
+            assert_eq!(whole, 1, "{wanted:?} once in {said:#?}");
+            assert_eq!(told(id, ""), 1, "{id} in one line of {said:#?}");
+        };
+        said_once(&listed, "its omni isn't an object");
+        let nests = "its omni nests 9 deep, and a worker says one at most 8 deep";
+        said_once(&deep, nests);
+        let bytes = "its omni is 8193 bytes as the node writes it, and a worker says one of at \
+                     most 8192";
+        said_once(&long, bytes);
+        said_once(&unheld, bytes);
         assert_eq!(
             told(&long, "xxxx") + told(&deep, "leaf") + told(&listed, "an ask"),
             0,
