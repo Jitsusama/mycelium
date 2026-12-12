@@ -1160,3 +1160,29 @@ fn the_words_a_node_answers_before_its_store_is_read_are_named_once() {
         "a worker's socket holds its first line and each after a presence to its list"
     );
 }
+
+// The lead's ruling of 11 December 2026: a sprout names the quest
+// its session works at the node's own socket as at a worker's, and
+// both tell that session to load it in one sentence, written once.
+// Two copies would drift, and a harness reads the words. Counted by
+// the letters `with quest load` in what runs: a sentence reworded
+// past them in a second place moves nothing here.
+#[test]
+fn the_sentence_that_has_a_session_load_a_quest_is_written_once_in_the_sprouts_own_source() {
+    let src = src();
+    let written: Vec<(String, usize)> = sources_that_run(&src)
+        .into_iter()
+        .filter_map(|path| {
+            let text = std::fs::read_to_string(&path).expect("a source");
+            let runs = uncommented(&outside_its_tests(&text));
+            let times = runs.matches("with quest load").count();
+            let named = path.strip_prefix(&src).expect("a source under src");
+            (times > 0).then(|| (named.display().to_string(), times))
+        })
+        .collect();
+    assert_eq!(
+        written,
+        [("sprout.rs".to_owned(), 1)],
+        "by these letters, the sentence is in src/sprout.rs alone and once, for both sockets"
+    );
+}
