@@ -98,9 +98,13 @@
       # revision (nix/package.nix), or null of a tree that holds changes no
       # commit does, which then says none.
       commit = self.rev or null;
-    in
-    {
-      packages = each (
+      # What the checks and the dev shell build, for each system. It is
+      # no output: this flake gives no `packages`, so a machine that
+      # takes its node from here, or pins this repository, fails where
+      # that is evaluated. A node is built from core.nix, and a build
+      # of this main would stamp the code as it stood at core.nix's
+      # merge with a later revision than the builds made there since.
+      built = each (
         pkgs:
         {
           default = pkgs.callPackage ./nix/package.nix { inherit revision commit; };
@@ -110,14 +114,18 @@
           static-tested = staticTested pkgs;
         }
       );
-
+    in
+    {
       checks = each (
         pkgs:
         import ./nix/checks.nix {
           inherit pkgs;
-          package = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
-          static = self.packages.${pkgs.stdenv.hostPlatform.system}.static or null;
-          staticTested = self.packages.${pkgs.stdenv.hostPlatform.system}.static-tested or null;
+          package = built.${pkgs.stdenv.hostPlatform.system}.default;
+          static = built.${pkgs.stdenv.hostPlatform.system}.static or null;
+          staticTested = built.${pkgs.stdenv.hostPlatform.system}.static-tested or null;
+          # Each output this flake gives, by name, which
+          # `merge-gate-holds` holds to the three that build no node.
+          gives = builtins.attrNames self.outputs;
           source = ./.;
           # The Mac's own rustc of the same nixpkgs, for the standard
           # library it carries, which a Linux type-checks the crate
@@ -136,7 +144,7 @@
           # The package as its check builds it, since the package runs no tests
           # and so would bring none of what they need, Nix's git among them.
           inputsFrom = [
-            (self.packages.${pkgs.stdenv.hostPlatform.system}.default.override { gateTests = true; })
+            (built.${pkgs.stdenv.hostPlatform.system}.default.override { gateTests = true; })
           ];
           packages = [
             # Ahead of cargo itself, so an agent's whole suite goes to a lent

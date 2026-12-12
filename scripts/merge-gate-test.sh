@@ -4,8 +4,8 @@
 # at it, and one that doesn't hold main, or lacks such a check there, or
 # raises a count that only falls, is refused, saying why; and main may be
 # taken once the checks left for it passed there too. A rise in what
-# waits has cases of its own, in merge-gate-rise-test.sh, and the merge
-# train its own, in merge-train-test.sh. Long because the cases of
+# waits has cases of its own, in merge-gate-rise-test.sh; the merge
+# train's left with the train. Long because the cases of
 # a tip made again, and of the tips that ride with one, stand on the
 # mains, heads and kept passes the cases before them made: split,
 # the second file would make each of them again.
@@ -555,8 +555,8 @@ new=$(laid "${new}" "${beside}")
 expect refuses "${old}" "doesn't hold main as it is now" \
   "a passed tip main moved under still doesn't merge as it is"
 expect refuses "${old}" \
-  "lands by merge-train.sh land, which lays its heads onto main again" \
-  "and is sent to the landing that makes it again"
+  "nothing lands on this repository's main any more: cut the head from core.nix's main" \
+  "and is sent to where the crate lands now"
 expect refuses "${new}" "nothing kept in" \
   "nor does the tip made again, asked of as any head is"
 remade merges "${old}" "${new}" \

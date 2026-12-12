@@ -1,5 +1,12 @@
 # Mycelium
 
+This repository's main takes no more changes: Mycelium lives in
+core.nix under mycelium/ since core.nix's merge
+60c35d9d73de8ec101e927fd7a32739918302902,
+and is changed, built and released from there. The flake here gives
+no package, so nothing takes a node from this repository. What
+follows is the crate as it stood here at that merge.
+
 A nimble core for agent networks. One small node runs on each machine,
 whether it is the one Joel sits at, one on his network or one in a cloud,
 and the nodes of a realm make one network of agents that talk and share in
