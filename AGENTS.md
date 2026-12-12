@@ -1,5 +1,16 @@
 # Working on Mycelium
 
+Nothing lands on this repository's main any more: the crate lives in
+core.nix under mycelium/ since core.nix's merge
+60c35d9d73de8ec101e927fd7a32739918302902,
+and a head for it is cut from core.nix's main and lands as
+mycelium/AGENTS.md there says. `scripts/merge-train.sh` and
+`scripts/writers-gate.sh` here say so and end 1, but for the train
+asked to stop a landing, which ends 2. What the Gate binding below
+says of a tip, a train or a landing is how heads landed here until
+then; the checks and `scripts/merge-gate.sh` still say whether a
+commit of this main passed.
+
 Mycelium is a nimble core for agent networks: one small node per machine,
 linked with the nodes of the other machines in its realm. The
 [README](README.md) says what it is for, and [PROTOCOL.md](PROTOCOL.md)
