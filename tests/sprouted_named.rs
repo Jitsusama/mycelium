@@ -107,10 +107,11 @@ fn a_sprout_below_says_what_it_names_besides_to_the_worker_socket() {
 // The lead's rule of 11 December 2026 (ce089263): a refusal ends on
 // the call that works from where its asker stands. The worker
 // socket's refusals of a sprout's words and of the folder it names
-// end on `mycelium --realm REALM sprout WORDS`, so that call is held
-// by a run: told a worker socket and naming its words alone, it asks
-// that socket once, for a lane of those words in no folder named,
-// which is its hold's tree, and the lane begins.
+// end on `mycelium --realm REALM sprout -- WORDS`, so that call is
+// held by a run: told a worker socket and naming its words alone,
+// after the two dashes that let them open with one, it asks that
+// socket once, for a lane of those words in no folder named, which is
+// its hold's tree, and the lane begins.
 #[test]
 fn a_sprout_below_naming_its_words_alone_asks_the_worker_socket_once_for_a_lane_in_no_folder() {
     let (home, rows) = checkout_on_tern();
@@ -119,7 +120,7 @@ fn a_sprout_below_naming_its_words_alone_asks_the_worker_socket_once_for_a_lane_
     let began = always(serde_json::json!({"Ok": {"Sprouted": lane}}));
     let asked = node_answering(&worker, vec![began]);
 
-    let (ran, said) = worker_sprouts(home.path(), &rows, Some(&worker), &[]);
+    let (ran, said) = worker_sprouts(home.path(), &rows, Some(&worker), &["--"]);
 
     assert!(ran, "the lane began: {said}");
     let asks: Vec<serde_json::Value> = asked
