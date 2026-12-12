@@ -12551,7 +12551,8 @@ close ends nothing. A process no longer there, or one that is present
 again, is let go of. A node that can't tell which process connected
 refuses.
 
-A `Joined` connection is a join's word, from a terminal here, that the
+A `Joined` connection is a join's word, from a terminal here or from
+the command another machine's link key runs here, that the
 session it joins on machine `on`, held there as `held` or a
 conversation `conversation` of pi host `host` there, runs in `window`
 here (`terminal`, `id`, `within`, `app_id`). Until the connection
@@ -12591,8 +12592,13 @@ terminal joined to it: it lets the word go as the last leaves and
 says it again as one comes. It says it throughout where its
 hold's record says no count or can't be read, and where it is no
 child of its hold's holder, as one a held program started. One a
-link's key asks for another machine says none, so a join through
-a pi host asked from another machine is counted by no node yet. A
+link's key asks for another machine says its join the same way, by
+the command that key runs here, in no terminal of this machine's:
+a view through a pi host taken from another machine is counted by
+the node of the machine that host is on. That node judges the
+command the key ran, as it judges any process at its socket, and
+nothing of who asked it on the other machine; a join begun by a
+build from before this says none until it ends. A
 terminal another machine joins to a hold whose own program is
 such a join is counted all the same, since that hold counts it as
 it does any other. A window
@@ -17062,7 +17068,10 @@ sprout at a node's own socket that node says the two from 12
 December 2026 by its own count of the joins of that conversation
 said at that socket (`Joined`): `joined` how many stand, and
 `unjoined_since` when the last left where none does, as that node's
-clock read it.
+clock read it. A node from before a link key's join said its own
+(`Joined`) counts no view taken from another machine, so its
+`joined` 0 of such a conversation may be of one viewed from there,
+and nothing in the line marks it.
 `"typed": {"line": HASH, "at": MILLISECONDS,
 "changes": [CHANGE, ...]}` is what the asking session said the
 person typed to it, only where it said so: the SHA-256 of the typed
