@@ -35,6 +35,8 @@ folder for each thing asked.
   lends and through whom, what it was handed to lend from, the
   answering of a lend asked of this machine, and why an end is asked
   none.
+- `older.rs`: what an end is too old to be asked, by what its hello
+  said it carries, which `asking.rs` answers by at this end.
 - `quests.rs`: a quest the other end asks of this machine's node.
   How an end that asks stands to this one, why one is answered no
   quest, and the end's answer, handed on to what answers by what
