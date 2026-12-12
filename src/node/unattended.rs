@@ -29,7 +29,7 @@
 use serde_json::Value;
 
 use super::{Owned, Shared, own_hold, worker};
-use crate::carry::kept;
+use crate::carry::{easing, kept};
 use crate::record::Session;
 use crate::store::Store;
 use crate::wire::{By, Start, Unattended};
@@ -132,13 +132,35 @@ impl<S: Store> Shared<S> {
         (self.kept_unattended(held)).then(|| (UNATTENDED.to_owned(), true.into()))
     }
 
+    /// What a look at the process of `leaving`, a session here the
+    /// person carries, proves of the hold it runs in ([`Owned`]), as
+    /// a judged carry's look does ([`Self::shown_owned`]): a session
+    /// writes its presence, and by naming no hold in it, or another
+    /// hold's wake file, one nobody attends would leave as one
+    /// somebody attends, or with another hold's starter. None where
+    /// that look proves no hold its own: who owns it can't be proved
+    /// here, as of a room's seat, whose presence names its node as
+    /// its owner, or its process runs in no one hold of one
+    /// session's, as a pi below another session's does. The
+    /// person's carry is told all the same, and its line's words
+    /// are then read as with nothing proved ([`Self::left_kept`]),
+    /// where a judged carry's line keeps none: by this look the
+    /// person's carry loses no word it kept before but one a
+    /// presence said against what its process proves.
+    pub(super) async fn owned_at_hand(&self, leaving: &Session) -> Option<Owned> {
+        let (_, owned) = self.shown_owned(easing::id(leaving)).await.ok()?;
+        owned.is_ok().then_some(owned)
+    }
+
     /// This node's own words of `leaving` that a carry's line keeps,
     /// a judged carry's as it is judged and the person's as it is
     /// kept, read of the same hold: who started it
     /// ([`Self::starter_kept`]), and that nobody attends it
     /// ([`Self::unattended_left`]). A move changes the machine a
     /// session runs on and nothing of who answers it, so the line
-    /// keeps the word whoever asked the carry.
+    /// keeps the word whoever asked the carry. Each reads that hold
+    /// of the process `owned` proved the session's own, where its
+    /// look proved one ([`Self::owned_at_hand`] for the person's).
     pub(super) fn left_kept(
         &self,
         leaving: &Session,
