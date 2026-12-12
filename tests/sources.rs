@@ -1184,6 +1184,18 @@ fn sources_that_write(word: &str) -> Vec<(String, usize)> {
     write
 }
 
+/// The functions the guarded word's file gives, in its order: the one
+/// outside the value, then those of the value's one `impl`.
+const GUARDED_GIVES: [&str; 7] = [
+    "each_named",
+    "started_with",
+    "asked",
+    "of_no_node",
+    "said",
+    "holds",
+    "of",
+];
+
 // A lead's ruling of 11 December 2026: which networks are guarded is
 // the word of the node of whoever judges a machine. This holds where
 // under src the names that make that word, and the ask for it, are
@@ -1192,7 +1204,8 @@ fn sources_that_write(word: &str) -> Vec<(String, usize)> {
 // command, a carry's hands and the watch of a shared quest's reach
 // ask; the one for no answer, in the link, once; the ask and its
 // answer, where the value puts and reads them and where the node
-// answers, so in no source of a link; the handing of it to a
+// answers, and the ask once more where a room's worker socket hands
+// it to the node, so in no source of a link; the handing of it to a
 // carry's hands, in their own file twice and in the node once; and
 // in the command, its two asks, each where it is made and where it
 // is called; that the list a node said is read once by the letters
@@ -1205,7 +1218,9 @@ fn sources_that_write(word: &str) -> Vec<(String, usize)> {
 // binding of another name, by the path form or wrapped over two
 // lines moves neither count. In the value's own file it holds
 // that the value is
-// built five times, that one `impl` gives it six named functions,
+// built five times, that one function stands outside the value,
+// which refuses a network named by no letters, that one `impl`
+// gives the value six named functions,
 // that the line over it derives no reading from bytes and the file
 // names none, and that its maker named `of` is for tests alone. It
 // does not hold what a caller hands a maker: a closure that answers
@@ -1234,7 +1249,9 @@ fn the_guarded_words_makers_and_its_ask_are_written_where_and_as_often_as_listed
         "the maker for no answer"
     );
     let both = [at("guarded.rs", 1), at("node/mod.rs", 1)];
-    assert_eq!(sources_that_write("Request::Guarded"), both, "the ask");
+    let asked = [at("node/worker/reads.rs", 1)];
+    let asked = [both.as_slice(), asked.as_slice()].concat();
+    assert_eq!(sources_that_write("Request::Guarded"), asked, "the ask");
     assert_eq!(sources_that_write("Response::Guarded("), both, "its answer");
     assert_eq!(
         sources_that_write(".guarding("),
@@ -1277,11 +1294,8 @@ fn the_guarded_words_makers_and_its_ask_are_written_where_and_as_often_as_listed
         .collect();
     assert_eq!(
         (guarded.matches("\nimpl ").count(), gives),
-        (
-            1,
-            vec!["started_with", "asked", "of_no_node", "said", "holds", "of"]
-        ),
-        "one `impl` there, and the functions it gives the value"
+        (1, GUARDED_GIVES.to_vec()),
+        "the one function outside the value, one `impl`, and the functions it gives the value"
     );
     assert!(
         guarded.contains("#[derive(Debug, Clone, PartialEq, Eq)]\npub struct Guarded(Said);\n")
