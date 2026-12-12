@@ -29,3 +29,6 @@ each a module of it:
   nothing where somebody attends it.
   A session whose pi runs below another session's, in that one's
   hold, keeps the word by the hold its presence names.
+  One that says a pi host holds it, or that the wake file of the
+  hold beside its own parked it, leaves with the word, and the
+  starter, of the hold its own process runs in.
