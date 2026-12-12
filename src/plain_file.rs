@@ -3,7 +3,14 @@
 //! turns on are read so, its lend, its cuts, the day's tally and
 //! spend-watch's word, since the lend is read at every ask and every
 //! `health`; and so is what a machine declares, which its node reads
-//! on the thread that serves it.
+//! on the thread that serves it, and the tables a node reads as it
+//! starts, of what speaks and of what is open to sense.
+//!
+//! A reader takes the file into its own memory, so no more of one
+//! is read than [`MOST`]. Nothing here bounds how long an open or a
+//! read takes that its kernel doesn't end: a plain file on a mount
+//! that never answers holds its reader for as long as that mount
+//! does.
 
 use std::fs;
 use std::io::{self, Read as _};
@@ -11,11 +18,17 @@ use std::path::Path;
 
 use rustix::fs::{Mode, OFlags};
 
+/// The most bytes of a file that are read here. Each file read here
+/// is a table a machine's configuration lays or a record a lend
+/// keeps, none near this long.
+const MOST: u64 = 16 * 1024 * 1024;
+
 /// What the plain file `file` holds, past any links. It is opened never
 /// waiting on a pipe's writer, then judged by what was opened, so nothing
 /// put in its place between judging and reading is read. Anything but a
-/// plain file is refused as [`io::ErrorKind::InvalidData`]; one that isn't
-/// there is [`io::ErrorKind::NotFound`].
+/// plain file is refused as [`io::ErrorKind::InvalidData`], as is one
+/// that holds more than [`MOST`] bytes, of which no more is taken than
+/// tells it so; one that isn't there is [`io::ErrorKind::NotFound`].
 pub(crate) fn read(file: &Path) -> io::Result<Vec<u8>> {
     let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOCTTY | OFlags::CLOEXEC;
     let mut opened = fs::File::from(rustix::fs::open(file, flags, Mode::empty())?);
@@ -26,7 +39,13 @@ pub(crate) fn read(file: &Path) -> io::Result<Vec<u8>> {
         ));
     }
     let mut text = Vec::new();
-    opened.read_to_end(&mut text)?;
+    opened.by_ref().take(MOST + 1).read_to_end(&mut text)?;
+    if u64::try_from(text.len()).is_ok_and(|read| read > MOST) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("it holds more than {MOST} bytes"),
+        ));
+    }
     Ok(text)
 }
 

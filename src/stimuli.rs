@@ -25,7 +25,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::fs;
 use std::path::Path;
 
 use jiff::Timestamp;
@@ -347,14 +346,15 @@ impl Table {
     /// `declarers` can change it, as what a machine declares is
     /// (`declared`). Unnamed, unsealed, unreadable or malformed, every
     /// source is silent, and why is said, for the node to say as it
-    /// starts.
+    /// starts. It is read as a plain file alone, so a pipe in its
+    /// place is never waited on (`crate::plain_file::read`).
     #[must_use]
     pub fn read(file: Option<&Path>, declarers: &[u32]) -> (Self, Option<String>) {
         let Some(file) = file else {
             return (Self::silent(), None);
         };
         let taken = crate::declared::sealed(file, declarers)
-            .and_then(|()| fs::read(file).map_err(|error| error.to_string()))
+            .and_then(|()| crate::plain_file::read(file).map_err(|error| error.to_string()))
             .and_then(|text| {
                 serde_json::from_slice::<Written>(&text).map_err(|error| error.to_string())
             })
@@ -536,6 +536,7 @@ impl Signals {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::os::unix::fs::PermissionsExt as _;
 
     use super::*;
