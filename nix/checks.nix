@@ -17,6 +17,8 @@
   tree ? source,
   # The Mac's own rustc of the same nixpkgs, or null on a Mac.
   macRustc,
+  # The name of each output the flake gives.
+  gives,
 }:
 let
   # A UTF-8 locale for the gate's cases and the counts' own, which read a
@@ -170,6 +172,24 @@ let
         fi
       ''}
     '';
+
+  # The flake gives its checks, its dev shell and its formatter, and no
+  # output a node is built from, weighed as `merge-gate-holds` is asked
+  # for: nothing lands here any more, and a build of this main would
+  # bear a later revision than the builds core.nix has made since the
+  # crate moved there, so a machine that took it would go back to the
+  # code as it stood at the move and read it as newer. The gate fails
+  # to evaluate, in these words, where the flake gives anything else.
+  givesNoNode =
+    pkgs.lib.assertMsg
+      (
+        gives == [
+          "checks"
+          "devShells"
+          "formatter"
+        ]
+      )
+      "this flake gives ${toString gives}, where it may give its checks, devShells and formatter alone: no node is built from this repository, whose crate lives in core.nix under mycelium/";
 
   # What holds of the static command and its tests, weighed as the check
   # that reads them is asked for and as `merge-gate-holds` is, a check a
@@ -688,5 +708,6 @@ checks
 // {
   merge-gate-holds =
     assert static == null || staticIsSplit;
+    assert givesNoNode;
     gateHolds (builtins.attrNames checks);
 }

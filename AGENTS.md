@@ -6,10 +6,14 @@ core.nix under mycelium/ since core.nix's merge
 and a head for it is cut from core.nix's main and lands as
 mycelium/AGENTS.md there says. `scripts/merge-train.sh` and
 `scripts/writers-gate.sh` here say so and end 1, but for the train
-asked to stop a landing, which ends 2. What the Gate binding below
-says of a tip, a train or a landing is how heads landed here until
-then; the checks and `scripts/merge-gate.sh` still say whether a
-commit of this main passed.
+asked to stop a landing, which ends 2. No node is built from here
+either: the flake gives its checks, its dev shell and its formatter
+and no package, so a machine that takes or pins this repository
+fails where that is evaluated, and `merge-gate-holds` fails to
+evaluate where the flake gives anything else. What the Gate binding
+below says of a tip, a train or a landing is how heads landed here
+until then; the checks and `scripts/merge-gate.sh` still say whether
+a commit of this main passed.
 
 Mycelium is a nimble core for agent networks: one small node per machine,
 linked with the nodes of the other machines in its realm. The
