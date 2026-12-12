@@ -32,3 +32,5 @@ each a module of it:
   One that says a pi host holds it, or that the wake file of the
   hold beside its own parked it, leaves with the word, and the
   starter, of the hold its own process runs in.
+  One whose look never answers is carried all the same, once the
+  look is waited for no longer, with no word and no starter kept.

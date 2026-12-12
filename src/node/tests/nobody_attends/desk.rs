@@ -215,3 +215,106 @@ async fn a_desks_session_saying_anothers_wake_leaves_with_the_starter_of_the_hol
          the cell its book says started the hold its process runs in: {line}"
     );
 }
+
+/// Makes the kernel's stand-in beside `socket` never answer what
+/// the environment of s-harbour's pi is, which a look at that
+/// process reads: a pipe laid in that file's place and held open
+/// here, so a read of it waits for as long as what this answers is
+/// kept, and ends once it is let go.
+fn environment_never_told(socket: &Path) -> fs::File {
+    let environ = procs_of(socket).join(P7003.to_string()).join("environ");
+    fs::remove_file(&environ).expect("the file it was told by is taken away");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&environ)
+        .status()
+        .expect("mkfifo runs");
+    assert!(made.success(), "mkfifo made no pipe: {made}");
+    fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&environ)
+        .expect("the pipe opens with no reader waited for")
+}
+
+/// The line `desk`, under `dir`, keeps of the person's carry of its
+/// one session, as [`persons_carry_kept`] asks it, where a look at
+/// that session's process never answers: the carry is given longer
+/// than such a look is waited for, a round at a time, until it is
+/// done.
+async fn carried_past_its_look(dir: &Path, desk: &Shared<Memory>) -> Value {
+    let never = environment_never_told(&dir.join("work.sock"));
+    tokio::time::pause();
+    let carrying = tokio::spawn({
+        let (dir, desk) = (dir.to_owned(), desk.clone());
+        async move { persons_carry_kept(&dir, &desk).await }
+    });
+    for _ in 0..8 {
+        if carrying.is_finished() {
+            break;
+        }
+        tokio::time::advance(Duration::from_secs(6)).await;
+        for _ in 0..32 {
+            tokio::task::yield_now().await;
+        }
+    }
+    tokio::time::resume();
+    let line = tokio::time::timeout(PATIENCE, carrying)
+        .await
+        .expect("the person's carry goes on where the look at its session never answers")
+        .expect("it runs whole");
+    drop(never);
+    line
+}
+
+// The lead's ruling of 12 December 2026: the look stands on the road
+// of the person's own hand, where the carry went at once before, and
+// one that never answers, as of an open file under a mount that
+// stopped answering, would hold a carry the person asked for good.
+// So it is waited for five seconds and no longer: the carry goes on,
+// and its line keeps no word, as where a judged carry's proof
+// fails, since a word read off the presence there would be one a
+// process could choose by making the look slow. The log says why,
+// once, naming the session.
+#[tokio::test]
+async fn a_desks_session_whose_look_never_answers_is_carried_with_no_word_kept() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let (desk, _let_go) = a_desk(dir.path(), nothing_more, Some(HELD)).await;
+    booked_here(&desk, &asked_just_now(true));
+    let before = crate::lines::said().len();
+    let line = Box::pin(carried_past_its_look(dir.path(), &desk)).await;
+    assert_eq!(
+        line.get("unattended"),
+        None,
+        "the line of the person's carry of a session whose look never answered keeps no \
+         word of who attends it, whatever its presence names: {line}"
+    );
+    let said = crate::lines::said();
+    let why = "the carry of s-harbour keeps no starter, where its presence names 5e551011: \
+               the look at its process gave no answer within 5 s, so its line keeps no \
+               word that nobody attends it either";
+    let told = said[before..].iter().filter(|line| line.as_str() == why);
+    assert_eq!(
+        told.count(),
+        1,
+        "the log says once, naming the session, that the look gave no answer: {said:?}"
+    );
+}
+
+// Nor its starter: the cell the book names as starting the hold its
+// presence names is kept on no line the look did not answer for.
+#[tokio::test]
+async fn a_desks_session_whose_look_never_answers_is_carried_with_no_starter_kept() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let (desk, _let_go) = a_desk(dir.path(), nothing_more, Some(HELD)).await;
+    let at = jiff::Timestamp::now().as_millisecond();
+    let agents = json!({"at": at, "by": By::Agent(crate::declared::Kind::Fence),
+                        "started_by": "KESTRL"});
+    booked_here(&desk, &agents);
+    let line = Box::pin(carried_past_its_look(dir.path(), &desk)).await;
+    assert_eq!(
+        line.get("starter"),
+        None,
+        "the line of the person's carry of a session whose look never answered names no \
+         starter, whatever its presence names: {line}"
+    );
+}
