@@ -68599,6 +68599,7 @@ exec sleep 30 >/dev/null 2>&1
             cwd: None,
             model: None,
             typed: None,
+            quest: None,
         }
     }
 
@@ -77554,6 +77555,7 @@ esac
             cwd: cwd.map(Path::to_owned),
             model: None,
             typed: None,
+            quest: None,
         }
     }
 

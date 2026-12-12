@@ -224,21 +224,14 @@ pub(super) fn command(first: String, beside: bool, model: Option<&Model>) -> Vec
 }
 
 /// The quest a sprout names for its lane to work, where `quest` is
-/// written as a quest's id is: letters, digits and dashes, and no
-/// dash first, since it goes into words the lane is told and a
-/// command it is told to run, as the cell a sprout names does
-/// ([`crate::sprout::origin_cell`]).
+/// written as a quest's id is, as a sprout at the node's own socket
+/// is held to ([`crate::sprout::a_quests_id`]).
 ///
 /// # Errors
 ///
 /// When `quest` is anything else, naming its key and what it takes.
 pub(super) fn a_quests_id(quest: &str) -> Result<&str, String> {
-    crate::sprout::origin_cell(quest).map_err(|_| {
-        format!(
-            "{quest:?} isn't a quest's id, so nothing was started: the key quest takes one to \
-             40 letters, digits and dashes with no dash first, as a quest's id is written"
-        )
-    })
+    crate::sprout::a_quests_id(quest, crate::sprout::QUEST_KEY)
 }
 
 /// What a sprouted lane is told first: the words as a peer's ask, which
@@ -265,11 +258,7 @@ pub(super) fn first_words(
         None => (String::new(), address, String::new()),
     };
     let quested = match quest {
-        Some(quest) => format!(
-            "Work them in quest {quest}: load it now, with quest load {quest}, and make none. \
-             If that load is refused, say so to {address} in the refusal's own words and do \
-             nothing more."
-        ),
+        Some(quest) => crate::sprout::works_in("them", quest, Some(address)),
         None => format!(
             "Make them a quest of its own now: call quest create with kind quest, priority \
              driving, a title of your own drawn from them, and note set to their words as \
