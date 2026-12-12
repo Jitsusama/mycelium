@@ -119,11 +119,41 @@ fn attaching(home: &Path, node: &Path, kitty: Option<&str>) -> Child {
 
 /// The command [`attaching`] begins.
 fn attach_in(home: &Path, node: &Path, kitty: Option<&str>) -> Command {
+    let words = ["attach", "--host", "work-attended", "--session", "c0ffee"];
+    let mut command = mycelium_in(home, node, &words);
+    if let Some(id) = kitty {
+        command
+            .env("KITTY_WINDOW_ID", id)
+            .env("KITTY_LISTEN_ON", "unix:@kitty-41");
+    }
+    command
+}
+
+/// What kestrel's link key runs here, as SSH runs it for a client
+/// asking to join `c0ffee` through the pi host `work-attended`, as
+/// a view from kestrel does, with the node at `node` and its home
+/// `home`.
+fn keyed_in(home: &Path, node: &Path) -> Command {
+    let mut command = mycelium_in(home, node, &["ssh", "--from", "kestrel", "--state"]);
+    command
+        .arg(home.join("kept"))
+        .env(
+            "SSH_ORIGINAL_COMMAND",
+            "mycelium --realm work attach --host work-attended --session c0ffee",
+        )
+        .env_remove("MYCELIUM_FROM_A_WAY");
+    command
+}
+
+/// `mycelium --realm work --socket NODE` and then `words`, to be
+/// begun with its home `home`, in no window a terminal names and in
+/// no hold this test may itself run in.
+fn mycelium_in(home: &Path, node: &Path, words: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_mycelium"));
     command
         .args(["--realm", "work", "--socket"])
         .arg(node)
-        .args(["attach", "--host", "work-attended", "--session", "c0ffee"])
+        .args(words)
         .env("HOME", home)
         .env("XDG_RUNTIME_DIR", home.join("r"))
         .env("XDG_STATE_HOME", home.join("s"))
@@ -140,11 +170,6 @@ fn attach_in(home: &Path, node: &Path, kitty: Option<&str>) -> Command {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
-    if let Some(id) = kitty {
-        command
-            .env("KITTY_WINDOW_ID", id)
-            .env("KITTY_LISTEN_ON", "unix:@kitty-41");
-    }
     command
 }
 
@@ -226,6 +251,39 @@ fn a_join_through_a_pi_host_here_in_a_terminal_that_names_no_window_is_told_too(
                                              "conversation": "c0ffee", "window": window}});
     drop(keeps);
     assert_eq!(said, Ok(Heard::Joined(join)), "the node is told of it");
+    ended(attach);
+}
+
+// A view from another machine comes through this machine's pi host
+// too, asked by that machine's link key. Said to no node, a
+// conversation the person looked at only from his other machine
+// counted nobody here (12 December 2026), and a sprout it asked
+// kept nothing of him. It is a join here as any is, so this
+// machine's node is told of it by the process that joins, for as
+// long as it joins and no longer.
+#[test]
+fn a_join_a_link_key_asks_through_a_pi_host_here_tells_its_node_while_it_joins() {
+    let home = short_home();
+    let socket: PathBuf = home.path().join("node.sock");
+    let heard = node(&socket);
+    let keeps = host(home.path(), "work-attended");
+
+    let attach = keyed_in(home.path(), &socket)
+        .spawn()
+        .expect("mycelium runs");
+    let its = attach.id().to_string();
+    let said = heard.recv_timeout(WITHIN);
+    let window = serde_json::json!({"terminal": "unnamed", "id": its});
+    let join = serde_json::json!({"Joined": {"on": "skiff", "host": "work-attended",
+                                             "conversation": "c0ffee", "window": window}});
+    // Whatever was heard, the host lets the join go, so it ends.
+    drop(keeps);
+    assert_eq!(said, Ok(Heard::Joined(join)), "the node is told of it");
+    assert_eq!(
+        heard.recv_timeout(WITHIN),
+        Ok(Heard::HungUp),
+        "and the word goes as the join does"
+    );
     ended(attach);
 }
 
