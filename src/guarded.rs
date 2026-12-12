@@ -13,16 +13,81 @@
 //! three makers; a source test holds where each is named, how often
 //! the value is built here and which functions this file gives it.
 //!
-//! Until a node can be started with a network, one name judges alone,
-//! whatever was started with or answered ([`Guarded::holds`]): the
-//! judging is as it was before this value, which is carried to each
-//! judge so the name can leave the source once every node says it.
+//! A network is guarded where the node said it. One name is guarded
+//! besides, whatever a node said or didn't, until every node is
+//! started with it ([`Guarded::holds`]): a judge whose node gave no
+//! answer holds that name alone, as every judge did before a node
+//! could be started with a network. A machine that always reaches a
+//! guarded network is a worker to whoever judges it, and a worker's
+//! standing is given as well as held to: what only a worker is given
+//! opens to it too, so a network that a machine of the person's own
+//! always reaches is named in no start.
 
 use crate::wire::{Request, Response};
 
 /// The one network that is guarded whatever a node says, until every
 /// node is started with it.
 const ALWAYS: &str = "aquifer";
+
+/// Whether `network` is a name a network is guarded by: a letter or
+/// a digit, then letters, digits, dots, dashes and underscores.
+fn is_a_name(network: &str) -> bool {
+    let plain = |letter: char| letter.is_ascii_alphanumeric();
+    network.starts_with(plain)
+        && (network.chars()).all(|letter| plain(letter) || "._-".contains(letter))
+}
+
+/// Why a node isn't started to guard `networks`, where one of them is
+/// no name a network is guarded by ([`is_a_name`]), as one of no
+/// letters, two in one word and one with a blank are: a machine's
+/// word of what it reaches is matched letter for letter, so such a
+/// word would guard nothing and read as though it guarded. A name of
+/// the right shape that no machine says is not told from one that
+/// some do, and starts.
+///
+/// # Errors
+///
+/// When one of `networks` is no such name, in words that show it and
+/// end by the start words that work.
+pub fn each_named(networks: &[String]) -> Result<(), String> {
+    let Some(wrong) = networks.iter().find(|network| !is_a_name(network)) else {
+        return Ok(());
+    };
+    Err(format!(
+        "--guards names a network as {wrong:?}, and a network is guarded by a name of letters, \
+         digits, dots, dashes and underscores that begins with a letter or a digit, so that \
+         word would guard nothing: start the node with each network's name after a --guards \
+         of its own, as `mycelium node --guards NETWORK` does for one, or with no --guards to \
+         guard none by its start"
+    ))
+}
+
+/// Each of `networks` once, in the order given, one given again
+/// kept where it was first given.
+fn once_each(networks: Vec<String>) -> Vec<String> {
+    let mut said: Vec<String> = Vec::with_capacity(networks.len());
+    for network in networks {
+        if !said.contains(&network) {
+            said.push(network);
+        }
+    }
+    said
+}
+
+/// Has a node started to guard `networks` say them in its journal
+/// as it starts, each once in the order given, so a name given
+/// wrongly shows where the start is read. One started to guard none
+/// says nothing.
+pub fn says_at_start(networks: &[String]) {
+    let named = once_each(networks.to_vec());
+    if !named.is_empty() {
+        crate::lines::tell(&format!(
+            "mycelium: guards each network its start names, and reads a machine that always \
+             reaches one as a worker: {}",
+            named.join(", ")
+        ));
+    }
+}
 
 /// The networks a node guards, as it was started with them or as it
 /// answered an ask for them; or that its node answered none.
@@ -40,10 +105,11 @@ enum Said {
 }
 
 impl Guarded {
-    /// What a node guards, started with `networks` in that order.
+    /// What a node guards, started with `networks` in that order, one
+    /// it was given again kept once, where it was first given.
     #[must_use]
     pub fn started_with(networks: Vec<String>) -> Self {
-        Self(Said::Networks(networks))
+        Self(Said::Networks(once_each(networks)))
     }
 
     /// What a node guards, by its own answer to the one ask `ask`
@@ -73,13 +139,16 @@ impl Guarded {
         }
     }
 
-    /// Whether a machine that reaches `network` is held to a worker's
-    /// rules: only the one name, whatever the node said or didn't.
+    /// Whether a machine that always reaches `network` is read as a
+    /// worker: where the node said that network, and for the one name
+    /// whatever the node said or didn't.
     #[must_use]
     pub fn holds(&self, network: &str) -> bool {
-        match &self.0 {
-            Said::Networks(_) | Said::Nothing => network == ALWAYS,
-        }
+        network == ALWAYS
+            || match &self.0 {
+                Said::Networks(said) => said.iter().any(|one| one == network),
+                Said::Nothing => false,
+            }
     }
 
     /// What a node that was started with `networks` guards, for a

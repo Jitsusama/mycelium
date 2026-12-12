@@ -24,6 +24,7 @@ row of a call no source names, a case no test declares, and a count of
 | `holds _ end` | `a_seats_end_of_a_hold_asks_the_worker_socket_to_end_what_its_cell_sprouted_beside` | Run from a cell's seat; said to the person's login too. |
 | `holds self end` | `a_hold_told_a_worker_socket_asks_it_to_end_the_hold_it_runs_in_and_names_none` | Said to a cell told a worker socket; from one told none, `a_hold_told_no_worker_socket_ends_itself_by_its_node_as_the_hold_it_was_named` runs it. |
 | `machines` | `a_session_with_no_node_socket_reads_the_realm_through_its_worker_socket` | |
+| `node --guards _` | `a_node_started_to_guard_networks_says_them_at_its_socket_and_in_its_journal` | Said to whoever starts a node; the case starts one with the word three times and reads its networks answered. |
 | `node --take-key` | `a_node_given_its_flag_again_takes_mycelium_by_each_key_and_says_which` | |
 | `places` | unrun KP0L6A | No case runs it. |
 | `sensed --cell _` | unrun J181AW | Names no realm, so a hold told none is refused it. |
