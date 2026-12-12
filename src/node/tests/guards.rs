@@ -45,3 +45,15 @@ async fn a_node_started_to_guard_no_network_says_an_empty_list() {
         "an empty list, and no refusal"
     );
 }
+
+// The second step of that ruling: a start line may say a network
+// more than once, as one put together from two lists does, and the
+// node's word holds it once, where it was first given.
+#[tokio::test]
+async fn a_node_given_a_network_twice_says_it_once_where_it_was_first_given() {
+    assert_eq!(
+        guarded_said(&["moorage", "basin", "moorage", "cove", "basin"]).await,
+        json!({"Ok": {"Guarded": ["moorage", "basin", "cove"]}}),
+        "each once, in the order each was first given"
+    );
+}
