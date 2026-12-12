@@ -579,7 +579,9 @@ fn a_file_no_ledger_names_is_opened_by_none() {
     let dir = tempfile::tempdir().expect("a temporary folder");
     fs::create_dir_all(dir.path().join("shared")).expect("its folder");
     fs::write(apart(dir.path(), 1), b"no ledger's parts").expect("laid");
-    fs::write(apart(dir.path(), 2), b"no ledger's parts").expect("laid");
+    let there = Version::default().changed_on("skiff");
+    let sound = parts("a file's that was left", &[(GONE, &there)]);
+    fs::write(apart(dir.path(), 2), sound).expect("laid, sound");
     let ledgers = Ledgers::in_state(dir.path());
     let held = ledgers.hold(QUEST).expect("held, beside no ledger");
     assert_eq!(held.ledger, Ledger::default(), "none is made of them");
