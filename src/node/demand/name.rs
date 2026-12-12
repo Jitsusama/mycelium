@@ -1,5 +1,7 @@
-//! What a machine's name may be wherever a file or a word names one,
-//! so nothing else its writer might put there is ever said or taken.
+//! What a machine's name may be where a take's word names a room or
+//! a reading's sentence draws a name, the two that ask it, so
+//! nothing else that might stand there is ever taken or said. No
+//! reader of a file asks it.
 
 /// The most bytes a machine's name holds.
 pub const MOST_NAME_BYTES: usize = 64;
